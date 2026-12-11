@@ -1683,6 +1683,7 @@ fn webcam_looks() {
 /// the Live screen's output holds the source (as during one of its passes) with none on offer, stopped and started,
 /// and the device free for a new stream the moment the screen is gone.
 #[test]
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn real_webcam() {
     let Ok(dev) = media::uvc::Uvc::find() else {
         eprintln!("no X5 in Webcam Mode: skipping");

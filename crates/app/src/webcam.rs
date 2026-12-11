@@ -16,9 +16,11 @@ use crate::{
     player::{Eye, FMT, Tgt},
 };
 use eframe::{egui, egui_wgpu::RenderState};
+use media::mjpeg::{self, Mjpeg};
+// the camera's microphone comes with UVC capture, which is Linux only (`media::uvc`)
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 use media::{
     aacenc,
-    mjpeg::{self, Mjpeg},
     uvc::mic::{self, Mic},
 };
 use std::{
@@ -81,7 +83,7 @@ struct Sh {
     made: u64,
     lost: u64,
     /// every period it gave: when its first frame came, the samples
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux", target_pointer_width = "64"))]
     raw: Vec<(u64, Vec<f32>)>,
 }
 
@@ -98,10 +100,12 @@ fn slack(s: &Sh) -> u64 {
 }
 
 /// AAC-LC of the microphone, kbit/s (stereo): the live outputs encode it again at their own rate.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const MKBPS: u32 = 256;
 
 /// The camera's microphone into `sh` as AAC-LC (its own thread encodes), for as long as the handle lives; None, and a
 /// note in `sh`, when it is missing or fails.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn mic(sh: &Arc<Mutex<Sh>>) -> Option<Mic> {
     let (s2, s3) = (sh.clone(), sh.clone());
     let new = || aacenc::Enc::new(mic::RATE, 2, MKBPS * 1000);
@@ -643,7 +647,7 @@ impl Webcam {
     }
 
     /// Every period the microphone gave so far: when its first frame came, its samples (taken out).
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux", target_pointer_width = "64"))]
     pub fn raw(&self) -> Vec<(u64, Vec<f32>)> {
         std::mem::take(&mut lock(&self.sh).raw)
     }
@@ -776,6 +780,7 @@ pub(crate) mod tests {
     /// or hears is kept): the pictures come, the sound does not. No AudioSpecificConfig (the outputs send silence), a
     /// note for the Capture screen, its report and the Live screen's name of the source.
     #[test]
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn mic_busy() {
         if media::uvc::Uvc::find().is_err() {
             eprintln!("no X5 in Webcam Mode: skipping");
@@ -809,7 +814,11 @@ pub(crate) mod tests {
     #[test]
     fn captures() {
         let d = std::env::var_os("X5_WEBCAM").map(PathBuf::from);
+        // UVC capture is Linux only: elsewhere only the captures run
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
         let cam = media::uvc::Uvc::find().is_ok();
+        #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+        let cam = false;
         if d.is_none() && !cam {
             eprintln!("X5_WEBCAM not set, no X5 in Webcam Mode: skipping");
             return;
