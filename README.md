@@ -48,6 +48,15 @@ These checks cannot detect every change to the contents of a camera download.
 Imports from mounted cards continue during preview. When resuming an import, x5desk compares the
 existing bytes against the card before copying the rest. This can take time for large clips.
 
+### X5 Android control on macOS
+
+Open x5desk with Auto-connect enabled before selecting **Control with Android** on the X5.
+Without a client, the camera can report a failed switch and return to disk mode after about
+15 seconds. For a separate diagnostic, quit the desktop app and run
+`cargo run -p link --example x5 -- wait` before selecting the mode. It waits up to five minutes,
+reads the model and firmware twice 20 seconds apart, and holds the connection for five minutes
+without changing camera settings. Only one client can use the USB interface at a time.
+
 ## Insta360 X6 (experimental)
 
 Choose **U-disk** on the X6, then select its internal storage or SD card in the Library sidebar. Each mounted volume

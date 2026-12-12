@@ -1,5 +1,6 @@
 //! Read-only checks against a real X5 in USB app mode.
 //!
+//! x5 wait                     wait for X5 app mode, verify a session and hold until unplugged or 5 min
 //! x5 info                     identity, settings, capture status, storage
 //! x5 ls                       all files (MEDIA_VIDEO_PHOTO, MEDIA_RAW) and the file info list
 //! x5 groups                   photo group counts and index ranges without file names or identifiers
@@ -35,8 +36,57 @@ const RO: [u16; 8] = {
     ]
 };
 
+/// The X5 can revert to disk mode within seconds on macOS without a client.
+/// Skip clock sync, preview, media and writes. Log only mode and firmware.
+fn wait_for_x5() -> link::Result<()> {
+    let start = Instant::now();
+    let mut last = None;
+    while start.elapsed() < Duration::from_secs(300) {
+        let plug = link::scan();
+        if last != Some(plug) {
+            eprintln!("{:.2}s USB {plug:?}", start.elapsed().as_secs_f32());
+            last = Some(plug);
+        }
+        if plug == link::Plug::App {
+            let (cam, events) = Camera::usb().wait()?;
+            let read = || {
+                cam.settings(&[pb::Setting::Model, pb::Setting::Firmware])
+                    .wait()
+            };
+            let result = (|| -> link::Result<()> {
+                let info = read()?;
+                eprintln!("Session established: {} {}", info.model, info.firmware);
+                let hold = Instant::now();
+                let mut confirmed = false;
+                while hold.elapsed() < Duration::from_secs(300) {
+                    match events.recv_timeout(Duration::from_secs(1)) {
+                        Ok(Event::Closed(_))
+                        | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(link::Error::Closed);
+                        }
+                        _ => (),
+                    }
+                    if !confirmed && hold.elapsed().as_secs() >= 20 {
+                        read()?;
+                        eprintln!("Session confirmed after 20 seconds");
+                        confirmed = true;
+                    }
+                }
+                Ok(())
+            })();
+            let closed = cam.close().wait();
+            return result.and(closed);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(link::Error::NoDevice)
+}
+
 fn main() -> link::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a.first().is_some_and(|s| s == "wait") {
+        return wait_for_x5();
+    }
     if a.first().is_some_and(|s| s == "raw") && !RO.contains(&a[1].parse().unwrap()) {
         return Err(link::Error::Http(format!("{} is not in {RO:?}", a[1])));
     }
