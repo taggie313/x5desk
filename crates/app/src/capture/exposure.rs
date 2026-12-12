@@ -497,3 +497,15 @@ fn ramp() {
     e.histogram = false;
     assert!(draw(&mut e).is_none() && e.meter.is_none());
 }
+
+#[cfg(test)]
+impl Exposure {
+    pub(super) fn check_live(&self) {
+        let m = self.meter.as_ref().expect("live exposure meter");
+        let bins = m.bins.as_ref().expect("histogram readback");
+        let occupied = bins.iter().filter(|&&n| n > 0).count();
+        assert_eq!(bins.iter().sum::<u32>(), 256 * 144);
+        assert!(occupied > 1 && m.wave.is_some() && m.target.is_some());
+        eprintln!("live histogram {occupied} occupied levels, waveform and stripes rendered");
+    }
+}

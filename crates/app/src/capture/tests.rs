@@ -429,12 +429,32 @@ fn real_camera() {
         view_formats: &[],
     });
     let v = t.create_view(&Default::default());
+    let tools = std::env::var_os("X5_CAMERA_TOOLS").map(|_| render(&g));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    if tools.is_some() {
+        c.guides.thirds = true;
+        c.guides.ratio = 2;
+        c.exposure.zebra = true;
+        c.exposure.histogram = true;
+    }
     let mut first = None;
     while first.is_none_or(|f: Instant| f.elapsed().as_secs_f64() < secs) {
         c.tick();
+        if let Some(rs) = &tools
+            && c.feed.is_some()
+        {
+            if first.is_some_and(|at: Instant| at.elapsed().as_secs_f64() > secs / 2.) {
+                c.exposure.histogram = false;
+                c.exposure.waveform = true;
+            }
+            looks(&mut c, &ctx, rs);
+        }
         if let Some(f) = &c.feed {
             let mut f = f.lock().unwrap();
-            f.show(&v, [tw, th], false);
+            if tools.is_none() {
+                f.show(&v, [tw, th], false);
+            }
             if f.stats.shown > 0 && first.is_none() {
                 first = Some(Instant::now());
                 println!(
@@ -445,6 +465,9 @@ fn real_camera() {
         }
         assert!(t0.elapsed() < Duration::from_secs(60), "no picture in 60 s");
         thread::sleep(Duration::from_millis(16));
+    }
+    if tools.is_some() {
+        c.exposure.check_live();
     }
     let s = c.st.clone();
     {

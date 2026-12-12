@@ -1594,7 +1594,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
         let Some(key) = md.keys.iter().find(|x| x.name == k) else {
             continue;
         };
-        let al = key.allowed(&cur).to_vec();
+        let al = s.choices(md, key).to_vec();
         if al.is_empty() {
             continue;
         }

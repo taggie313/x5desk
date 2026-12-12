@@ -1,0 +1,8 @@
+#!/bin/sh
+# Pass cargo test arguments through unchanged. Release both idle assertions
+# when cargo exits, including a failed or interrupted hardware test.
+set -eu
+if [ "$(uname -s)" = Darwin ]; then
+    exec /usr/bin/caffeinate -di cargo test "$@"
+fi
+exec cargo test "$@"

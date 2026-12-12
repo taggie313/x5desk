@@ -89,7 +89,9 @@ the motion data gives a usable gravity reading. Drag to look around and scroll t
 Export **360** for a panoramic JPEG with GPano metadata, or export the current view for a
 flat JPEG. Photo sizes go up to 15,520 × 7,760 on GPUs that support it. The original stays
 unchanged. Files with missing calibration or unsupported lens layouts stay flat.
-Tested with an original X6 photo. Verification on an X5 original is still pending.
+Tested with original X6 and X5 photos. On the X5, full-size panoramic exports passed for
+Single Photo and Interval (11,904 × 5,952), Burst and camera-stitched Starlapse (5,888 × 2,944).
+See [X5 firmware tests](docs/x5-11421.md) for capture results and test commands.
 
 ## Preview framing and exposure
 

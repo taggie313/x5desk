@@ -3009,7 +3009,7 @@ fn privacy_level() {
     assert!(h.2[0] > 0, "no face found: nothing compared");
 }
 
-/// Real dual-fisheye still with an embedded NV12 panorama. Compare the exported
+/// Real dual-fisheye or camera-stitched still with an embedded NV12 panorama. Compare the exported
 /// JPEG to the camera after a longitude shift (the heading is arbitrary).
 #[test]
 fn real_insp() {
@@ -3017,7 +3017,7 @@ fn real_insp() {
         return;
     };
     let t = media::insv::Trailer::open(&p).unwrap();
-    assert_eq!(t.meta.category, 2);
+    assert!(matches!(t.meta.category, 2 | 6));
     let mut b = vec![];
     t.get(media::insv::THUMBNAIL, &mut b).unwrap();
     let (tw, th, thumb) = link::nv12(&b).unwrap();
@@ -3079,10 +3079,14 @@ fn real_insp() {
         "camera comparison: yaw offset {:.2} degrees, mean absolute luma error {mae:.2}/255",
         shift as f32 * 360. / 2048.
     );
-    assert!(mae < 20. && mae < 0.6 * err(shift + 1024));
-    if t.meta.resolution == [15520, 7760] {
-        drop(render(true, 15520, 7760, "full.jpg"));
+    if t.meta.category == 2 {
+        assert!(mae < 20. && mae < 0.6 * err(shift + 1024));
+    } else {
+        // Already stitched. Compare at the original heading, including low-contrast night frames.
+        assert!(err(0) < 10.);
     }
+    let [w, h] = t.meta.resolution;
+    drop(render(true, w, h, "full.jpg"));
     let flat = render(false, 960, 540, "view.jpg");
     assert!(flat.chunks_exact(4).any(|p| p[1] > 32));
 }

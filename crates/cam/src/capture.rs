@@ -144,7 +144,25 @@ impl St {
         })();
         let Some(md) = md else { return vec![] };
         let key = md.keys.iter().find(|x| x.name == k);
-        key.map_or(vec![], |x| x.allowed(&|d| self.cur(md, d)).to_vec())
+        key.map_or(vec![], |x| self.choices(md, x).to_vec())
+    }
+
+    /// Apply camera-specific write restrictions to the choices advertised by /CONF.
+    pub fn choices<'a>(&self, md: &conf::Mode, key: &'a conf::Key) -> &'a [String] {
+        if !self.x6 && self.both {
+            match (md.name.as_str(), key.name.as_str()) {
+                // X5 1.14.21 accepts the panoramic value but changes wide-angle 4K to 1080p.
+                ("VIDEO_GIMBAL", "record_resolution") => return &[],
+                // Manual Starlapse acknowledges EV changes but retains the original bias.
+                ("PHOTO_STARLAPSE", "exposure_bias")
+                    if self.cur(md, "exposure_program").as_deref() == Some("MANUAL") =>
+                {
+                    return &[];
+                }
+                _ => {}
+            }
+        }
+        key.allowed(&|d| self.cur(md, d))
     }
 }
 

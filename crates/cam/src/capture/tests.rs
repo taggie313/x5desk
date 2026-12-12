@@ -624,3 +624,205 @@ fn real_x5_shutters() {
     c.close().wait().unwrap();
     assert!(failed.is_empty(), "unverified {failed:?}");
 }
+
+/// X5_CONTROL_CHECK=PHOTO_SINGLE,VIDEO_NORMAL etc. Real, reversible writes.
+/// Exercise the preset command where supported. Never start a capture or modify media.
+#[test]
+fn real_x5_controls() {
+    let Ok(selection) = std::env::var("X5_CONTROL_CHECK") else {
+        return;
+    };
+    let modes: Vec<_> = selection.split(',').collect();
+    assert!(modes.iter().all(|m| conf::SWITCHED.contains(m)));
+    let (c, _events) = Camera::usb().wait().unwrap();
+    let id = c
+        .settings(&[pb::Setting::Model, pb::Setting::Firmware])
+        .wait()
+        .unwrap();
+    assert_eq!(id.model, "Insta360 X5");
+    let (tx, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up: tx,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    let original = w.st.mode.clone().unwrap();
+    let ready = |s: &St, m: &str| {
+        s.o.lens == pb::Lens::Both as i32
+            && s.cap == 0
+            && s.vals.as_deref() == Some(m)
+            && s.mode.as_deref() == Some(m)
+            && conf::known(&s.o)
+    };
+    assert!(ready(&w.st, &original) && conf::SWITCHED.contains(&original.as_str()));
+    eprintln!("{} starting in {original}", id.firmware);
+    let mut failures = vec![];
+    let mut count = 0;
+    for m in modes {
+        if m != original {
+            let out = w.act(Cmd::Mode(m.into()));
+            eprintln!("switch {m} {out:?}");
+        }
+        w.load();
+        let mut restored = ready(&w.st, m);
+        if restored {
+            let cf = w.st.conf.clone().unwrap();
+            let md = cf.block(true).unwrap().mode(m).unwrap();
+            let snapshot = |s: &St| -> Values {
+                conf::KEYS
+                    .into_iter()
+                    .filter_map(|(k, _, _)| Some((k.to_string(), s.cur(md, k)?)))
+                    .collect()
+            };
+            let before = snapshot(&w.st);
+            eprintln!("{m} {before:?}");
+            let extra = std::env::var("X5_CONTROL_EXTRA").as_deref() == Ok("1");
+            let keys: &[&str] = if extra {
+                match m {
+                    "PHOTO_STARLAPSE" => {
+                        &["exposure_iso", "exposure_shutter_speed", "exposure_bias"]
+                    }
+                    "PHOTO_SINGLE" => &["photo_resolution", "hdr_photo_mode"],
+                    "VIDEO_NORMAL" => &[
+                        "hdr_switch",
+                        "p3_switch",
+                        "i_log_switch",
+                        "record_resolution",
+                    ],
+                    _ => &[],
+                }
+            } else {
+                &[
+                    "white_balance",
+                    "photography_self_timer",
+                    "exposure_bias",
+                    "color_mode",
+                    "video_iso_top_limit",
+                    "accelerate_frequency",
+                    "burst_capture_params",
+                ]
+            };
+            for &key in keys {
+                if !ready(&w.st, m) || w.st.o.battery.as_ref().is_none_or(|b| b.level < 15) {
+                    failures.push(format!("not ready in {m}"));
+                    break;
+                }
+                let Some(old) = before.get(key) else { continue };
+                let values = w.st.allowed(key);
+                if !values.contains(old) {
+                    continue;
+                }
+                let valid = |v: &str| {
+                    conf::write(
+                        conf::slot(key).unwrap(),
+                        v,
+                        &w.st.po,
+                        conf::func(m).unwrap(),
+                        conf::photo(m),
+                    )
+                    .is_some()
+                };
+                if !valid(old) {
+                    continue;
+                }
+                let Some(new) = values
+                    .iter()
+                    .filter(|v| *v != old && valid(v))
+                    .min_by_key(|v| {
+                        let target = match key {
+                            "white_balance" => 5000.,
+                            "exposure_bias" if extra => -0.3,
+                            "exposure_bias" => 0.3,
+                            "exposure_iso" => 800.,
+                            "exposure_shutter_speed" => 15.,
+                            "photography_self_timer" => 2.,
+                            "video_iso_top_limit" => 800.,
+                            _ => 0.,
+                        };
+                        ((v.parse::<f64>().unwrap_or_default() - target).abs() * 100.) as u32
+                    })
+                else {
+                    continue;
+                };
+                let preset = w.st.preset().filter(|p| p.values.contains_key(key));
+                let apply = |w: &mut W, value: &String| {
+                    if let Some(p) = &preset {
+                        let mut target = p.values.clone();
+                        target.insert(key.into(), value.clone());
+                        if let Some(now) = w.st.preset() {
+                            return w.act(Cmd::Preset(1, now, target));
+                        }
+                    }
+                    w.act(Cmd::Set(key.into(), value.clone()))
+                };
+                let sent = apply(&mut w, new);
+                w.load();
+                if w.st.cur(md, key).as_ref() != Some(new) {
+                    thread::sleep(Duration::from_millis(650));
+                    w.load();
+                }
+                let got = w.st.cur(md, key);
+                let changed = matches!(sent, Out::Sent(_)) && got.as_ref() == Some(new);
+                if ready(&w.st, m) && snapshot(&w.st) != before {
+                    let undo = apply(&mut w, old);
+                    eprintln!("restore {key} {undo:?}");
+                }
+                w.load();
+                restored = ready(&w.st, m) && snapshot(&w.st) == before;
+                eprintln!(
+                    "checked {m} {key} {old} -> {new} read {got:?} sent {sent:?} preset={} restored={restored}",
+                    preset.is_some()
+                );
+                if !changed || !restored {
+                    failures.push(format!("{m}/{key}"))
+                } else {
+                    count += 1
+                }
+                if !restored {
+                    eprintln!("after {:?}", snapshot(&w.st));
+                    break;
+                }
+            }
+        }
+        if c.capture_status().wait().unwrap().state == 0 && w.st.mode.as_ref() != Some(&original) {
+            let _ = w.act(Cmd::Mode(original.clone()));
+        }
+        w.load();
+        assert!(ready(&w.st, &original), "original mode not restored");
+        if !restored {
+            failures.push(format!("check {m}"));
+            break;
+        }
+    }
+    eprintln!("{count} round trips, final mode {original}, idle");
+    c.close().wait().unwrap();
+    assert!(failures.is_empty() && count > 0, "{failures:?}");
+}
+
+#[test]
+fn instaframe_resolution_guard() {
+    let key = conf::Key {
+        name: "record_resolution".into(),
+        dep: vec![],
+        list: vec![("default".into(), vec!["5760_2880_30_plus".into()])],
+    };
+    let mut md = conf::Mode {
+        name: "VIDEO_GIMBAL".into(),
+        keys: vec![key],
+    };
+    let mut st = St {
+        both: true,
+        ..Default::default()
+    };
+    assert!(st.choices(&md, &md.keys[0]).is_empty());
+    st.x6 = true;
+    assert_eq!(st.choices(&md, &md.keys[0]).len(), 1);
+    st.x6 = false;
+    md.name = "VIDEO_NORMAL".into();
+    assert_eq!(st.choices(&md, &md.keys[0]).len(), 1);
+}
