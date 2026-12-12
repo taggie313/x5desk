@@ -8,12 +8,23 @@ pub type Values = BTreeMap<String, String>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
     pub x6: bool,
+    pub lens: pb::Lens,
     pub mode: String,
     pub values: Values,
 }
 
-fn checked(x6: bool, mode: &str, key: &str) -> bool {
-    if x6 {
+fn checked(x6: bool, lens: pb::Lens, mode: &str, key: &str) -> bool {
+    if lens != pb::Lens::Both {
+        !x6 && mode == "VIDEO_NORMAL"
+            && matches!(
+                key,
+                "exposure_program"
+                    | "exposure_iso"
+                    | "exposure_shutter_speed"
+                    | "white_balance"
+                    | "fov_type"
+            )
+    } else if x6 {
         conf::x6_checked(mode, key)
     } else {
         conf::CHECKED.contains(&(mode, key))
@@ -23,18 +34,26 @@ fn checked(x6: bool, mode: &str, key: &str) -> bool {
 impl St {
     pub fn preset(&self) -> Option<Preset> {
         let m = self.mode.as_deref()?;
-        if !self.both
-            || self.o.lens != pb::Lens::Both as i32
+        let lens = pb::Lens::try_from(self.o.lens).ok()?;
+        // Keep existing panoramic slots independent of the tested X5
+        // single-lens profile. A preset must never select a sensor or rate.
+        if self.both != (lens == pb::Lens::Both)
+            || !self.both
+                && !(self.x5_usb
+                    && m == "VIDEO_NORMAL"
+                    && self.po.resolution == 24
+                    && self.param_keys.contains(&(pb::Param::Resolution as i32))
+                    && conf::active(&self.o, m, false))
             || !conf::known(&self.o)
             || self.vals.as_deref() != Some(m)
             || self.cap != 0
         {
             return None;
         }
-        let md = self.conf.as_ref()?.block(true)?.mode(m)?;
+        let md = self.conf.as_ref()?.block(self.both)?.mode(m)?;
         let mut values = Values::new();
         for (key, slot, _) in conf::KEYS {
-            if checked(self.x6, m, key)
+            if checked(self.x6, lens, m, key)
                 && let Some(v) = self.cur(md, key)
                 && self.allowed(key).contains(&v)
                 && conf::write(slot, &v, &self.po, conf::func(m)?, conf::photo(m)).is_some()
@@ -44,6 +63,7 @@ impl St {
         }
         (!values.is_empty()).then(|| Preset {
             x6: self.x6,
+            lens,
             mode: m.into(),
             values,
         })
@@ -73,7 +93,7 @@ impl W {
                 .conf
                 .as_ref()
                 .unwrap()
-                .block(true)
+                .block(self.st.both)
                 .unwrap()
                 .mode(m)
                 .unwrap();
@@ -81,7 +101,7 @@ impl W {
             // may only become selectable after a preceding write (e.g. ISO after Manual).
             if values.is_empty()
                 || values.iter().any(|(k, v)| {
-                    !checked(before.x6, m, k)
+                    !checked(before.x6, before.lens, m, k)
                         || !(before.x6 && k == "video_iso_top_limit" && v == "0")
                             && !md
                                 .keys
@@ -96,7 +116,7 @@ impl W {
                 let now = self
                     .st
                     .preset()
-                    .filter(|p| p.mode == *m)
+                    .filter(|p| p.mode == *m && p.lens == before.lens)
                     .ok_or("camera busy or mode changed")?;
                 pending.retain(|k, v| now.values.get(k) != Some(v));
                 if pending.is_empty() {
@@ -114,17 +134,18 @@ impl W {
                     Out::Sent(_) => (),
                     Out::No(s) | Out::Failed(s) => return Err(s),
                 }
-                if !self
-                    .st
-                    .preset()
-                    .is_some_and(|p| p.mode == *m && p.values.get(key) == Some(&value))
-                {
+                if !self.st.preset().is_some_and(|p| {
+                    p.mode == *m && p.lens == before.lens && p.values.get(key) == Some(&value)
+                }) {
                     return Err(format!("{label} could not be confirmed"));
                 }
                 applied += 1;
             }
             let after = self.st.preset().ok_or("could not read settings")?;
-            if values.iter().any(|(k, v)| after.values.get(k) != Some(v)) {
+            if after.lens != before.lens
+                || after.mode != *m
+                || values.iter().any(|(k, v)| after.values.get(k) != Some(v))
+            {
                 return Err("a later change affected an earlier setting".into());
             }
             Ok(())

@@ -282,6 +282,27 @@ fn exposure(w: &mut W, c: &Camera) -> bool {
             return false;
         }
     }
+    let Some(saved) = w.st.preset() else {
+        return false;
+    };
+    let profile = Values::from([
+        ("exposure_program".into(), "MANUAL".into()),
+        ("exposure_iso".into(), "200".into()),
+        ("exposure_shutter_speed".into(), "1/100".into()),
+        ("white_balance".into(), "5200".into()),
+        ("fov_type".into(), "LINEAR".into()),
+    ]);
+    let applied = sent(w, Cmd::Preset(1, saved.clone(), profile.clone()));
+    w.load();
+    let restored = if let Some(now) = w.st.preset() {
+        let exact = now.values == profile;
+        sent(w, Cmd::Preset(1, now, saved.values.clone())) && exact
+    } else {
+        false
+    };
+    w.load();
+    ok &= applied && restored && w.st.preset() == Some(saved);
+    eprintln!("preset {:?} applied {applied} restored {ok}", w.st.o.lens());
     for (k, v) in [
         ("exposure_program", "MANUAL"),
         ("exposure_iso", "400"),
@@ -335,7 +356,11 @@ fn exposure(w: &mut W, c: &Camera) -> bool {
         .wait();
     thread::sleep(Duration::from_millis(800));
     w.load();
-    let same = w.st.po.video_exposure == Some(exp)
+    if w.st.po.fov != initial.fov {
+        change(w, "fov_type", "MEGA_VIEW");
+    }
+    let same = w.st.po.fov == initial.fov
+        && w.st.po.video_exposure == Some(exp)
         && w.st.po.white_balance == initial.white_balance
         && w.st.po.resolution == initial.resolution;
     eprintln!(

@@ -12,7 +12,11 @@ pub(super) struct Slots {
 }
 
 fn key(now: &Preset) -> String {
-    format!("{}-{}", if now.x6 { "X6" } else { "X5" }, now.mode)
+    let model = if now.x6 { "X6" } else { "X5" };
+    match now.lens {
+        pb::Lens::Both => format!("{model}-{}", now.mode),
+        lens => format!("{model}-{lens:?}-{}", now.mode),
+    }
 }
 
 impl Slots {
@@ -56,6 +60,12 @@ impl Slots {
             if let Some(error) = &self.error {
                 ui.label(error);
                 return None;
+            }
+            if now.lens != pb::Lens::Both {
+                ui.label(match now.lens {
+                    pb::Lens::Front => t("Front lens · 4K30"),
+                    _ => t("Rear lens · 4K30"),
+                });
             }
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.index, 0, "A");
@@ -119,6 +129,7 @@ fn local_slots() {
     let mut slots = open();
     let mut p = Preset {
         x6: false,
+        lens: pb::Lens::Both,
         mode: "PHOTO_SINGLE".into(),
         values: Values::from([("white_balance".into(), "4000".into())]),
     };
@@ -131,13 +142,28 @@ fn local_slots() {
     p.x6 = false;
     p.mode = "VIDEO_NORMAL".into();
     slots.save(&p).unwrap();
+    for (lens, wb) in [(pb::Lens::Front, "5200"), (pb::Lens::Rear, "5600")] {
+        p.lens = lens;
+        p.values.insert("white_balance".into(), wb.into());
+        slots.save(&p).unwrap();
+    }
     let saved = open().saved;
-    assert_eq!(saved.len(), 3);
+    assert_eq!(saved.len(), 5);
+    for (slot, wb) in [
+        ("X5-VIDEO_NORMAL", "5000"),
+        ("X5-Front-VIDEO_NORMAL", "5200"),
+        ("X5-Rear-VIDEO_NORMAL", "5600"),
+    ] {
+        assert_eq!(saved[slot][1].as_ref().unwrap()["white_balance"], wb);
+    }
     assert_eq!(
         saved["X5-PHOTO_SINGLE"][0].as_ref().unwrap()["white_balance"],
         "4000"
     );
-    assert_eq!(saved["X5-PHOTO_SINGLE"][1], Some(p.values.clone()));
+    assert_eq!(
+        saved["X5-PHOTO_SINGLE"][1].as_ref().unwrap()["white_balance"],
+        "5000"
+    );
     assert!(saved["X6-PHOTO_SINGLE"][0].is_none());
     fs::write(&file, "broken").unwrap();
     assert!(open().save(&p).is_err());
