@@ -87,6 +87,58 @@ pub(crate) fn head(b: &[u8]) -> Option<(u16, Option<u64>, Option<(u64, u64)>, &s
     Some((st, len, rng, etag))
 }
 
+// Detect accidental edits or truncation of the range list and bind it to its URI.
+// This checksum covers the resume record, not the contents of the media file.
+fn record_sum(uri: &str, record: &str) -> u64 {
+    uri.bytes()
+        .chain([0])
+        .chain(record.bytes())
+        .fold(0xcbf29ce484222325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        })
+}
+
+type Resume = (String, u64, Vec<(u64, u64)>);
+
+fn resume(uri: &str, text: &str, len: u64) -> Option<Resume> {
+    // Older versions wrote only the body.
+    let body = if let Some(rest) = text.strip_prefix("x5desk-v2 ") {
+        let (sum, body) = rest.split_once('\n')?;
+        if record_sum(uri, body) != u64::from_str_radix(sum, 16).ok()? {
+            return None;
+        }
+        body
+    } else {
+        text
+    };
+    let mut lines = body.lines();
+    let tag = lines.next()?.to_owned();
+    let total = lines.next()?.parse::<u64>().ok()?;
+    if total == UNKNOWN || len > total {
+        return None;
+    }
+    let mut missing = lines
+        .map(|line| {
+            let (a, b) = line.split_once(' ')?;
+            Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    missing.sort_unstable();
+    let mut end = 0;
+    for &(a, b) in &missing {
+        // Every gap between missing ranges must already exist on disk.
+        if a < end || a >= b || b > total || (a > end && a > len) {
+            return None;
+        }
+        end = b;
+    }
+    if end < total && len < total {
+        return None;
+    }
+    missing.reverse();
+    Some((tag, total, missing))
+}
+
 impl Xfer {
     pub fn new(uri: String, path: Option<&Path>, n: usize, prog: Arc<Prog>) -> io::Result<Xfer> {
         let now = Instant::now();
@@ -107,16 +159,9 @@ impl Xfer {
         let Some(p) = path else { return Ok(x) };
         let (part, todo) = (ext(p, ".part"), ext(p, ".part.todo"));
         // Sidecar: etag, total, then one missing range "a b" per line. Without its part file it describes nothing.
-        let st = fs::read_to_string(&todo).ok();
-        let st = st.filter(|_| part.exists()).and_then(|s| {
-            let mut ls = s.lines();
-            let (e, t): (_, u64) = (ls.next()?.to_owned(), ls.next()?.parse().ok()?);
-            let r = ls.map(|l| {
-                l.split_once(' ')
-                    .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
-            });
-            Some((e, t, r.collect::<Option<Vec<(u64, u64)>>>()?))
-        });
+        let st = fs::read_to_string(&todo)
+            .ok()
+            .and_then(|s| resume(&x.uri, &s, fs::metadata(&part).ok()?.len()));
         if st.is_none() {
             // Starting over: a stale sidecar next to the fresh part file would be resumed from after a crash.
             let _ = fs::remove_file(&todo);
@@ -133,8 +178,6 @@ impl Xfer {
                 Relaxed,
             );
             (x.etag, x.total, x.todo) = (e, t, r);
-            // lowest first (`fill` pops from the end): in order, no range starts past what is written
-            x.todo.sort_unstable_by_key(|r| std::cmp::Reverse(r.0));
         }
         // Ranges are written out of order: without holes a write past the file's valid data length first zero-fills
         // the gap, on the link's I/O thread, so there one connection writes in order.
@@ -231,7 +274,9 @@ impl Xfer {
                     ));
                 }
             };
-            if !self.etag.is_empty() && (self.etag != etag || self.total != t) {
+            if (self.total != UNKNOWN && self.total != t)
+                || (!self.etag.is_empty() && self.etag != etag)
+            {
                 return Err(Error::Changed);
             }
             self.etag = etag.into();
@@ -303,20 +348,32 @@ impl Xfer {
             s += &format!("{a} {b}\n");
         }
         // Replaced whole: a sidecar cut short by a crash still parses, with ranges missing.
+        let s = format!("x5desk-v2 {:016x}\n{s}", record_sum(&self.uri, &s));
         let t = ext(p, ".part.todo.new");
         let _ = fs::write(&t, s).and_then(|_| fs::rename(&t, ext(p, ".part.todo")));
     }
 
     /// Final result: the body for a memory GET; for a file, the part file renamed to its name.
     pub fn finish(self) -> Result<Vec<u8>> {
+        if !self.complete() || self.total == UNKNOWN || self.prog.done.load(Relaxed) != self.total {
+            return Err(Error::Http(
+                "download incomplete: byte count does not match the source".into(),
+            ));
+        }
         match self.dst {
             Dst::Mem(mut v) => {
                 v.truncate(self.total.min(v.len() as u64) as usize);
                 Ok(v)
             }
             Dst::File(f, p) => {
+                let part = ext(&p, ".part");
+                if f.metadata()?.len() != self.total || fs::metadata(&part)?.len() != self.total {
+                    return Err(Error::Http(
+                        "download incomplete: partial file size changed".into(),
+                    ));
+                }
                 drop(f);
-                fs::rename(ext(&p, ".part"), &p)?;
+                fs::rename(part, &p)?;
                 let _ = fs::remove_file(ext(&p, ".part.todo"));
                 Ok(vec![])
             }
@@ -519,6 +576,46 @@ mod tests {
             return eprintln!("X5_NOHOLES not set: no FAT or exFAT dir checked");
         };
         assert_eq!(n(Path::new(&d)), 1);
+    }
+
+    #[test]
+    fn damaged_resume() {
+        // A sparse file may have a missing middle, but never a missing
+        // tail that the record says was already written.
+        assert!(resume("/f", "e\n100\n10 90\n", 100).is_some());
+        for body in [
+            "e\n100\n",
+            "e\n100\n20 100\n",
+            "e\n100\n5 20\n19 100\n",
+            "e\n100\n0 101\n",
+            "e\n100\n0 50\n51 100\n",
+            "e\n100\n8 7\n",
+        ] {
+            assert!(resume("/f", body, 10).is_none(), "{body}");
+        }
+        let dir = std::env::temp_dir().join(format!("x5link-check-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("file");
+        let open = || Xfer::new("/f".into(), Some(&p), 1, Arc::new(Prog::default())).unwrap();
+        let data = vec![42; 900_000];
+        let mut x = open();
+        assert!(!run(&mut x, &data, 2));
+        drop(x);
+        let record = fs::read_to_string(ext(&p, ".part.todo")).unwrap();
+        assert!(resume("/other", &record, 900_000).is_none());
+        assert!(resume("/f", record.trim_end(), 900_000).is_none());
+        fs::write(ext(&p, ".part"), [9; 3]).unwrap();
+        let mut x = open();
+        assert_eq!(x.prog.done.load(Relaxed), 0);
+        assert!(run(&mut x, &data, 0));
+        fs::write(ext(&p, ".part"), [9; 3]).unwrap();
+        assert!(x.finish().is_err());
+        assert!(!p.exists());
+        let mut x = open();
+        assert!(run(&mut x, &data, 0));
+        x.finish().unwrap();
+        assert_eq!(fs::read(&p).unwrap(), data);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A resume opens its missing ranges lowest first, so one connection never starts past what is written.

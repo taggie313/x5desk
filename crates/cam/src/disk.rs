@@ -400,9 +400,9 @@ fn read_at(f: &File, mut b: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies `src` to `dst` through `<dst>.part`, resuming from it: the partial data counts if its last [`CHECK`]
-/// bytes match the source (a source replaced since, or a torn write after a crash, starts over). Progress and the
-/// cancel flag in `prog`; the finished file takes the source's modification time.
+/// Copy through `<dst>.part`. Check the tail first to reject a changed
+/// source quickly, then compare the remaining prefix in cancellable blocks.
+/// The finished file takes the source's modification time.
 pub fn copy(src: &Path, dst: &Path, prog: &Prog) -> link::Result<u64> {
     let mut part = dst.as_os_str().to_owned();
     part.push(".part");
@@ -429,11 +429,32 @@ pub fn copy(src: &Path, dst: &Path, prog: &Prog) -> link::Result<u64> {
             at = 0
         }
     }
+    // A matching tail alone can hide an earlier corrupt block or a hole
+    // left by a parallel camera download. Verify the rest before appending.
+    let mut buf = vec![0; 4 << 20];
+    if at > CHECK {
+        let mut other = vec![0; buf.len()];
+        let mut pos = 0;
+        while pos < at - CHECK {
+            if prog.cancel.load(Relaxed) {
+                prog.done.store(at, Relaxed);
+                return Err(Error::Cancelled);
+            }
+            let k = (at - CHECK - pos).min(buf.len() as u64) as usize;
+            read_at(&i, &mut buf[..k], pos)?;
+            read_at(&o, &mut other[..k], pos)?;
+            if buf[..k] != other[..k] {
+                at = pos;
+                break;
+            }
+            pos += k as u64;
+            prog.done.store(pos, Relaxed);
+        }
+    }
     o.set_len(at)?;
     i.seek(SeekFrom::Start(at))?;
     o.seek(SeekFrom::Start(at))?;
     prog.done.store(at, Relaxed);
-    let mut buf = vec![0; 4 << 20];
     while at < n {
         if prog.cancel.load(Relaxed) {
             o.sync_data()?;
@@ -448,6 +469,10 @@ pub fn copy(src: &Path, dst: &Path, prog: &Prog) -> link::Result<u64> {
         prog.done.store(at, Relaxed);
     }
     o.sync_all()?;
+    let current = i.metadata()?;
+    if current.len() != n || current.modified()? != mt || o.metadata()?.len() != n {
+        return Err(Error::Changed);
+    }
     o.set_modified(mt)?;
     drop(o);
     fs::rename(&part, dst)?;

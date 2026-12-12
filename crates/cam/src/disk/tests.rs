@@ -349,6 +349,13 @@ fn import() {
         CHECK / 2,
         "shorter than the check"
     );
+    // Correct length and matching tail, but a damaged interior block.
+    let mut damaged = data.clone();
+    damaged[6_000_001] ^= 1;
+    fs::write(&part, &damaged).unwrap();
+    copy(&src, &dst, &Prog::default()).unwrap();
+    assert!(fs::read(&dst).unwrap() == data);
+    fs::remove_file(&dst).unwrap();
     fs::write(&part, &data[..5_000_000]).unwrap();
     let g = Prog::default();
     let t = Instant::now();
