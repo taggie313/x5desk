@@ -716,6 +716,28 @@ impl Exp {
             .unwrap()
     }
 
+    /// Enqueue a local photo independently of the open viewer or saved video settings.
+    pub fn panorama(&mut self, path: &Path, w: u32, h: u32) -> Result<(), String> {
+        let spec = Spec::of(path)?;
+        if !spec.photo || h == 0 || h.checked_mul(2) != Some(w) {
+            return Err(t("Expected a 360 photo").into());
+        }
+        self.push(
+            spec,
+            Set {
+                pano: true,
+                w,
+                h,
+                preset: None,
+                ..Default::default()
+            },
+            [0.; 2],
+            false,
+            None,
+            None,
+        )
+    }
+
     /// Queues the source with the settings `x`: an export, or (`grab`) the frame shown as a JPEG.
     pub fn queue(&mut self, x: Set, grab: bool) -> Result<(), String> {
         let s = self

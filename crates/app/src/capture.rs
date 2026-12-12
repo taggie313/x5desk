@@ -11,6 +11,7 @@
 mod exposure;
 mod guides;
 mod presets;
+mod sequence;
 use crate::{
     camera::{self, Taps},
     conf::{self, CHECKED, SWITCHED, Shot, Slot, show},
@@ -120,6 +121,7 @@ pub struct Capture {
     /// the user wants the preview; the self-timer's shutter time
     want: bool,
     timer: Option<Instant>,
+    sequence: sequence::Sequence,
     stats: bool,
     guides: guides::Guides,
     exposure: exposure::Exposure,
@@ -168,6 +170,7 @@ impl Capture {
             real: true,
             want: h.on,
             timer: None,
+            sequence: Default::default(),
             stats: h.stats.is_some(),
             guides: Default::default(),
             exposure: Default::default(),
@@ -227,6 +230,8 @@ impl Capture {
             (t.sid, t.cam.clone())
         };
         if sid != self.sid {
+            self.timer = None;
+            self.sequence = Default::default();
             // a new session: a preview of the old one starts again on it
             (self.sid, self.feed, self.st) = (sid, None, St::default());
             self.tap.lock().unwrap().frames = None;
@@ -249,6 +254,9 @@ impl Capture {
                     f.params(p);
                 }
                 f.off = s.off.map(|o| o.0);
+            }
+            if self.st.mode != s.mode {
+                self.timer = None;
             }
             self.st = s;
         }
@@ -325,9 +333,10 @@ impl Capture {
                 let _ = self.w.tx.send(c);
             }
         }
+        self.sequence.tick(&self.st, self.sid, &self.w.tx);
         self.measure();
         self.hooked();
-        if self.timer.is_some() || self.st.since.is_some() {
+        if self.sequence.active() || self.timer.is_some() || self.st.since.is_some() {
             self.ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
@@ -948,6 +957,7 @@ impl Capture {
         } else {
             rows(&s, md, &m)
         };
+        let timer_writable = timer.as_ref().is_some_and(|r| r.wired && r.al.len() > 1);
         let y0 = ui.cursor().top();
         viewer::section(ui, false, |ui| {
             if s.x6 && !conf::X6_SHOT.contains(&m.as_str()) {
@@ -959,11 +969,23 @@ impl Capture {
                 );
             } else if s.x6
                 && m == "PHOTO_SINGLE"
-                && (s.vals.as_ref() != Some(&m) || s.po.format != pb::Format::Pureshot as i32)
+                && s.vals.as_ref() == Some(&m)
+                && s.po.photo_hdr == 2
+                && s.po.format != 4
+            {
+                if ui.button(t("Enable PureShot RAW for AEB")).clicked() {
+                    let _ = self
+                        .w
+                        .tx
+                        .send(Cmd::Set("raw_capture_type".into(), "PURESHOT_RAW".into()));
+                }
+            } else if s.x6
+                && m == "PHOTO_SINGLE"
+                && (s.vals.as_ref() != Some(&m) || !matches!(s.po.format, 3 | 4))
             {
                 viewer::text(
                     ui,
-                    "Select PureShot on the X6 to take a single photo.",
+                    "Select PureShot or PureShot RAW on the X6.",
                     13.0,
                     SECOND,
                 );
@@ -975,6 +997,24 @@ impl Capture {
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
+            if s.x6 {
+                let writable = main
+                    .iter()
+                    .chain(&more)
+                    .filter(|r| r.wired && r.al.len() > 1)
+                    .count()
+                    + usize::from(timer_writable);
+                viewer::text(
+                    ui,
+                    &tr!(
+                        "Camera configuration {version} · {n} adjustable settings",
+                        version = cf.version,
+                        n = writable
+                    ),
+                    11.0,
+                    QUIET,
+                );
+            }
             if s.x6 && m == "VIDEO_SLOW_MOTION" {
                 viewer::text(
                     ui,
@@ -1202,11 +1242,12 @@ impl Capture {
                 });
         let low = s.o.battery.as_ref().is_some_and(camera::empty);
         // no recording at 5 % unless charging
-        let can = match shot {
-            Shot::None => false,
-            Shot::Photo(_) => !s.x6 || (s.cap == 0 && !low),
-            _ => run || !low,
-        };
+        let can = !self.sequence.active()
+            && match shot {
+                Shot::None => false,
+                Shot::Photo(_) => !s.x6 || (s.cap == 0 && !low),
+                _ => run || !low,
+            };
         let left = (s.o.photos_left, s.o.video_left.max(s.po.time_left));
         let t = (self.timer).map(|t| {
             t.saturating_duration_since(Instant::now())
@@ -1294,6 +1335,9 @@ impl Capture {
                     None
                 }
             };
+        }
+        if s.x6 && m == "PHOTO_SINGLE" {
+            self.sequence.ui(ui, s, self.sid, self.timer.is_some());
         }
         if let Some(r) = &timer {
             self.setting(ui, r);
@@ -1607,7 +1651,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
         let Some(key) = md.keys.iter().find(|x| x.name == k) else {
             continue;
         };
-        let al = s.choices(md, key).to_vec();
+        let al = s.choices(md, key);
         if al.is_empty() {
             continue;
         }

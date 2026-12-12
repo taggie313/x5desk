@@ -719,34 +719,99 @@ fn check_controls(selection: &str, x6: bool) {
             };
             let before = snapshot(&w.st);
             eprintln!("{m} {before:?}");
-            let extra = std::env::var("X5_CONTROL_EXTRA").as_deref() == Ok("1");
-            let keys: &[&str] = if x6 {
-                &["white_balance", "photography_self_timer"]
-            } else if extra {
-                match m {
-                    "PHOTO_STARLAPSE" => {
-                        &["exposure_iso", "exposure_shutter_speed", "exposure_bias"]
-                    }
-                    "PHOTO_SINGLE" => &["photo_resolution", "hdr_photo_mode"],
-                    "VIDEO_NORMAL" => &[
-                        "hdr_switch",
-                        "p3_switch",
-                        "i_log_switch",
-                        "record_resolution",
+            if x6 && std::env::var("X6_PRO_CHECK").as_deref() == Ok("1") {
+                let mut profiles = vec![
+                    vec![
+                        ("exposure_program", "MANUAL"),
+                        ("exposure_iso", "400"),
+                        ("exposure_shutter_speed", "1/100"),
                     ],
-                    _ => &[],
+                    vec![("exposure_bias", "0.3"), ("video_iso_top_limit", "800")],
+                ];
+                if m == "PHOTO_SINGLE" {
+                    profiles.push(vec![
+                        ("photo_resolution", "7776_3888"),
+                        ("hdr_photo_mode", "AEB"),
+                        ("aeb_capture_num", "5"),
+                        ("raw_capture_type", "PURESHOT_RAW"),
+                    ]);
                 }
-            } else {
-                &[
-                    "white_balance",
-                    "photography_self_timer",
-                    "exposure_bias",
-                    "color_mode",
-                    "video_iso_top_limit",
-                    "accelerate_frequency",
-                    "burst_capture_params",
-                ]
-            };
+                if m == "VIDEO_NORMAL" {
+                    profiles.push(vec![("record_resolution", "7680_3840_25")]);
+                }
+                for changes in profiles {
+                    let Some(saved) = w.st.preset() else {
+                        restored = false;
+                        break;
+                    };
+                    let target = changes
+                        .into_iter()
+                        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect::<Values>();
+                    let applied = w.act(Cmd::Preset(1, saved.clone(), target.clone()));
+                    w.load();
+                    let ok = matches!(applied, Out::Sent(_))
+                        && target
+                            .iter()
+                            .all(|(k, v)| w.st.cur(md, k).as_ref() == Some(v));
+                    // The camera keeps its bracket count even when HDR is off. Restore
+                    // it before leaving AEB, while the control is still available.
+                    if target.contains_key("aeb_capture_num")
+                        && let Some(n) = before.get("aeb_capture_num")
+                    {
+                        eprintln!(
+                            "brackets {:?}",
+                            w.act(Cmd::Set("aeb_capture_num".into(), n.clone()))
+                        );
+                    }
+                    if let Some(now) = w.st.preset() {
+                        let undo = w.act(Cmd::Preset(1, now, saved.values));
+                        eprintln!("restore {undo:?}");
+                    }
+                    w.load();
+                    restored = ready(&w.st, m) && snapshot(&w.st) == before;
+                    eprintln!("pro {m} {target:?} {applied:?} ok={ok} restored={restored}");
+                    if !ok || !restored {
+                        failures.push(format!("{m} {target:?}"));
+                    }
+                    if !restored {
+                        eprintln!("after {:?}", snapshot(&w.st));
+                        break;
+                    }
+                    count += 1;
+                }
+            }
+            let extra = std::env::var("X5_CONTROL_EXTRA").as_deref() == Ok("1");
+            let keys: &[&str] =
+                if !restored || (x6 && std::env::var("X6_PRO_CHECK").as_deref() == Ok("1")) {
+                    &[]
+                } else if x6 {
+                    &["white_balance", "photography_self_timer"]
+                } else if extra {
+                    match m {
+                        "PHOTO_STARLAPSE" => {
+                            &["exposure_iso", "exposure_shutter_speed", "exposure_bias"]
+                        }
+                        "PHOTO_SINGLE" => &["photo_resolution", "hdr_photo_mode"],
+                        "VIDEO_NORMAL" => &[
+                            "hdr_switch",
+                            "p3_switch",
+                            "i_log_switch",
+                            "record_resolution",
+                        ],
+                        _ => &[],
+                    }
+                } else {
+                    &[
+                        "white_balance",
+                        "photography_self_timer",
+                        "exposure_bias",
+                        "color_mode",
+                        "video_iso_top_limit",
+                        "accelerate_frequency",
+                        "burst_capture_params",
+                    ]
+                };
             for &key in keys {
                 if !ready(&w.st, m) || w.st.o.battery.as_ref().is_none_or(|b| b.level < 15) {
                     failures.push(format!("not ready in {m}"));

@@ -116,6 +116,7 @@ pub struct Library {
     movie: Option<movie::Movie>,
     /// for the export: a source, and a frame grab of it (360 or the view) or None (the Export sheet)
     pub ask: Option<(Spec, Option<bool>)>,
+    pub batch: Vec<(PathBuf, [u32; 2])>,
     pub shot: Option<Shot>,
     /// test hook (`xgrab`): Grab still once the screenshot is otherwise ready ([`Library::xgrab`])
     grab: bool,
@@ -178,6 +179,7 @@ impl Library {
             photo: None,
             movie: None,
             ask: None,
+            batch: vec![],
             shot: None,
             grab,
             add: None,

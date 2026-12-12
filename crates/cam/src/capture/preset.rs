@@ -82,10 +82,11 @@ impl W {
             if values.is_empty()
                 || values.iter().any(|(k, v)| {
                     !checked(before.x6, m, k)
-                        || !md
-                            .keys
-                            .iter()
-                            .any(|key| key.name == *k && key.all().contains(&v.as_str()))
+                        || !(before.x6 && k == "video_iso_top_limit" && v == "0")
+                            && !md
+                                .keys
+                                .iter()
+                                .any(|key| key.name == *k && key.all().contains(&v.as_str()))
                 })
             {
                 return Err("unsupported preset".into());
@@ -223,7 +224,7 @@ fn simulated_preset() {
     w.st.x6 = true;
     assert_eq!(
         w.st.preset().unwrap().values.keys().collect::<Vec<_>>(),
-        ["photography_self_timer", "white_balance"]
+        ["exposure_bias", "photography_self_timer", "white_balance"]
     );
     w.st.both = false;
     assert!(w.st.preset().is_none());

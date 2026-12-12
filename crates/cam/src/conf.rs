@@ -386,6 +386,18 @@ pub const X6_SHOT: [&str; 11] = X6_SWITCHED;
 /// Settings verified by changing, reading back and restoring on X6 360 profiles.
 pub fn x6_checked(mode: &str, key: &str) -> bool {
     match key {
+        "record_resolution" => mode == "VIDEO_NORMAL",
+        "photo_resolution" | "raw_capture_type" | "hdr_photo_mode" | "aeb_capture_num" => {
+            mode == "PHOTO_SINGLE"
+        }
+        "exposure_program"
+        | "exposure_iso"
+        | "exposure_shutter_speed"
+        | "exposure_bias"
+        | "video_iso_top_limit" => matches!(
+            mode,
+            "PHOTO_SINGLE" | "PHOTO_INTERVAL" | "PHOTO_STARLAPSE" | "VIDEO_NORMAL"
+        ),
         "white_balance" => matches!(
             mode,
             "PHOTO_SINGLE"

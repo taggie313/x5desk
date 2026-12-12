@@ -128,7 +128,7 @@ state and advancing elapsed time. A 12-second test stopped normally.
 White balance (Auto → 5000 K → Auto) and timer (5 → 3 → 5 s) read back in Single Photo,
 Interval and Starlapse. White balance also read back in Video, PureVideo and Bullet Time.
 One PureVideo restore timed out and needed a new session to restore Auto. A subsequent
-preset test completed all nine changes and restorations. Keep other parameter writes disabled.
+preset test completed all nine changes and restorations. The additional verified parameters are listed below.
 
 ### USB imports
 
@@ -188,7 +188,7 @@ configuration. This compares the advertised modes in Sphere01F with the desktop'
 verified lists and the USB command filter. It opens no device.
 
 All 11 advertised 360 modes on configuration 37 have verified switches and shutters.
-Single Photo requires PureShot. No single-lens modes were tested.
+Single Photo supports PureShot and PureShot RAW. No single-lens modes were tested.
 
 ### Repeating the checks
 
@@ -199,4 +199,46 @@ The controls command changes and restores settings. Check the log for each readb
 ```sh
 X6_SHUTTERS=VIDEO_SLOW_MOTION,PHOTO_INTERVAL tools/camera-test -p cam --lib real_x6_shutters -- --nocapture
 X6_CONTROL_CHECK=PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE,VIDEO_NORMAL,VIDEO_PURE,VIDEO_BULLETTIME tools/camera-test -p cam --lib real_x6_controls -- --nocapture
+```
+
+## X6 professional controls, 2026-12-12
+
+Tested on v1.4.165, configuration 37, both lenses. The normal Video and Single Photo,
+Interval and Starlapse profiles accepted a manual exposure (ISO 400 and 1/100 s),
+ISO Priority, Shutter Priority, Auto, +0.3 EV and an ISO ceiling of 800. The inactive
+part of a priority exposure returns zero. Zero also restores the original ISO ceiling
+even when the configuration lists only positive limits. Ten preset changes with
+readback and restoration passed. A timed-out settings snapshot is retried once as a
+unit. Check the readback after a write timeout before considering another change.
+
+- Video profile 7, parameter 31. Values 165, 166, 167 and 402 recorded dual 3840-square
+  streams at 24, 25, 30000/1001 and 50 fps respectively. The test returned to 402.
+- Single Photo profile 6, parameter 40. Value 25 is 15520 × 7760 and 27 is 7776 × 3888.
+  PureShot RAW (format 4) produced an INSP and DNG. Photo HDR (1) produced an INSP.
+  AEB (2) retained format 3 until explicitly set to 4. Five brackets produced five
+  INSP/DNG pairs. RAW and ordinary file lists overlap. Count distinct paths.
+  Restore the saved bracket count while AEB is still active.
+- The two-photo desktop sequence needed extra processing time. It saved two originals
+  after the scheduler was changed to wait for idle. A batch export of two real bracket
+  frames produced two 7776 × 3888 JPEGs with GPano metadata.
+- Both volume selectors returned the same 154 initial paths. Use U-disk for separate
+  internal and SD volumes. The live session ended with 178 paths, none missing, and
+  the same sampled parameters in five profiles.
+
+The offline mode report lists settings common to the saved configuration and tested
+profiles. Actual choices also depend on current values. Other firmware remains unverified.
+Unmapped controls include X6 IQ color modes, video HDR, sharpness, bitrate, independent
+lens exposure, additional resolutions, camera-side lapse spacing and duration.
+The X5 I-Log and Active HDR flags have not been established as X6 equivalents.
+
+### Repeatable tests
+
+The first test changes settings and attempts to restore them. Start in 360 Single Photo
+with HDR off and Auto exposure. The second takes two real photos and leaves them on the
+card. The third reads at least two local camera originals and exports into a temporary folder.
+
+```sh
+X6_CONTROL_CHECK=VIDEO_NORMAL,PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE X6_PRO_CHECK=1 tools/camera-test -p cam --lib real_x6_controls -- --nocapture
+X6_PREVIEW=1 X6_SEQUENCE=1 X5_CAMERA_SECS=5 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
+X6_BATCH=/absolute/path/to/photos tools/camera-test -p app --bin x5desk real_panorama_batch -- --nocapture
 ```

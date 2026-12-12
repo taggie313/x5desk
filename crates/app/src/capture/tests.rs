@@ -589,6 +589,37 @@ fn real_camera() {
         "preview stopped in {:.0} ms",
         t1.elapsed().as_secs_f64() * 1e3
     );
+    if x6 && std::env::var("X6_SEQUENCE").as_deref() == Ok("1") {
+        let cam = c.tap.lock().unwrap().cam.clone().unwrap();
+        let files = || {
+            cam.files(pb::Media::VideoPhoto, pb::Volume::Camera)
+                .wait()
+                .unwrap()
+        };
+        let before = files();
+        c.sequence.live_pair(&c.st, c.sid);
+        until(&mut c, 180., |c| !c.sequence.active());
+        assert_eq!(
+            c.sequence.sent, 2,
+            "{:?} cap {} {:?} {:?}",
+            c.st.out, c.st.cap, c.st.vals, c.st.note
+        );
+        let start = Instant::now();
+        loop {
+            let after = files();
+            let added = after
+                .iter()
+                .filter(|u| !before.contains(u) && u.ends_with(".insp"))
+                .count();
+            if added >= 2 && cam.capture_status().wait().unwrap().state == 0 {
+                eprintln!("sequence saved {added} photos");
+                assert!(before.iter().all(|u| after.contains(u)));
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 60);
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
     let t2 = Instant::now();
     drop(c);
     drop(w);
@@ -2187,6 +2218,6 @@ fn x6_verified_settings_require_current_values() {
             .filter(|r| r.wired)
             .map(|r| r.k.as_str())
             .collect::<Vec<_>>(),
-        ["white_balance"]
+        ["exposure_bias", "white_balance"]
     );
 }

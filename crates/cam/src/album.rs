@@ -36,6 +36,8 @@ pub struct Item {
     pub fav: bool,
     /// an AEB shot's brackets listed, 0 for anything else (also for a bracket listed alone)
     pub brackets: u32,
+    /// Sequence kind, index and camera identifier. Keep each frame selectable.
+    pub series: Option<(u32, u32, String)>,
 }
 
 impl Item {
@@ -185,6 +187,13 @@ pub fn group(
             None => Kind::Other,
         };
         if let Some(m) = info.get(u.as_str()) {
+            if it.kind == Kind::Photo
+                && let Some(g) = &m.group
+                && matches!(g.kind, 5 | 7 | 13)
+                && !g.identify.is_empty()
+            {
+                it.series = Some((g.kind, g.index, g.identify.clone()));
+            }
             it.date = m.created;
             it.ms = match m.ms {
                 0 => m.secs as u64 * 1000,

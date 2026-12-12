@@ -341,3 +341,6 @@
 > JPEG you choose, scaled to cover the frame, or Blur with its radius. Anyone else becomes background, and so do gaps
 > inside the person's outline, such as between an arm and the body; where the subject is lost for more than a second,
 > the whole frame is background.
+
+< False color
+> False colour

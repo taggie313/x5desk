@@ -32,7 +32,23 @@ fn audit(data: &[u8]) -> Result<String, String> {
         } else {
             "no matching protocol name"
         };
-        writeln!(lines, "{m:24} {status}").unwrap();
+        let controls = b
+            .mode(m)
+            .map(|md| {
+                md.keys
+                    .iter()
+                    .filter(|k| conf::x6_checked(m, &k.name) && !k.all().is_empty())
+                    .map(|k| k.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let suffix = if controls.is_empty() {
+            String::new()
+        } else {
+            format!(" | {controls}")
+        };
+        writeln!(lines, "{m:24} {status}{suffix}").unwrap();
     }
     Ok(lines)
 }

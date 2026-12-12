@@ -130,6 +130,9 @@ impl St {
         let photo = self.mode.as_deref().is_some_and(conf::photo);
         let sl = conf::slot(k)?;
         let x = conf::get(sl, &self.po, self.o.stitching, photo);
+        if self.x6 && sl == conf::Slot::IsoTop && x == 0.0 && m.keys.iter().any(|q| q.name == k) {
+            return Some("0".into());
+        }
         m.keys
             .iter()
             .find(|q| q.name == k)?
@@ -150,25 +153,64 @@ impl St {
         })();
         let Some(md) = md else { return vec![] };
         let key = md.keys.iter().find(|x| x.name == k);
-        key.map_or(vec![], |x| self.choices(md, x).to_vec())
+        key.map_or(vec![], |x| self.choices(md, x))
     }
 
     /// Apply camera-specific write restrictions to the choices advertised by /CONF.
-    pub fn choices<'a>(&self, md: &conf::Mode, key: &'a conf::Key) -> &'a [String] {
+    pub fn choices(&self, md: &conf::Mode, key: &conf::Key) -> Vec<String> {
         if !self.x6 && self.both {
             match (md.name.as_str(), key.name.as_str()) {
                 // X5 1.14.21 accepts the panoramic value but changes wide-angle 4K to 1080p.
-                ("VIDEO_GIMBAL", "record_resolution") => return &[],
+                ("VIDEO_GIMBAL", "record_resolution") => return vec![],
                 // Manual Starlapse acknowledges EV changes but retains the original bias.
                 ("PHOTO_STARLAPSE", "exposure_bias")
                     if self.cur(md, "exposure_program").as_deref() == Some("MANUAL") =>
                 {
-                    return &[];
+                    return vec![];
                 }
                 _ => {}
             }
         }
-        key.allowed(&|d| self.cur(md, d))
+        let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
+        if self.x6 && self.both && conf::x6_checked(&md.name, &key.name) {
+            let program = || self.cur(md, "exposure_program");
+            match key.name.as_str() {
+                "record_resolution" => values.retain(|v| {
+                    matches!(
+                        v.as_str(),
+                        "7680_3840_24" | "7680_3840_25" | "7680_3840_30" | "7680_3840_50"
+                    )
+                }),
+                "exposure_program" => values.retain(|v| {
+                    matches!(
+                        v.as_str(),
+                        "AUTO" | "MANUAL" | "ISO_PRIORITY" | "SHUTTER_PRIORITY"
+                    )
+                }),
+                "exposure_iso"
+                    if !matches!(program().as_deref(), Some("MANUAL" | "ISO_PRIORITY")) =>
+                {
+                    values.clear()
+                }
+                "exposure_shutter_speed"
+                    if !matches!(program().as_deref(), Some("MANUAL" | "SHUTTER_PRIORITY")) =>
+                {
+                    values.clear()
+                }
+                "exposure_bias" if program().as_deref() == Some("MANUAL") => values.clear(),
+                "video_iso_top_limit"
+                    if matches!(program().as_deref(), Some("MANUAL" | "ISO_PRIORITY")) =>
+                {
+                    values.clear()
+                }
+                // The camera returns zero for the default limit and accepts it on restore.
+                "video_iso_top_limit" if !values.is_empty() && !values.iter().any(|v| v == "0") => {
+                    values.insert(0, "0".into())
+                }
+                _ => {}
+            }
+        }
+        values
     }
 }
 
@@ -424,7 +466,7 @@ impl W {
     fn load(&mut self) {
         let Some(c) = self.cam.clone() else { return };
         self.st.vals = None;
-        let r = (|| {
+        let mut read = || {
             use pb::Setting::*;
             let o = c
                 .settings(&[
@@ -456,7 +498,13 @@ impl W {
                 }
             }
             self.values(&c)
-        })();
+        };
+        // Retry a timed-out snapshot as a unit. A late profile reply must not be
+        // combined with the previous mode, and no shutter or write is replayed.
+        let r = match read() {
+            Err(link::Error::Timeout) if c.is_x6() => read(),
+            result => result,
+        };
         // a session closed meanwhile (its release, a lost link the session reports) is no failure of the camera's
         match r {
             Ok(()) | Err(link::Error::Closed) => {}
@@ -484,7 +532,12 @@ impl W {
                 }
             }
         }
-        s.po = c.params(&ts, fm).wait()?.params.unwrap_or_default();
+        let response = c.params(&ts, fm).wait()?;
+        s.po = if s.x6 {
+            response.params.ok_or(link::Error::Desync)?
+        } else {
+            response.params.unwrap_or_default()
+        };
         s.vals = Some(m.clone());
         Ok(())
     }
@@ -572,7 +625,7 @@ impl W {
             return Ok(Out::No(format!("{m}: no settings this app can write")));
         };
         // another mode's values would go out with it (the exposure options go whole): read once more first
-        if s.vals.as_ref() != Some(&m) {
+        if s.x6 || s.vals.as_ref() != Some(&m) {
             self.load();
         }
         let s = &self.st;
@@ -580,6 +633,9 @@ impl W {
             let n = format!("{m}: its values were not read: no setting change");
             self.note(n.clone(), true);
             return Ok(Out::No(n));
+        }
+        if s.x6 && (!s.both || !conf::known(&s.o) || !conf::x6_checked(&m, k)) {
+            return Ok(Out::No(format!("{m}: unsupported X6 setting {k}")));
         }
         let al = s.allowed(k);
         if !al.iter().any(|x| x == v) {
@@ -603,18 +659,49 @@ impl W {
         if let Some(no) = self.idle(c, "setting change")? {
             return Ok(no);
         }
-        match w {
+        let sent = match w {
             Write::Photo(q) => c
                 .call::<pb::WriteParamsReply>(code::WRITE_PARAMS, &q, T)
                 .wait()
-                .map(drop)?,
+                .map(drop),
             Write::Opts(q) => c
                 .call::<pb::WriteSettingsReply>(code::WRITE_SETTINGS, &q, T)
                 .wait()
-                .map(drop)?,
+                .map(drop),
+        };
+        if !c.is_x6() {
+            sent?;
+            self.load();
+            return Ok(Out::Sent(None));
         }
-        self.load();
-        Ok(Out::Sent(None))
+        // A timed-out write may already be applied. Never replay a write blindly.
+        if !matches!(sent, Ok(()) | Err(link::Error::Timeout)) {
+            sent?;
+        }
+        for n in 0..2 {
+            if n > 0 {
+                std::thread::sleep(Duration::from_millis(350));
+            }
+            self.load();
+            let s = &self.st;
+            if s.both
+                && s.mode.as_ref() == Some(&m)
+                && s.vals == s.mode
+                && let Some(md) = s.conf.as_ref().and_then(|cf| cf.block(true)?.mode(&m))
+                && s.cur(md, k).as_deref() == Some(v)
+            {
+                if k == "hdr_photo_mode"
+                    && v == "AEB"
+                    && s.po.format != pb::Format::PureshotRaw as i32
+                {
+                    return self.set(c, "raw_capture_type", "PURESHOT_RAW");
+                }
+                return Ok(Out::Sent(None));
+            }
+        }
+        let n = format!("X6 did not confirm {k} = {v}. Check camera settings.");
+        self.note(n.clone(), true);
+        Ok(Out::No(n))
     }
 
     /// The shutter of a photo mode; a recording or timelapse needs [`Cmd::Start`] or [`Cmd::Stop`].
@@ -635,6 +722,18 @@ impl W {
                 let why = "Check battery and select 360 Single photo on the X6";
                 self.note(why, true);
                 return Ok(Out::No(why.into()));
+            }
+            self.load();
+            let s = &self.st;
+            if !s.both
+                || s.mode.as_ref() != Some(&m)
+                || s.vals != s.mode
+                || !matches!(s.po.format, 3 | 4)
+                || (s.po.photo_hdr == 2 && s.po.format != 4)
+            {
+                return Ok(Out::No(
+                    "Check X6 photo format. AEB requires PureShot RAW.".into(),
+                ));
             }
             if let Some(no) = self.idle(c, "photo")? {
                 return Ok(no);

@@ -557,3 +557,33 @@ fn photo_thumb() {
     assert!((at(160, 1) - 128).abs() < 6 && (at(160, 2) - 64).abs() < 6);
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn series_by_directory_kind_and_id() {
+    let mut b = Browse::new(&egui::Context::default(), Cache::at(None), Src::Folder);
+    for (i, (name, kind, index, id)) in [
+        ("/d/b", 7, 2, "a"),
+        ("/d/a", 7, 0, "a"),
+        ("/d/c", 5, 4, "a"),
+        ("/e/d", 7, 6, "a"),
+        ("/d/e", 7, 8, "b"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        b.cur.push(Item {
+            key: name.into(),
+            kind: Kind::Photo,
+            series: Some((kind, index, id.into())),
+            ..Default::default()
+        });
+        b.ents.push(Ent {
+            loc: Some(i),
+            cam: None,
+        });
+    }
+    let (label, keys) = b.sequence(b.ents[0], &[]).unwrap();
+    assert_eq!(label, "Burst");
+    assert_eq!(keys, ["/d/a", "/d/b"]);
+    assert!(b.sequence(b.ents[2], &[]).is_none());
+}

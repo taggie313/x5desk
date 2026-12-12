@@ -9,6 +9,9 @@ pub(super) struct Exposure {
     pub(super) waveform: bool,
     pub(super) zebra: bool,
     shadows: bool,
+    false_color: bool,
+    peaking: bool,
+    sensitivity: usize,
     threshold: usize,
     meter: Option<Meter>,
 }
@@ -42,6 +45,8 @@ impl Exposure {
             "Stripe bright areas in the preview only",
         ) {
             self.zebra = !self.zebra;
+            self.false_color = false;
+            self.peaking = false;
         }
         if self.zebra {
             ui.horizontal(|ui| {
@@ -59,6 +64,37 @@ impl Exposure {
                 self.shadows = !self.shadows;
             }
         }
+        if viewer::row(
+            ui,
+            "False color",
+            self.false_color,
+            "Luma bands in the preview only. Blue shadows, green midtones, yellow highlights, red clipping risk.",
+        ) {
+            self.false_color = !self.false_color;
+            self.zebra = false;
+            self.peaking = false;
+        }
+        if self.false_color {
+            ui.label(t("Blue ≤5% · Green 40–50% · Yellow ≥90% · Red ≥95%"));
+        }
+        if viewer::row(
+            ui,
+            "Focus peaking",
+            self.peaking,
+            "Highlight high-contrast edges in cyan. This does not change lens focus.",
+        ) {
+            self.peaking = !self.peaking;
+            self.zebra = false;
+            self.false_color = false;
+        }
+        if self.peaking {
+            ui.horizontal(|ui| {
+                ui.label(t("Sensitivity"));
+                for (i, label) in ["Low", "Medium", "High"].iter().enumerate() {
+                    ui.selectable_value(&mut self.sensitivity, i, t(label));
+                }
+            });
+        }
         ui.separator();
     }
 
@@ -75,7 +111,8 @@ impl Exposure {
         viewport: [f32; 4],
         ppp: f32,
     ) -> Option<egui::TextureId> {
-        if !self.histogram && !self.waveform && !self.zebra {
+        let overlay = self.zebra || self.peaking || self.false_color;
+        if !self.histogram && !self.waveform && !overlay {
             self.clear();
             return None;
         }
@@ -90,6 +127,14 @@ impl Exposure {
             (4. * ppp).max(1.),
             self.shadows as u8 as f32,
             self.waveform as u8 as f32,
+            self.false_color as u8 as f32,
+            if self.peaking {
+                [0.24, 0.14, 0.07][self.sensitivity]
+            } else {
+                0.
+            },
+            0.,
+            0.,
         ];
         meter.update(
             g,
@@ -98,7 +143,7 @@ impl Exposure {
             size,
             settings,
             self.histogram || self.waveform,
-            self.zebra,
+            overlay,
         )
     }
 
@@ -222,7 +267,7 @@ impl Meter {
         Self {
             hist: pipe("histogram"),
             stripes: pipe("zebra"),
-            params: buffer(32, Usage::UNIFORM | Usage::COPY_DST),
+            params: buffer(48, Usage::UNIFORM | Usage::COPY_DST),
             counts: buffer(
                 WAVE_BYTES,
                 Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST,
@@ -308,7 +353,7 @@ impl Meter {
         rs: &RenderState,
         source: &wgpu::TextureView,
         size: [u32; 2],
-        params: [f32; 8],
+        params: [f32; 12],
         scope: bool,
         zebra: bool,
     ) -> Option<egui::TextureId> {
@@ -494,6 +539,43 @@ fn ramp() {
     }
     assert!(stitch::read_texture(&g.device, &g.queue, &src) == bytes);
     e.zebra = false;
+    let overlay = |e: &mut Exposure| {
+        assert!(draw(e).is_some());
+        stitch::read_texture(
+            &g.device,
+            &g.queue,
+            &e.meter.as_ref().unwrap().target.as_ref().unwrap().tex,
+        )
+    };
+    e.false_color = true;
+    let bands = overlay(&mut e);
+    let pixel = |x: usize, y: usize| 4 * (w as usize * y + x);
+    assert_eq!(bands[pixel(256, 10)], 255);
+    assert_eq!(bands[pixel(1, 10) + 2], 255);
+    assert_eq!(bands[pixel(120, 10) + 1], 255);
+    assert_eq!(bands[pixel(250, 1)], 0);
+    e.false_color = false;
+    e.peaking = true;
+    assert_eq!(overlay(&mut e), bytes);
+    let mut edge = bytes.clone();
+    for y in 6..150 {
+        edge[pixel(128, y)..pixel(257, y)].fill(255);
+    }
+    g.queue.write_texture(
+        src.as_image_copy(),
+        &edge,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * w),
+            rows_per_image: None,
+        },
+        src.size(),
+    );
+    let marked = overlay(&mut e);
+    assert_eq!(&marked[pixel(127, 10)..pixel(128, 10)], &[0, 255, 255, 255]);
+    assert_eq!(marked[pixel(200, 10)], 255);
+    assert_eq!(stitch::read_texture(&g.device, &g.queue, &src), edge);
+    e.peaking = false;
     e.histogram = false;
     assert!(draw(&mut e).is_none() && e.meter.is_none());
 }

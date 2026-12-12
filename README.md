@@ -71,7 +71,7 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 1. In x5desk, open **Camera** and click **Connect**.
 2. Click **Start live preview** for the stitched view. Drag to look around.
 3. Select **Video** to record. Use **Highlight** during recording. Click the shutter again to stop.
-4. Select **Photo** for a single PureShot photo. You can adjust white balance in Settings.
+4. Select **Photo** for PureShot or PureShot RAW. AEB automatically selects RAW.
    Wait for the new file to appear in the Library. The photo acknowledgment can precede the file.
 5. Stop live preview and open **Library** to import over USB. Use U-disk to choose between both storage volumes.
 6. Click **Disconnect** before unplugging.
@@ -82,6 +82,23 @@ Wait for the camera to finish saving before switching modes. Highlight is availa
 Slow Motion uses the resolution already selected on the camera.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
+
+### X6 exposure and recording
+
+In **Camera → Settings**, choose Auto, ISO Priority, Shutter Priority or Manual in Photo,
+Interval, Starlapse or normal Video. The available controls follow the program. Max ISO
+supports Auto and the limits advertised by the camera. Video offers verified 8K rates
+of 24, 25, 30 (29.97 recorded) and 50 fps.
+
+For an exposure bracket in Photo, choose AEB under HDR, then the bracket count and EV
+spacing. Each exposure produces a DNG and an INSP. To return to a single INSP, switch
+HDR off and choose PureShot again.
+
+For desktop timing, expand **Photo sequence** in X6 Photo. Choose 2–100 shots with a
+minimum gap of 10–3,600 seconds between requests. The first shot respects the self-timer.
+The app waits up to one extra minute for a busy camera. Keep it open and connected.
+A mode change or disconnect ends the sequence. Cancel stops future requests.
+The counter tracks accepted requests. Check the Library for completed files.
 
 ## 360° photos
 
@@ -96,6 +113,12 @@ Tested with original X6 and X5 photos. On the X5, full-size panoramic exports pa
 Single Photo and Interval (11,904 × 5,952), Burst and camera-stitched Starlapse (5,888 × 2,944).
 See [X5 firmware tests](docs/x5-11421.md) for capture results and test commands.
 
+In the Library, select multiple downloaded 360 photos or one local AEB group and choose
+**Export panoramas** (the button shows the count). Each eligible source gets its own
+full-size 360 JPEG in the export folder, including each INSP in an AEB set. DNGs remain untouched.
+For Burst, Interval and Starlapse photos with matching sequence metadata, use the arrows in
+Details to browse visible frames or **Select series** to select them together.
+
 ## Preview framing and exposure
 
 Open the **…** menu at the bottom right of Camera preview. Choose a **Framing guide** for
@@ -109,11 +132,17 @@ the visible picture, with percentages for deep shadows (≤5%) and bright highli
 mark highlights in red at a selectable 90%, 95% or 100%. Enable **Shadow stripes** to mark shadows
 at or below 5% in blue. These are display levels. The overlays stay out of recordings and stream output.
 
+**False color** marks luma at or below 5% in blue, 40–50% in green, 90–95% in yellow
+and 95% or higher in red. **Focus peaking** outlines strong edges in cyan at three
+sensitivity levels. It does not move focus. Choose one of zebras, false color and
+peaking at a time. The histogram and waveform still measure the original view.
+
 ## Capture presets
 
 In **Camera → Settings → Capture presets**, pick A or B and save the current settings on this computer.
 Each camera model and 360 shooting mode has its own slots. X5 Single Photo and Video include only
-settings previously verified on the camera. On the X6, Single Photo, Interval and Starlapse support
+settings previously verified on the camera. X6 presets include available exposure controls, resolution,
+photo format and bracketing where supported. Single Photo, Interval and Starlapse also support
 white balance and self-timer. Video, PureVideo and Bullet Time support white balance.
 The camera's current exposure program can limit the available choices.
 The panel lists the values in the slot and shows changes with arrows. **Apply preset** checks the

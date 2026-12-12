@@ -3090,3 +3090,43 @@ fn real_insp() {
     let flat = render(false, 960, 540, "view.jpg");
     assert!(flat.chunks_exact(4).any(|p| p[1] > 32));
 }
+
+/// X6_BATCH points to a local folder of at least two original 360 photos.
+#[test]
+fn real_panorama_batch() {
+    let Some(path) = std::env::var_os("X6_BATCH") else {
+        return;
+    };
+    let (_l, g, cx) = gpu();
+    let dir = crate::clip::tests::Tmp::new("panoramas");
+    let mut e = Exp::new(
+        &g,
+        &cx,
+        &egui::Context::default(),
+        Some(dir.0.clone()),
+        false,
+    );
+    let mut sizes = vec![];
+    for f in std::fs::read_dir(path).unwrap() {
+        let file = f.unwrap().path();
+        if !photo::is(&file) {
+            continue;
+        }
+        let [w, h] = media::insv::Trailer::open(&file).unwrap().meta.resolution;
+        e.panorama(&file, w, h).unwrap();
+        sizes.push((w, h));
+    }
+    assert!(sizes.len() >= 2 && sizes.len() == e.items.len());
+    let start = Instant::now();
+    for (item, size) in e.items.iter().zip(sizes) {
+        while !item.over() {
+            assert!(start.elapsed().as_secs() < 180);
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        eprintln!("batch {size:?} {:?}", item.st());
+        let bytes = std::fs::read(&item.path).unwrap();
+        assert!(bytes.windows(5).any(|w| w == b"GPano"));
+        let (_, w, h) = photo::load(&item.path).unwrap();
+        assert_eq!((w, h), size);
+    }
+}

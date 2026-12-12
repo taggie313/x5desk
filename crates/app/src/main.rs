@@ -1330,6 +1330,13 @@ impl eframe::App for App {
         }
         // Export… opens the sheet over this screen; Grab still queues the frame shown at once, its confirmation over
         // the Viewer
+        if !self.lib.batch.is_empty() {
+            for (path, [w, h]) in std::mem::take(&mut self.lib.batch) {
+                if let Err(e) = self.exp.panorama(&path, w, h) {
+                    self.lib.err = Some(format!("{}: {e}", path.display()));
+                }
+            }
+        }
         if let Some((s, grab)) = self.lib.ask.take() {
             match grab {
                 None => self.exp.open(s),

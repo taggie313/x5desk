@@ -75,7 +75,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                     && m.encode_to_vec() == body
             })
         }
-        TAKE_PHOTO => body == [32, 3],
+        TAKE_PHOTO => matches!(body, [32, 3 | 4]),
         WRITE_PARAMS => {
             use prost::Message;
             let Ok(q) = pb::WriteParams::decode(body) else {
@@ -93,6 +93,83 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             let video = matches!(profile, VideoNormal | VideoPure | VideoBullettime);
             if q.encode_to_vec() != body {
                 return false;
+            }
+            use pb::Param as P;
+            let key = |p: P| q.keys == [p as i32];
+            let single = profile == PhotoSingle;
+            let normal = profile == VideoNormal;
+            let pro = photo || normal;
+            if pro && key(P::Ev) {
+                return (-40..=40).contains(&params.ev)
+                    && params
+                        == pb::Params {
+                            ev: params.ev,
+                            ..Default::default()
+                        };
+            }
+            if pro && key(P::IsoMax) {
+                return matches!(params.iso_max, 0 | 400 | 800 | 1600 | 3200)
+                    && params
+                        == pb::Params {
+                            iso_max: params.iso_max,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::Resolution) {
+                return matches!(params.resolution, 165 | 166 | 167 | 402)
+                    && params
+                        == pb::Params {
+                            resolution: params.resolution,
+                            ..Default::default()
+                        };
+            }
+            if single && key(P::PhotoResolution) {
+                return matches!(params.photo_resolution, 25 | 27)
+                    && params
+                        == pb::Params {
+                            photo_resolution: params.photo_resolution,
+                            ..Default::default()
+                        };
+            }
+            if single && key(P::PhotoHdr) {
+                return matches!(params.photo_hdr, 0..=2)
+                    && params
+                        == pb::Params {
+                            photo_hdr: params.photo_hdr,
+                            ..Default::default()
+                        };
+            }
+            if single && key(P::Brackets) {
+                return matches!(params.brackets, 3 | 5 | 7)
+                    && params
+                        == pb::Params {
+                            brackets: params.brackets,
+                            ..Default::default()
+                        };
+            }
+            if single && key(P::Format) {
+                return matches!(params.format, 3 | 4)
+                    && params
+                        == pb::Params {
+                            format: params.format,
+                            ..Default::default()
+                        };
+            }
+            if (normal && key(P::VideoExposure))
+                || (photo && q.keys == [P::VideoExposure as i32, P::PhotoExposure as i32])
+            {
+                let Some(e) = params.video_exposure else {
+                    return false;
+                };
+                return (0..=5).contains(&e.program)
+                    && e.iso <= 102400
+                    && (0.0..=120.0).contains(&e.shutter)
+                    && params
+                        == pb::Params {
+                            video_exposure: Some(e),
+                            photo_exposure: photo.then_some(e),
+                            ..Default::default()
+                        };
             }
             match q.keys.as_slice() {
                 [k] if *k == pb::Param::WhiteBalance as i32 => {
@@ -291,4 +368,72 @@ fn real_x6_photo() {
         assert!(start.elapsed().as_secs() < 90, "no new photo listed");
     }
     session.close().unwrap();
+}
+
+#[test]
+fn pro_write_boundaries() {
+    use pb::{Param as P, Params as V, Profile as F};
+    use prost::Message;
+    let ok = |profile: F, keys: &[P], params: V| {
+        let q = pb::WriteParams {
+            profile: profile as i32,
+            keys: keys.iter().map(|k| *k as i32).collect(),
+            params: Some(params),
+        };
+        supported(crate::code::WRITE_PARAMS, &q.encode_to_vec())
+    };
+    let video = V {
+        resolution: 402,
+        ..Default::default()
+    };
+    assert!(ok(F::VideoNormal, &[P::Resolution], video));
+    assert!(!ok(F::VideoGimbal, &[P::Resolution], video));
+    assert!(!ok(
+        F::VideoNormal,
+        &[P::Resolution],
+        V {
+            resolution: 318,
+            ..video
+        }
+    ));
+    assert!(!ok(
+        F::VideoNormal,
+        &[P::Resolution],
+        V { log: true, ..video }
+    ));
+    let e = pb::params::Exposure {
+        program: 3,
+        iso: 400,
+        shutter: 0.01,
+    };
+    let photo = V {
+        video_exposure: Some(e),
+        photo_exposure: Some(e),
+        ..Default::default()
+    };
+    let keys = [P::VideoExposure, P::PhotoExposure];
+    assert!(ok(F::PhotoSingle, &keys, photo));
+    assert!(!ok(
+        F::PhotoSingle,
+        &keys,
+        V {
+            photo_exposure: None,
+            ..photo
+        }
+    ));
+    assert!(!ok(F::PhotoSingle, &[P::VideoExposure], photo));
+    assert!(!ok(F::VideoNormal, &keys, photo));
+    assert!(!ok(
+        F::VideoNormal,
+        &[P::VideoExposure],
+        V {
+            video_exposure: Some(pb::params::Exposure {
+                shutter: f64::INFINITY,
+                ..e
+            }),
+            ..Default::default()
+        }
+    ));
+    assert!(supported(crate::code::TAKE_PHOTO, &[32, 4]));
+    assert!(!supported(crate::code::TAKE_PHOTO, &[32, 5]));
 }

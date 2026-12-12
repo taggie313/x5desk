@@ -83,6 +83,7 @@ const AWAY: u8 = 0b11_1000;
 /// What a local file's trailer says that the browser shows.
 #[derive(Clone, Debug, Default)]
 pub struct Tr {
+    sphere: Option<[u32; 2]>,
     created: u64,
     ms: u32,
     dim: [u32; 2],
@@ -111,6 +112,11 @@ fn trailer(p: &Path) -> Option<Tr> {
     let m = &t.meta;
     let video = matches!(ext(p).as_str(), "insv" | "lrv" | "mp4");
     Some(Tr {
+        sphere: (!video
+            && matches!(m.category, 2 | 6)
+            && m.resolution[1] > 0
+            && m.resolution[1].checked_mul(2) == Some(m.resolution[0]))
+        .then_some(m.resolution),
         created: m.created,
         ms: m.duration_ms,
         dim: m.dimension,
@@ -842,6 +848,50 @@ impl Browse {
     /// A hook's tile not picked or not in view yet, thumbnails coming (test hook).
     pub fn busy(&self) -> bool {
         self.pick.is_some() || self.reveal && self.hid || self.pics.busy()
+    }
+
+    /// Visible frames from one directory and sequence. The camera often uses
+    /// a stride of two, so count actual frames rather than inferring gaps.
+    fn sequence(&self, e: Ent, items: &[Item]) -> Option<(&'static str, Vec<String>)> {
+        let it = self.item(e, items);
+        let (kind, _, id) = it.series.as_ref()?;
+        let label = match kind {
+            5 => "Interval",
+            7 => "Burst",
+            13 => "Starlapse",
+            _ => return None,
+        };
+        let parent = Path::new(&it.key).parent();
+        let mut hits: Vec<_> = self
+            .ents
+            .iter()
+            .chain(&self.extra)
+            .filter_map(|&other| {
+                let item = self.item(other, items);
+                let (k, i, g) = item.series.as_ref()?;
+                (kind == k && id == g && parent == Path::new(&item.key).parent())
+                    .then(|| (*i, self.key(other, items).to_owned()))
+            })
+            .collect();
+        hits.sort_by_key(|x| x.0);
+        (hits.len() > 1).then(|| (label, hits.into_iter().map(|x| x.1).collect()))
+    }
+
+    fn panoramas(&self, es: &[Ent]) -> Vec<(PathBuf, [u32; 2])> {
+        let mut photos = vec![];
+        let mut seen = HashSet::new();
+        for it in es.iter().filter_map(|e| e.loc.map(|i| &self.cur[i])) {
+            for u in &it.uris {
+                let p = Path::new(u);
+                if photo::is(p)
+                    && seen.insert(p)
+                    && let Some(dims) = self.facts.get(p).and_then(|f| f.tr.as_ref()?.sphere)
+                {
+                    photos.push((p.to_path_buf(), dims));
+                }
+            }
+        }
+        photos
     }
 
     /// The file's trailer facts, if read.
@@ -2126,6 +2176,13 @@ impl Library {
             .collect();
         let bytes: u64 = es.iter().map(|&e| self.bytes(e, items)).sum();
         let (cams, away): (Vec<&Item>, Vec<&Item>) = (cams.iter().collect(), away.iter().collect());
+        if es.len() > 1 || b.item(es[0], items).brackets > 1 {
+            let photos = b.panoramas(&es);
+            if photos.len()>1 && btn(ui,None,&tr!("Export {n} panoramas",n=photos.len()),false,false,Some(w),true)
+                .on_hover_text(t("Queue full-size 360 JPEGs in the export folder. Only local 360 photos are included.")).clicked() {
+                self.batch=photos;
+            }
+        }
         if es.len() > 1 {
             ui.label(
                 egui::RichText::new(tr!("{n} items", n = es.len()))
@@ -2148,6 +2205,30 @@ impl Library {
         let e = es[0];
         let it = b.item(e, items).clone();
         let tr = b.tr(&it).cloned();
+        if let Some((name, keys)) = b.sequence(e, items) {
+            let index = keys.iter().position(|s| s == b.key(e, items)).unwrap_or(0);
+            ui.label(format!("{} · {} / {}", t(name), index + 1, keys.len()));
+            let mut selection = None;
+            ui.horizontal(|ui| {
+                if ui.add_enabled(index > 0, egui::Button::new("←")).clicked() {
+                    selection = Some(vec![keys[index - 1].clone()]);
+                }
+                if ui
+                    .add_enabled(index + 1 < keys.len(), egui::Button::new("→"))
+                    .clicked()
+                {
+                    selection = Some(vec![keys[index + 1].clone()]);
+                }
+                if link(ui, "Select series", AMBER) {
+                    selection = Some(keys);
+                }
+            });
+            if let Some(keys) = selection {
+                self.br.sel = keys.into_iter().collect();
+                self.br.anchor = None;
+                return;
+            }
+        }
         let k = e.cam.map(|j| items[j].clone());
         // the picture and what it is
         let (r, _) = ui.allocate_exact_size(vec2(w, w / 2.0), Sense::hover());

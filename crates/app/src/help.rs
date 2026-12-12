@@ -518,11 +518,11 @@ fn guide(p: Page) -> Guide {
                 ),
                 (
                     "Exposure tools",
-                    "In the preview’s three-dot menu, Histogram shows the brightness of the current view from dark to light. The numbers show how much of that view is at or below 5% and at or above 95%. Switch to Waveform to see where those levels occur from left to right. Black is at the bottom and white is at the top. Zebras mark highlights in red at 90%, 95% or 100%. Shadow stripes mark areas at or below 5% in blue. These tools measure the displayed preview. They do not change the camera settings, recordings or stream.",
+                    "In the preview’s three-dot menu, Histogram shows the brightness of the current view from dark to light. The numbers show how much of that view is at or below 5% and at or above 95%. Switch to Waveform to see where those levels occur from left to right. Black is at the bottom and white is at the top. Zebras mark highlights in red at 90%, 95% or 100%. Shadow stripes mark areas at or below 5% in blue. Focus peaking highlights edges in cyan. The luma overlay maps brightness bands from blue to red. These tools measure the displayed preview. They do not change the camera settings, recordings or stream.",
                 ),
                 (
                     "Capture presets",
-                    "Under Settings, choose A or B and save the current settings locally. Slots are separate for each model and 360 mode. X5 Single Photo and Video include verified settings. X6 Photo, Interval and Starlapse include white balance and self-timer. X6 Video, PureVideo and Bullet Time include white balance. Review the arrows before choosing Apply preset. If a change fails, earlier changes remain.",
+                    "Under Settings, choose A or B and save the current settings locally. Slots are separate for each model and 360 mode. X5 Single Photo and Video include verified settings. X6 presets use the controls available for the active mode. Choose Manual before setting both ISO and shutter speed. AEB selects PureShot RAW. Review the arrows before choosing Apply preset. If a change fails, earlier changes remain.",
                 ),
                 (
                     "Shooting",
