@@ -359,10 +359,13 @@ impl St {
                 Some(Sharpness(p.sharpness))
             }
             (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
-            (pb::Lens::Front | pb::Lens::Rear, 23 | 24 | 48 | 49 | 92, Normal | DolbyVision)
-                if !self.both
-                    && p.horizon == 0
-                    && self.param_keys.contains(&(pb::Param::Horizon as i32)) =>
+            (
+                pb::Lens::Front | pb::Lens::Rear,
+                23 | 24 | 48 | 49 | 92 | 122..=126 | 203..=205,
+                Normal | DolbyVision,
+            ) if !self.both
+                && p.horizon == 0
+                && self.param_keys.contains(&(pb::Param::Horizon as i32)) =>
             {
                 match p.color_mode {
                     Some(2) => Some(Normal),
@@ -370,19 +373,47 @@ impl St {
                     _ => None,
                 }
             }
-            (pb::Lens::Both, 165..=167 | 402, Normal | ILog | DolbyVision) if self.both => {
-                match p.color_mode {
-                    Some(1) => Some(Normal),
-                    Some(2) => Some(ILog),
-                    Some(5) => Some(DolbyVision),
-                    _ => None,
-                }
-            }
+            (
+                pb::Lens::Both,
+                0 | 11 | 12 | 97 | 98 | 165..=167 | 208 | 402,
+                Normal | ILog | DolbyVision,
+            ) if self.both => match p.color_mode {
+                Some(1) => Some(Normal),
+                Some(2) => Some(ILog),
+                Some(5) => Some(DolbyVision),
+                _ => None,
+            },
             (pb::Lens::Rear, 24, Zoom(10 | 12)) => [10, 12]
                 .into_iter()
                 .find(|&v| conf::same(p.zoom, f64::from(v) / 10.))
                 .map(Zoom),
             _ => None,
+        }
+    }
+
+    /// Extended standard Video rates are conditional on the camera's current
+    /// horizon and color settings. Live cuts were tested with Normal only.
+    fn single_rate(&self, mode: &str, value: &str, cut: bool) -> bool {
+        use pb::Param as P;
+        if x6_single_rate(mode, value) {
+            return true;
+        }
+        if mode != "VIDEO_NORMAL"
+            || self.conf.as_ref().is_none_or(|c| c.version != 37)
+            || self.po.horizon != 0
+            || ![P::Horizon, P::Resolution, P::ColorMode]
+                .iter()
+                .all(|&k| self.param_keys.contains(&(k as i32)))
+        {
+            return false;
+        }
+        match value {
+            "3840_2160_100" | "3840_2160_120" => self.po.color_mode == Some(2),
+            "2160_3840_24" | "2160_3840_25" | "2160_3840_30" | "2160_3840_50" | "2160_3840_60"
+            | "3840_2880_24" | "3840_2880_25" | "3840_2880_30" => {
+                self.po.color_mode == Some(2) || (!cut && self.po.color_mode == Some(5))
+            }
+            _ => false,
         }
     }
 
@@ -409,7 +440,7 @@ impl St {
         let md = self.conf.as_ref()?.block(false)?.mode(m)?;
         let key = md.keys.iter().find(|k| k.name == "recording_switch_lens")?;
         let cur = |k: &str| self.cur(md, k);
-        if !cur("record_resolution").is_some_and(|v| x6_single_rate(m, &v))
+        if !cur("record_resolution").is_some_and(|v| self.single_rate(m, &v, true))
             || key.dep.iter().any(|k| cur(k).is_none())
             || !key.allowed(&cur).iter().any(|v| v == "true")
         {
@@ -426,6 +457,13 @@ impl St {
     pub fn cur(&self, m: &conf::Mode, k: &str) -> Option<String> {
         let photo = self.mode.as_deref().is_some_and(conf::photo);
         if self.x6 && m.name == "VIDEO_NORMAL" {
+            // 4K30 panoramic is wire value zero, also the protobuf default.
+            if k == "record_resolution"
+                && self.po.resolution == 0
+                && !self.param_keys.contains(&(pb::Param::Resolution as i32))
+            {
+                return None;
+            }
             use VideoOption::*;
             match k {
                 "iq_3a_mode" => {
@@ -518,7 +556,7 @@ impl St {
                 }
                 "record_resolution" if !self.both => {
                     // Allow reversible changes only when the original rate is also supported.
-                    let tested = |v: &str| x6_single_rate(&md.name, v);
+                    let tested = |v: &str| self.single_rate(&md.name, v, false);
                     if self
                         .cur(md, "record_resolution")
                         .as_deref()
@@ -542,12 +580,32 @@ impl St {
                         values.clear()
                     }
                 }
-                "record_resolution" => values.retain(|v| {
-                    matches!(
-                        v.as_str(),
-                        "7680_3840_24" | "7680_3840_25" | "7680_3840_30" | "7680_3840_50"
-                    )
-                }),
+                "record_resolution" => {
+                    let tested = |v: &str| {
+                        matches!(
+                            v,
+                            "7680_3840_24"
+                                | "7680_3840_25"
+                                | "7680_3840_30"
+                                | "7680_3840_50"
+                                | "3840_1920_24"
+                                | "3840_1920_25"
+                                | "3840_1920_30"
+                                | "3840_1920_48"
+                                | "3840_1920_50"
+                                | "3840_1920_60"
+                        )
+                    };
+                    if self
+                        .cur(md, "record_resolution")
+                        .as_deref()
+                        .is_some_and(tested)
+                    {
+                        values.retain(|v| tested(v));
+                    } else {
+                        values.clear();
+                    }
+                }
                 "exposure_program" => values.retain(|v| {
                     matches!(
                         v.as_str(),

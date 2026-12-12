@@ -1104,7 +1104,18 @@ fn x6_reversible_resolutions_and_hdr() {
         assert!(choices.contains(&st.cur(&md, "record_resolution").unwrap()));
     }
     st.both = true;
+    assert!(st.choices(&md, &md.keys[0]).is_empty());
+    st.po.resolution = 402;
     assert_eq!(st.choices(&md, &md.keys[0]), ["7680_3840_50"]);
+    let mut md = md;
+    md.keys[0].list[0].1.push("3840_1920_30".into());
+    st.po.resolution = 0;
+    assert!(st.choices(&md, &md.keys[0]).is_empty());
+    st.param_keys.push(pb::Param::Resolution as i32);
+    assert_eq!(
+        st.choices(&md, &md.keys[0]),
+        ["7680_3840_50", "3840_1920_30"]
+    );
     st.both = false;
     st.mode = Some("PHOTO_SINGLE".into());
     let key = conf::Key {
@@ -1126,7 +1137,7 @@ fn x6_reversible_resolutions_and_hdr() {
 fn x6_recording_lens_requires_matching_profile_and_permission() {
     use pb::{CaptureState as C, Lens::*};
     let profile = |permission: &str| {
-        let json=r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60","3840_2160_120"]}},"recording_switch_lens":{"depend_on":["record_resolution"],"list":{"default":["true"],"3840_2160_30":["ALLOW"]}}}}}"#.replace("ALLOW",permission);
+        let json=r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60","3840_2160_120","3840_2160_100","2160_3840_30","3840_2880_25"]}},"recording_switch_lens":{"depend_on":["record_resolution"],"list":{"default":["true"],"3840_2160_30":["ALLOW"]}}}}}"#.replace("ALLOW",permission);
         Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
     };
     let mut s = St {
@@ -1159,6 +1170,33 @@ fn x6_recording_lens_requires_matching_profile_and_permission() {
         s.po.resolution = res;
         assert_eq!(s.recording_lens(), Some(Front));
     }
+    s.param_keys = vec![
+        pb::Param::Horizon as i32,
+        pb::Param::Resolution as i32,
+        pb::Param::ColorMode as i32,
+    ];
+    for (code, value) in [
+        (124, "2160_3840_30"),
+        (204, "3840_2880_25"),
+        (214, "3840_2160_120"),
+        (220, "3840_2160_100"),
+    ] {
+        s.po.resolution = code;
+        s.po.color_mode = Some(2);
+        assert_eq!(s.recording_lens(), Some(Front));
+        assert!(s.allowed("record_resolution").iter().any(|v| v == value));
+        s.po.horizon = 1;
+        assert_eq!(s.recording_lens(), None);
+        s.po.horizon = 0;
+        s.po.color_mode = Some(5);
+        assert_eq!(s.recording_lens(), None);
+        assert_eq!(
+            s.allowed("record_resolution").iter().any(|v| v == value),
+            code < 214
+        );
+    }
+    s.po.color_mode = Some(2);
+    s.param_keys.clear();
     for res in [214, 402, 999] {
         s.po.resolution = res;
         assert_eq!(s.recording_lens(), None);
@@ -1255,7 +1293,7 @@ fn x6_video_options_require_current_reported_fields() {
     s.cap = 0;
     s.o.lens = Front as i32;
     assert_eq!(s.video_option(Normal), Some(DolbyVision));
-    for r in [23, 24, 48, 49, 92] {
+    for r in [23, 24, 48, 49, 92, 122, 123, 124, 125, 126, 203, 204, 205] {
         s.po.resolution = r;
         assert_eq!(s.video_option(Normal), Some(DolbyVision));
         assert_eq!(s.video_option(ILog), None);
@@ -1272,7 +1310,7 @@ fn x6_video_options_require_current_reported_fields() {
     assert_eq!(s.video_option(Normal), None);
     assert_eq!(s.video_option(Hdr(true)), None);
     s.po.resolution = 402;
-    for res in [165, 166, 167, 402] {
+    for res in [0, 11, 12, 97, 98, 165, 166, 167, 208, 402] {
         s.po.resolution = res;
         for (option, id) in [(Normal, 1), (ILog, 2), (DolbyVision, 5)] {
             s.po.color_mode = Some(id);

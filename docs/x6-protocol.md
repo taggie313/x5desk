@@ -215,8 +215,8 @@ The command numbers and field layout were identified from
 #### Front and rear during recording
 
 On X6 v1.4.165, check the single-lens profile's `recording_switch_lens` list
-in `/CONF` 37 for the current resolution. X5Desk enables the verified subset
-of 3840 × 2160 at 24/25/30/50/60 fps in Video and PureVideo, and the same
+in `/CONF` 37 for the current resolution. The initial verified subset was
+3840 × 2160 at 24/25/30/50/60 fps in Video and PureVideo, and the same
 rates except 24 in Loop Recording. The explicit empty 5K lists disable the
 feature regardless of the default entry. Keep preview
 and recording running. Send method 65 once, even if the reply times out.
@@ -335,7 +335,7 @@ unit. Check the readback after a write timeout before considering another change
   (zoom). With preview and recording running the camera also reported 1.10,
   1.15 and 1.05. Values below 1 returned 1. Two longer 1 → 1.2 → 1 cycles
   did not produce matching scale changes in decoded 4K30 frames. The two
-  clips measured 51.27 and 51.53 Mbps. Only idle changes are offered. The parameter reply's field 1 lists
+  clips measured 51.27 and 51.53 Mbps. The view angle control below supersedes this option. The parameter reply's field 1 lists
   reported keys. Require these for the extra controls so missing fields
   cannot appear as valid zeroes.
 
@@ -544,3 +544,30 @@ each lens had lock off. A static test cannot measure how well it levels
 a moving shot. To include these changes in the exposure worker test,
 start with both lenses at 110°, Normal color, zoom 1 and lock off and
 add X6_VIEW=1 alongside X6_PRO=1.
+
+### Extended standard Video rates and live cuts (2026-12-12)
+
+Another 54 files passed the stream, frame-rate, color and trailer checks
+above, bringing this sweep to 83 original files. Both single lenses used
+horizon lock off. Idle writes and live cuts use separate checks. Live
+cuts at the new rates require Normal and the camera's explicit permission
+for the selected rate in configuration 37.
+
+| Mode | fps | Profiles tested | Largest video timestamp step during cuts |
+|---|---|---|---|
+| 360° 3840 × 1920 | 24/25/30/48/50/60 | Normal, I-Log, Dolby Vision | n/a |
+| Single 2160 × 3840 | 24/25/30 | Normal, Dolby Vision | 83.33/80/66.73 ms |
+| Single 2160 × 3840 | 50/60 | Normal, Dolby Vision | 20/16.68 ms |
+| Single 3840 × 2880 | 24/25/30 | Normal, Dolby Vision | 83.33/80/66.73 ms |
+| Single 3840 × 2160 | 100/120 | Normal | 10/8.34 ms |
+
+The ten additional Normal clips each contained two decoded viewpoint
+changes (rear → front → rear) in one MP4 with preview off. Audio steps
+peaked at 21.34 ms or less. No duplicate presentation timestamps.
+The high-rate landscape options have no color menu. Panoramic 4K30 uses
+wire ID zero, so a missing resolution key cannot confirm that rate.
+
+Portrait 50/60 forces 57° Linear and returning to 4K30 can leave 88°.
+Review framing after a change. One reconnect after a series of color
+changes also returned Dolby and Pro despite the previous readback.
+Re-read the active lens before relying on cached state.

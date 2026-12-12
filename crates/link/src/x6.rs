@@ -257,7 +257,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             if normal && key(P::Resolution) {
                 return matches!(
                     params.resolution,
-                    23 | 24 | 48 | 49 | 92 | 165 | 166 | 167 | 402
+                    0 | 11 | 12 | 23 | 24 | 48 | 49 | 92 | 97 | 98 | 122..=126 | 165..=167 | 203..=205 | 208 | 214 | 220 | 402
                 ) && params
                     == pb::Params {
                         resolution: params.resolution,
@@ -542,6 +542,17 @@ fn pro_write_boundaries() {
         ..Default::default()
     };
     assert!(ok(F::VideoNormal, &[P::Resolution], video));
+    for resolution in [
+        0, 11, 12, 97, 98, 122, 123, 124, 125, 126, 203, 204, 205, 208, 214, 220,
+    ] {
+        let v = V {
+            resolution,
+            ..Default::default()
+        };
+        assert!(ok(F::VideoNormal, &[P::Resolution], v));
+        assert!(!ok(F::VideoSlowMotion, &[P::Resolution], v));
+        assert!(!ok(F::VideoNormal, &[P::Resolution], V { hdr: true, ..v }));
+    }
     for resolution in [23, 24, 48, 49, 92] {
         let value = V {
             resolution,

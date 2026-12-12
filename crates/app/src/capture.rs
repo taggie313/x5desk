@@ -1209,6 +1209,19 @@ impl Capture {
                         }
                     });
                 }
+                if !s.both
+                    && m == "VIDEO_NORMAL"
+                    && main.iter().chain(&more).any(|r| {
+                        r.k == "record_resolution" && r.al.iter().any(|v| v == "2160_3840_60")
+                    })
+                {
+                    viewer::text(
+                        ui,
+                        "Portrait 4K50/60 uses 57° Linear. Check framing when returning to landscape.",
+                        11.,
+                        QUIET,
+                    );
+                }
                 let writable = count
                     + main
                         .iter()
