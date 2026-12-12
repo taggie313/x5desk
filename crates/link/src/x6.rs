@@ -2,6 +2,35 @@
 use crate::{Camera, Error, Event, Result, pb};
 use std::sync::mpsc::Receiver;
 
+/// X6 standard Video returns the estimates for both storage devices in one
+/// photography response. Decode that same packet twice to keep Params copyable.
+pub fn video_params(
+    c: &Camera,
+    keys: &[pb::Param],
+) -> Result<(pb::ReadParamsReply, Vec<pb::video_times_reply::Estimate>)> {
+    use prost::Message;
+    if !c.is_x6() {
+        return Err(Error::Desync);
+    }
+    let mut keys: Vec<_> = keys.iter().map(|k| *k as i32).collect();
+    keys.push(pb::Param::VolumeTimes as i32);
+    let q = pb::ReadParams {
+        keys,
+        profile: pb::Profile::VideoNormal as i32,
+    };
+    let b = c
+        .raw(crate::code::READ_PARAMS, q.encode_to_vec(), crate::T)
+        .wait()?;
+    let r = pb::ReadParamsReply::decode(&b[..])?;
+    // A missing extension should not make the rest of the controls unavailable.
+    let times = pb::VideoTimesReply::decode(&b[..])
+        .ok()
+        .and_then(|x| x.times)
+        .map(|x| x.entries)
+        .unwrap_or_default();
+    Ok((r, times))
+}
+
 pub struct Session {
     camera: Camera,
     pub events: Receiver<Event>,

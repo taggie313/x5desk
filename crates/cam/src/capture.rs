@@ -104,6 +104,7 @@ pub struct St {
     pub mode: Option<String>,
     pub po: pb::Params,
     pub param_keys: Vec<i32>,
+    pub video_times: Vec<pb::video_times_reply::Estimate>,
     pub lapse: Option<pb::LapseOptions>,
     pub o: pb::Settings,
     pub cap: i32,
@@ -202,6 +203,31 @@ impl VideoOption {
 }
 
 impl St {
+    /// Per-volume estimates, including an explicit zero. Never infer the
+    /// selected storage from the order of the returned entries.
+    pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {
+        if !self.x6
+            || self.mode.as_deref() != Some("VIDEO_NORMAL")
+            || self.mode != self.vals
+            || !conf::x6_active(&self.o, "VIDEO_NORMAL")
+            || self.conf.as_ref()?.version != 37
+            || !matches!(volume, pb::Volume::Internal | pb::Volume::Sd)
+            || !self
+                .o
+                .storages
+                .iter()
+                .any(|s| s.volume == volume as i32 && s.card == 0 && s.total > 0)
+        {
+            return None;
+        }
+        let mut matches = self
+            .video_times
+            .iter()
+            .filter(|s| s.volume == volume as i32);
+        let value = matches.next()?.seconds?;
+        matches.next().is_none().then_some(value)
+    }
+
     /// Spacing is independent of the photography profile. Do not replace
     /// a preset that also changes duration, speed or output type.
     pub fn spacing(&self) -> Vec<u32> {
@@ -264,19 +290,25 @@ impl St {
                 Some(Sharpness(p.sharpness))
             }
             (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
-            (pb::Lens::Front | pb::Lens::Rear, 24, Normal | DolbyVision) if !self.both => {
+            (pb::Lens::Front | pb::Lens::Rear, 23 | 24 | 48 | 49 | 92, Normal | DolbyVision)
+                if !self.both
+                    && p.horizon == 0
+                    && self.param_keys.contains(&(pb::Param::Horizon as i32)) =>
+            {
                 match p.color_mode {
                     Some(2) => Some(Normal),
                     Some(5) => Some(DolbyVision),
                     _ => None,
                 }
             }
-            (pb::Lens::Both, 402, Normal | ILog | DolbyVision) if self.both => match p.color_mode {
-                Some(1) => Some(Normal),
-                Some(2) => Some(ILog),
-                Some(5) => Some(DolbyVision),
-                _ => None,
-            },
+            (pb::Lens::Both, 165..=167 | 402, Normal | ILog | DolbyVision) if self.both => {
+                match p.color_mode {
+                    Some(1) => Some(Normal),
+                    Some(2) => Some(ILog),
+                    Some(5) => Some(DolbyVision),
+                    _ => None,
+                }
+            }
             (pb::Lens::Rear, 24, Zoom(10 | 12)) => [10, 12]
                 .into_iter()
                 .find(|&v| conf::same(p.zoom, f64::from(v) / 10.))
@@ -894,14 +926,17 @@ impl W {
         let Some(c) = self.cam.clone() else { return };
         self.st.vals = None;
         self.st.lapse = None;
+        self.st.video_times.clear();
         let mut read = || {
             use pb::Setting::*;
-            let o = c
-                .settings(&[
-                    PhotoMode, VideoMode, Lens, Battery, Storage, VideoLeft, PhotosLeft, Stitching,
-                    Temp,
-                ])
-                .wait()?;
+            let mut keys = vec![
+                PhotoMode, VideoMode, Lens, Battery, Storage, VideoLeft, PhotosLeft, Stitching,
+                Temp,
+            ];
+            if c.is_x6() {
+                keys.push(Storages);
+            }
+            let o = c.settings(&keys).wait()?;
             let s = &mut self.st;
             s.both = if s.x6 {
                 o.lens() == pb::Lens::Both
@@ -966,13 +1001,20 @@ impl W {
                 pb::Param::Hdr,
                 pb::Param::Zoom,
                 pb::Param::ColorMode,
+                pb::Param::Horizon,
             ] {
                 if !ts.contains(&k) {
                     ts.push(k)
                 }
             }
         }
-        let response = c.params(&ts, fm).wait()?;
+        let response = if s.x6 && m == "VIDEO_NORMAL" && cf.version == 37 {
+            let (r, times) = link::x6::video_params(c, &ts)?;
+            s.video_times = times;
+            r
+        } else {
+            c.params(&ts, fm).wait()?
+        };
         s.param_keys = response.keys;
         s.po = if s.x6 {
             response.params.ok_or(link::Error::Desync)?
@@ -1008,16 +1050,45 @@ impl W {
             Some(Err(e)) => self.note(format!("camera clock: {e}"), true),
         }
         use pb::Setting::*;
-        let ts = [Battery, Storage, VideoLeft, PhotosLeft, Temp];
+        let mut ts = vec![Battery, Storage, VideoLeft, PhotosLeft, Temp];
+        if c.is_x6() {
+            ts.push(Storages);
+            self.st.video_times.clear();
+        }
         if let Ok(o) = c.settings(&ts).wait() {
             let x = &mut self.st.o;
             x.battery = o.battery.or(x.battery.take());
             x.storage = o.storage.or(x.storage.take());
+            if c.is_x6() {
+                x.storages = o.storages;
+            }
             (x.video_left, x.photos_left, x.temp) = (o.video_left, o.photos_left, o.temp);
         }
         // the capture state too (a notification of it can be missed), and the mode's values while a load failed
         if let Ok(x) = c.capture_status().wait() {
             self.cap(x.state, x.elapsed as u64)
+        }
+        // Refresh only estimates, never silently combine a changed rate or
+        // color profile with the previous settings snapshot.
+        let s = &mut self.st;
+        if s.x6
+            && s.mode.as_deref() == Some("VIDEO_NORMAL")
+            && s.mode == s.vals
+            && s.conf.as_ref().is_some_and(|cf| cf.version == 37)
+            && let Ok((reply, times)) = link::x6::video_params(
+                &c,
+                &[
+                    pb::Param::Resolution,
+                    pb::Param::ColorMode,
+                    pb::Param::TimeLeft,
+                ],
+            )
+            && let Some(p) = reply.params
+            && p.resolution == s.po.resolution
+            && p.color_mode == s.po.color_mode
+        {
+            s.video_times = times;
+            s.po.time_left = p.time_left;
         }
         // a failed load tried again at most once a minute (a /CONF that did not parse not fetched again)
         let m = self.st.mode.as_deref();

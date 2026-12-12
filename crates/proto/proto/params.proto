@@ -94,6 +94,7 @@ enum Param {
   PARAM_LOG              = 72;
   PARAM_PHOTO_HDR        = 77;
   PARAM_P3               = 86;
+  PARAM_VOLUME_TIMES     = 99;
 }
 
 enum Profile {
@@ -127,6 +128,19 @@ message ReadParams {
 message ReadParamsReply {
   repeated Param keys = 1 [packed = false];
   Params params = 2;
+}
+
+// Read-only overlay on ReadParamsReply. Repeated estimates belong to the
+// reply only, not Params, which is also used for writes.
+message VideoTimesReply {
+  message Times {
+    repeated Estimate entries = 99;
+  }
+  message Estimate {
+    optional uint32 seconds = 1;
+    int32 volume = 2;
+  }
+  Times times = 2;
 }
 
 message WriteParams {

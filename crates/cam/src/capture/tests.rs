@@ -1200,6 +1200,8 @@ fn x6_video_options_require_current_reported_fields() {
     s.po.color_mode = Some(2);
     assert_eq!(s.video_option(DolbyVision), None);
     s.param_keys.push(P::ColorMode as i32);
+    assert_eq!(s.video_option(DolbyVision), None);
+    s.param_keys.push(P::Horizon as i32);
     assert_eq!(s.video_option(DolbyVision), Some(Normal));
     assert_eq!(s.video_option(ILog), None);
     assert_eq!(Normal.value(false).1.color_mode, Some(2));
@@ -1213,7 +1215,15 @@ fn x6_video_options_require_current_reported_fields() {
     s.cap = 0;
     s.o.lens = Front as i32;
     assert_eq!(s.video_option(Normal), Some(DolbyVision));
-    s.po.resolution = 23;
+    for r in [23, 24, 48, 49, 92] {
+        s.po.resolution = r;
+        assert_eq!(s.video_option(Normal), Some(DolbyVision));
+        assert_eq!(s.video_option(ILog), None);
+    }
+    s.po.horizon = 1;
+    assert_eq!(s.video_option(Normal), None);
+    s.po.horizon = 0;
+    s.po.resolution = 214;
     assert_eq!(s.video_option(Normal), None);
     s.po.resolution = 24;
     assert_eq!(s.video_option(Zoom(10)), None);
@@ -1222,10 +1232,13 @@ fn x6_video_options_require_current_reported_fields() {
     assert_eq!(s.video_option(Normal), None);
     assert_eq!(s.video_option(Hdr(true)), None);
     s.po.resolution = 402;
-    for (option, id) in [(Normal, 1), (ILog, 2), (DolbyVision, 5)] {
-        s.po.color_mode = Some(id);
-        assert_eq!(s.video_option(Normal), Some(option));
-        assert_eq!(option.value(true).1.color_mode, Some(id));
+    for res in [165, 166, 167, 402] {
+        s.po.resolution = res;
+        for (option, id) in [(Normal, 1), (ILog, 2), (DolbyVision, 5)] {
+            s.po.color_mode = Some(id);
+            assert_eq!(s.video_option(Normal), Some(option));
+            assert_eq!(option.value(true).1.color_mode, Some(id));
+        }
     }
     s.po.color_mode = None;
     assert_eq!(s.video_option(ILog), None);
@@ -1491,4 +1504,102 @@ fn real_x6_rates_and_intervals() {
     assert!(w.st.cap == 0 && w.st.o.lens() == Rear && w.st.mode.as_deref() == Some("PHOTO_SINGLE"));
     c.close().wait().unwrap();
     assert!(ok)
+}
+
+#[test]
+fn x6_per_volume_counts_require_current_media() {
+    use pb::{
+        Volume::{Internal, Sd},
+        video_times_reply::Estimate,
+    };
+    let mut s = St {
+        x6: true,
+        both: true,
+        mode: Some("VIDEO_NORMAL".into()),
+        vals: Some("VIDEO_NORMAL".into()),
+        conf: Some(Arc::new(Conf {
+            version: 37,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    s.o.lens = pb::Lens::Both as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.storages = vec![
+        pb::Storage {
+            volume: Sd as i32,
+            total: 511801556992,
+            ..Default::default()
+        },
+        pb::Storage {
+            volume: Internal as i32,
+            total: 50658672640,
+            ..Default::default()
+        },
+    ];
+    s.video_times = vec![
+        Estimate {
+            volume: 2,
+            seconds: Some(2986),
+        },
+        Estimate {
+            volume: 3,
+            seconds: Some(18233),
+        },
+        Estimate {
+            volume: 1,
+            seconds: Some(0),
+        },
+    ];
+    assert_eq!(s.remaining_video(Sd), Some(18233));
+    assert_eq!(s.remaining_video(Internal), Some(2986));
+    s.video_times[1].seconds = Some(0);
+    assert_eq!(s.remaining_video(Sd), Some(0));
+    s.video_times[1].seconds = None;
+    assert_eq!(s.remaining_video(Sd), None);
+    s.o.storages[1].card = pb::Card::Missing as i32;
+    assert_eq!(s.remaining_video(Internal), None);
+    s.o.storages[1].card = 0;
+    s.vals = None;
+    assert_eq!(s.remaining_video(Internal), None);
+    s.vals = s.mode.clone();
+    s.x6 = false;
+    assert_eq!(s.remaining_video(Internal), None);
+    s.x6 = true;
+    s.video_times.push(s.video_times[0]);
+    assert_eq!(s.remaining_video(Internal), None);
+}
+
+#[test]
+fn real_x6_volume_times() {
+    if std::env::var("X6_VOLUME_TIMES").as_deref() != Ok("1") {
+        return;
+    }
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    for i in 0..2 {
+        if i == 1 {
+            w.status();
+        }
+        let s = &w.st;
+        assert!(s.x6 && s.cap == 0);
+        eprintln!(
+            "volume estimates {:?}, field 41 {}",
+            s.video_times, s.po.time_left
+        );
+        for v in [pb::Volume::Internal, pb::Volume::Sd] {
+            assert!(s.remaining_video(v).is_some_and(|t| t > 0));
+        }
+    }
+    c.close().wait().unwrap();
 }

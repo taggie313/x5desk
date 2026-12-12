@@ -1441,7 +1441,22 @@ impl Capture {
                 Shot::Photo(_) => !s.x6 || (s.cap == 0 && !low),
                 _ => run || !low,
             };
-        let left = (s.o.photos_left, s.o.video_left.max(s.po.time_left));
+        let estimates = [
+            (pb::Volume::Internal, "Internal"),
+            (pb::Volume::Sd, "SD card"),
+        ]
+        .into_iter()
+        .filter_map(|(volume, label)| s.remaining_video(volume).map(|secs| (label, secs)))
+        .collect::<Vec<_>>();
+        // Field 41 can still refer to the previous rate after a mode change.
+        let left = (
+            s.o.photos_left,
+            if estimates.is_empty() {
+                s.o.video_left.max(s.po.time_left)
+            } else {
+                0
+            },
+        );
         let t = (self.timer).map(|t| {
             t.saturating_duration_since(Instant::now())
                 .as_secs_f64()
@@ -1497,6 +1512,22 @@ impl Capture {
                 });
             }
         });
+        if !estimates.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                viewer::text(ui, "Recording time left", 12., SECOND);
+                for (label, seconds) in estimates {
+                    let duration = if seconds > 0 && seconds < 60 {
+                        "<1 min".to_string()
+                    } else {
+                        hm(seconds)
+                    };
+                    ui.label(
+                        egui::RichText::new(format!("{} {}", crate::l10n::t(label), duration))
+                            .size(12.),
+                    );
+                }
+            });
+        }
         if marks && !beside {
             // a row of its own: a right-to-left layout in the panel would take all the height below
             let size = vec2(ui.available_width(), 34.0);

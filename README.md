@@ -115,7 +115,7 @@ While idle, select any listed rate when already in one of the supported settings
 The 30 and 60 settings record at 29.97 and 59.94 fps.
 Rear standard Video at 4K30 reports 1× and 1.2× zoom settings while idle.
 During recording, the saved MP4 did not reliably follow changes to that setting.
-In idle single-lens standard Video at 4K30, use **Image profile** to choose
+In idle single-lens standard Video at 4K24/25/30/50/60 with horizon lock off, use **Image profile** to choose
 **Normal** or **Dolby Vision** on either lens. The app reads back the result.
 PureVideo offers white balance. **More settings and camera options** also
 lists read-only choices advertised by the firmware.
@@ -126,11 +126,15 @@ In **Camera → Settings**, choose Auto, ISO Priority, Shutter Priority or Manua
 Interval, Starlapse or normal Video. The available controls follow the program. Max ISO
 supports Auto and the limits advertised by the camera. Video offers verified 8K rates
 of 24, 25, 30 (29.97 recorded) and 50 fps.
-In idle 360° standard Video at 8K50, **Image profile** offers **Normal**,
-**I-Log** and **Dolby Vision**. The camera also offers a separate HDR flag and, in Auto,
+In idle 360° standard Video at 8K24/25/30/50, **Image profile** offers **Normal**,
+**I-Log** and **Dolby Vision**. At 8K50 the camera also offers a separate HDR flag and, in Auto,
 sharpness levels 0, 1 and 2. These controls verify the reported setting.
 Both HDR settings produced 10-bit HEVC tagged BT.709 on firmware v1.4.165.
 Changes to dynamic range and sharpening strength remain unverified.
+
+Standard Video shows separate remaining-time estimates for internal storage
+and the SD card when the X6 reports them. Each estimate assumes the current
+settings. They are independent and do not imply automatic storage switching.
 
 ### X6 live framing
 

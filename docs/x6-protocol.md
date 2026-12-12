@@ -424,8 +424,7 @@ zero for all three 360° profiles. The 360° Dolby file had no Dolby Vision
 configuration record reported by ffprobe. The trailer identifies the
 capture profile, while exported playback metadata remains unverified.
 
-In the single-lens comparison, field 99 also changed. Its records pair a count with a storage ID. The
-numbers fit remaining time estimates and need independent confirmation.
+In the single-lens comparison, field 99 also changed. Its records pair a count with a storage ID. See the rate and storage checks below.
 Method **32** (reboot in the reference) acknowledged an empty request but
 USB stayed connected and the operator saw no restart. It remains disabled.
 Photography field **32** (bitrate) is a separate namespace. Global settings
@@ -460,4 +459,37 @@ returns to the starting lens. It does not start a recording.
 
 ```sh
 X6_COLOR=1 tools/camera-test -p cam --lib real_x6_color -- --nocapture
+```
+
+### Rate and storage checks (2026-12-12, v1.4.165)
+
+A 29-clip standard Video sweep confirmed the following combinations. Each
+file was fetched over USB. Checks included stream count, dimensions, frame
+rate, transfer and the original file's trailer gamma. A separate earlier
+8K50 sweep covered all three profiles. Ranges below sum the video tracks,
+exclude audio and describe this scene only.
+
+| Lens and rate | Normal | I-Log | Dolby Vision |
+|---|---:|---:|---:|
+| 360° 8K24/25/30 | 119–123 Mbps | 179–186 Mbps | 178–186 Mbps |
+| Front 4K24/25/30/50/60 | 47–80 Mbps | unavailable | 97–122 Mbps |
+| Rear 4K24/25/30/50/60 | 50–80 Mbps | unavailable | 96–124 Mbps |
+
+Single-lens tests used horizon lock off. Each run reset the lens, rate
+and color choice and checked the original 360° 8K50 I-Log snapshot.
+
+Field 99 in standard Video is a repeated estimate. Nested field 1 is
+seconds remaining and 2 is the volume (2 internal, 3 SD). The volume 1
+entry was zero and is ignored. The SD estimate tracked the selected profile,
+free space and countdown during recording. The internal estimate stayed
+constant across SD recordings with the same settings and scaled with the
+selected rate. Actual internal recording duration remains unmeasured.
+In 26 of 29 pre-capture snapshots field 41 differed from the SD estimate,
+often still reflecting the previous profile. Avoid combining estimates
+or choosing the larger value. A missing or duplicate entry is not a zero.
+To check the initial load and periodic refresh on an idle X6 with space
+on both volumes, run the following in standard Video.
+
+```sh
+X6_VOLUME_TIMES=1 tools/camera-test -p cam --lib real_x6_volume_times -- --nocapture
 ```
