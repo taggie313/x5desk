@@ -549,6 +549,16 @@ pub fn spawn(
     q: dl::Shared,
     cache: Cache,
 ) -> (Worker, Arc<Mutex<Option<link::Sim>>>) {
+    spawn_with_tap(f, rate, q, cache, Taps::default())
+}
+
+pub(crate) fn spawn_with_tap(
+    f: &Fake,
+    rate: u64,
+    q: dl::Shared,
+    cache: Cache,
+    tap: Taps,
+) -> (Worker, Arc<Mutex<Option<link::Sim>>>) {
     let sim = Arc::new(Mutex::new(None));
     let (f2, s2) = (f.clone(), sim.clone());
     let connect: Connect = Box::new(move || {
@@ -567,7 +577,7 @@ pub fn spawn(
             .into()
     });
     let auto = Arc::new(AtomicBool::new(true));
-    let w = Worker::spawn(connect, q, cache, auto, false, Taps::default(), || {});
+    let w = Worker::spawn(connect, q, cache, auto, false, tap, || {});
     (w, sim)
 }
 

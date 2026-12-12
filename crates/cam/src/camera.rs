@@ -84,6 +84,8 @@ pub struct Info {
     pub skew: Option<i64>,
     /// capturing: the files are off limits
     pub busy: bool,
+    /// The desktop preview is using the USB link. Camera downloads resume when it stops.
+    pub preview_hold: bool,
     /// connection attempts that finished; when the one running began
     pub tries: u32,
     pub since: Option<Instant>,
@@ -564,8 +566,18 @@ impl W {
             self.album()
         }
         self.thumbs();
-        // no new download while the camera captures
-        let c = self.cam.as_ref().filter(|_| !self.info.busy);
+        // The X5 has dropped out of app mode while serving preview and downloads together.
+        // Hold only camera transfers. Local imports and Wi-Fi sessions can continue.
+        let preview =
+            self.cam.is_some() && !self.info.net && self.tap.lock().unwrap().frames.is_some();
+        if preview != self.info.preview_hold {
+            self.info.preview_hold = preview;
+            if preview {
+                self.q.lock().unwrap().hold();
+            }
+            self.info();
+        }
+        let c = self.cam.as_ref().filter(|_| !self.info.busy && !preview);
         if let Some(p) = dl::step(&self.q, c, &self.info.disk, &mut self.cur) {
             self.send(Up::Done(p))
         }

@@ -541,7 +541,16 @@ fn stalled_camera() {
 /// starts while the capture runs, the download resumes once it stops; byte-identical at the end.
 #[test]
 fn capture_hold() {
-    let d = dir("hold");
+    download_hold(false)
+}
+
+#[test]
+fn preview_hold() {
+    download_hold(true)
+}
+
+fn download_hold(preview: bool) {
+    let d = dir(if preview { "preview-hold" } else { "hold" });
     let name = "VID_20260116_152935_00_603.insv";
     let f = card(&[name]);
     let big: Arc<Vec<u8>> = Arc::new((0..6_000_007u32).map(|i| (i ^ i >> 9) as u8).collect());
@@ -552,7 +561,8 @@ fn capture_hold() {
     q.add(&uri, dst.clone());
     let q = Arc::new(Mutex::new(q));
     // 4 × 1 MB/s: about 1.5 s for the whole file
-    let (w, sim) = spawn(&f, 1_000_000, q.clone(), Cache::at(None));
+    let tap = Taps::default();
+    let (w, sim) = spawn_with_tap(&f, 1_000_000, q.clone(), Cache::at(None), tap.clone());
     w.tx.send(Cmd::Connect { clock: true }).unwrap();
     until(&q, &|p| p.0 == St::Running && p.1 >= 1_000_000);
     let sim = sim.lock().unwrap().clone().unwrap();
@@ -563,9 +573,14 @@ fn capture_hold() {
         }
         .encode_to_vec()
     };
-    sim.note(8208, &st(1));
+    let (tx, _rx) = mpsc::sync_channel(1);
+    if preview {
+        tap.lock().unwrap().frames = Some(tx)
+    } else {
+        sim.note(8208, &st(1))
+    }
     wait(&w, 2.0, |u| match u {
-        Up::Info(i) if i.busy => Some(()),
+        Up::Info(i) if (i.busy, i.preview_hold) == (!preview, preview) => Some(()),
         _ => None,
     });
     let (_, had, total) = until(&q, &|p| p.0 == St::Queued);
@@ -575,10 +590,14 @@ fn capture_hold() {
     assert_eq!(
         (st1, f.lock().unwrap().opens[&uri]),
         (St::Queued, opens),
-        "nothing starts while it records"
+        "nothing starts while held"
     );
     assert!(now < total, "{now} of {total}: stopped");
-    sim.note(8208, &st(0));
+    if preview {
+        tap.lock().unwrap().frames = None
+    } else {
+        sim.note(8208, &st(0))
+    }
     until(&q, &|p| p.0 == St::Running && p.2 > 0);
     thread::sleep(Duration::from_millis(5));
     let again = prog(&q).1;

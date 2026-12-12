@@ -346,6 +346,12 @@ fn link_named() {
             "{plug:?}: {r}"
         );
     }
+    c.info.net = false;
+    c.info.id.as_mut().unwrap().model = "Insta360 X6".into();
+    c.info.preview_hold = true;
+    let row = c.rows().remove(0);
+    assert!(row.sub.starts_with("From the X6 over USB"));
+    assert_eq!(row.s2, "stop live preview to resume");
     drop(c);
     std::fs::remove_dir_all(&d).unwrap();
 }

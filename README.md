@@ -39,6 +39,9 @@ below it and the View, Stabilize, Follow a subject and Privacy settings beside i
 x5desk is a personal project. It is not affiliated with, endorsed by or supported by Insta360 (Arashi Vision Inc.).
 "Insta360" and "X5" are their trademarks and are used here only to say which camera the app works with.
 
+USB downloads pause while the desktop live preview is open on the X5 or X6. Stop preview to resume
+from the saved progress. Imports from mounted cards continue during preview.
+
 ## Insta360 X6 (experimental)
 
 Choose **U-disk** on the X6, then select its internal storage or SD card in the Library sidebar. Each mounted volume
@@ -55,7 +58,7 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 3. Select **Video** to record. Use **Highlight** during recording. Click the shutter again to stop.
 4. Select **Photo** for a single PureShot photo. You can adjust white balance in Settings.
    Wait for the new file to appear in the Library. The photo acknowledgment can precede the file.
-5. Open **Library** to import over USB. Use U-disk to choose between both storage volumes.
+5. Stop live preview and open **Library** to import over USB. Use U-disk to choose between both storage volumes.
 6. Click **Disconnect** before unplugging.
 
 Interval, Timelapse and TimeShift support mode selection only. Other settings are read-only.

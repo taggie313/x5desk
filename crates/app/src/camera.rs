@@ -1342,6 +1342,15 @@ impl Cam {
         let (on, vols) = (self.info.conn == Conn::On, &self.info.disk);
         let from = match (on, self.info.net) {
             (false, _) => t("From the X5"),
+            (_, false)
+                if self
+                    .info
+                    .id
+                    .as_ref()
+                    .is_some_and(|id| id.model == "Insta360 X6") =>
+            {
+                t("From the X6 over USB")
+            }
             (_, false) => t("From the X5 over USB"),
             _ => t("From the X5 over Wi-Fi"),
         };
@@ -1413,6 +1422,7 @@ impl Cam {
                             t("waiting for the card").into()
                         }
                         None if !on => t("waiting for the camera").into(),
+                        None if self.info.preview_hold => t("stop live preview to resume").into(),
                         _ => prev.map_or(t("next").into(), |p| tr!("after {b}", b = short(p))),
                     };
                     (t("Queued").into(), s2, vec![Act::Cancel])

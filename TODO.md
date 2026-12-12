@@ -1211,12 +1211,17 @@ cuts on the music's beats), seam flow on exports and paused frames (RAFT-small),
 Tests on the real X5 send only request types the camera is known to take (unknown codes once rebooted it); never
 format the SD card.
 
-- [ ] **Live preview and downloads at once.** On 2026-12-04 the user's X5 left Android App mode "due to an error"
+- [ ] **Verify USB preview/download handoff on hardware.** 2026-12-11: desktop USB preview now holds
+  camera downloads and resumes them after preview. The simulator test `camera::tests::preview_hold` checks
+  no new opens while held and a byte-identical resumed file. Check the handoff on an X5 under load.
+  Wi-Fi and mounted-card imports are unchanged.
+
+  **Original report.** On 2026-12-04 the user's X5 left Android App mode "due to an error"
   (its own screen) during a download with the live view open, and came back as a USB disk. The Insta360 app never
   does both: opening its capture screen pauses all downloads, the album closes the preview, and it fetches one file at
   a time over one tunnel connection; x5desk runs both, 4 connections a file (the preview ~1 MB/s, the download
-  29–42 MB/s, ~3 % of the bytes; whether the camera's sender struggles with both is a guess). Decide: pause the queue
-  while the preview runs, or one connection a file (~18 MB/s). Fixed the same day (`target/stall-scratch`): the end
+  29–42 MB/s, ~3 % of the bytes; whether the camera's sender struggles with both is a guess). The alternatives were pausing the queue
+  during preview or using one connection per file (~18 MB/s). Fixed the same day (`target/stall-scratch`): the end
   of a dead link (26 s → ~6 s: `link::io` sent each connection's close through the dead transport), the live view
   saying after 2 s without a picture that it shows the camera's last one, the note and the cut download saying the
   camera disconnected, and the download's time left (a 3 s exponential mean of the rate instead of the last 500 ms).
