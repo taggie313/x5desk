@@ -29,6 +29,7 @@ const STEP: u64 = 0x20_0000;
 const GAP: Duration = Duration::from_millis(4);
 
 pub(crate) struct Usb {
+    x6: bool,
     out: Endpoint<Bulk, Out>,
     buf: Option<Buffer>,
     v: Vec<u8>,
@@ -211,9 +212,17 @@ pub fn watch(mut f: impl FnMut(Plug) -> bool + Send + 'static) -> Result<()> {
 
 impl Usb {
     pub fn open(tx: Sender<Msg>, pool: Pool) -> Result<Usb> {
+        Self::open_mode(tx, pool, Plug::App)
+    }
+
+    pub(crate) fn open_x6(tx: Sender<Msg>, pool: Pool) -> Result<Usb> {
+        Self::open_mode(tx, pool, Plug::X6App)
+    }
+
+    fn open_mode(tx: Sender<Msg>, pool: Pool, mode: Plug) -> Result<Usb> {
         let di = nusb::list_devices()
             .wait()?
-            .find(|d| plug(d) == Plug::App)
+            .find(|d| plug(d) == mode)
             .ok_or(Error::NoDevice)?;
         let dev = di.open().wait()?;
         configure(&dev)?;
@@ -259,6 +268,7 @@ impl Usb {
             })?;
         let now = Instant::now();
         Ok(Usb {
+            x6: mode == Plug::X6App,
             out,
             buf: None,
             v: vec![],
@@ -283,6 +293,9 @@ impl Usb {
 }
 
 impl Link for Usb {
+    fn ucd2(&self) -> bool {
+        self.x6
+    }
     /// One packet per bulk OUT submission, never coalesced, no ZLP.
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
         if let Some(w) = (self.last + GAP).checked_duration_since(Instant::now()) {

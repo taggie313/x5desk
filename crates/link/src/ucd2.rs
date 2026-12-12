@@ -1,4 +1,29 @@
-//! Diagnostic decoding only. The type-04 trailer check is still unknown.
+//! X6 USB framing. The CRC consumes each byte as a zero-extended 32-bit word.
+fn check(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..32 {
+            crc = (crc << 1) ^ if crc >> 31 != 0 { 0x04c1_1db7 } else { 0 };
+        }
+    }
+    crc
+}
+
+pub fn encode(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(16 + payload.len());
+    b.extend_from_slice(b"UCD2\x01\x0c");
+    b.extend([kind, seq]);
+    b.extend(
+        u32::try_from(payload.len())
+            .expect("UCD2 payload size")
+            .to_le_bytes(),
+    );
+    b.extend_from_slice(payload);
+    b.extend(check(&b).to_le_bytes());
+    b
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Packet<'a> {
     Heartbeat(u8),
@@ -22,15 +47,13 @@ pub fn decode(b: &[u8]) -> Result<Packet<'_>, &'static str> {
     if len != b.len() - 16 {
         return Err("UCD2 length mismatch");
     }
+    if check(&b[..b.len() - 4]).to_le_bytes() != b[b.len() - 4..] {
+        return Err("UCD2 check mismatch");
+    }
     let p = &b[12..b.len() - 4];
     let seq = b[7];
     match b[6] {
-        5 if p.is_empty() => {
-            if b != super::ucd2_empty(5, seq) {
-                return Err("heartbeat check mismatch");
-            }
-            Ok(Packet::Heartbeat(seq))
-        }
+        5 if p.is_empty() => Ok(Packet::Heartbeat(seq)),
         4 if p.len() < 9 => Err("short message"),
         4 if p[2] == 2 => {
             // Same 9-byte message header as link::wire, inside a different envelope.
@@ -66,7 +89,7 @@ fn captured_notifications() {
             &[8, 3][..],
         ),
     ] {
-        let b = super::unhex(hex);
+        let mut b = unhex(hex);
         assert_eq!(
             decode(&b),
             Ok(Packet::Message {
@@ -78,16 +101,49 @@ fn captured_notifications() {
                 body
             })
         );
+        assert_eq!(encode(4, seq, &b[12..b.len() - 4]), b);
         for n in 0..b.len() {
             assert!(decode(&b[..n]).is_err());
         }
+        b[21] ^= 1;
+        assert!(decode(&b).is_err());
     }
 }
 
 #[test]
 fn heartbeat_check() {
-    let mut b = super::ucd2_empty(5, 255);
+    let mut b = encode(5, 255, &[]);
     assert_eq!(decode(&b), Ok(Packet::Heartbeat(255)));
     b[7] = 0;
     assert!(decode(&b).is_err());
+}
+
+#[cfg(test)]
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn model_exchange() {
+    let query = unhex("0800020100008000000830081e");
+    assert_eq!(
+        encode(4, 1, &query),
+        unhex("55434432010c04010d0000000800020100008000000830081ea728fa24")
+    );
+    let reply = unhex(
+        "55434432010c049428000000c800020100008000000830081e1219f2010876312e342e31363582030b496e737461333630205836e4cbc1e3",
+    );
+    assert!(matches!(
+        decode(&reply),
+        Ok(Packet::Message {
+            code: 200,
+            notification: false,
+            id: 1,
+            end: true,
+            ..
+        })
+    ));
 }

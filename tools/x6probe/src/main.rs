@@ -7,6 +7,7 @@
 //   raw=<hex>     send these bytes once, then listen; repeatable `raw=` args go out in order, 300 ms apart
 // See docs/x6-protocol.md for what these showed.
 // secs=<n> how long to run (default 6). Every byte in and out is printed, bulk 0x81 and interrupt 0x82.
+#[path = "../../../crates/link/src/ucd2.rs"]
 mod ucd2;
 
 use nusb::{MaybeFuture, transfer::{Buffer, Bulk, In, Interrupt, Out}};
@@ -15,30 +16,8 @@ use std::time::{Duration, Instant};
 const SYNC: &[u8] = b"\x11\0\0\0\x06\0\0syNceNdinS";
 const HB: &[u8] = b"\x07\0\0\0\x05\0\0";
 
-/// The check after a UCD2 header: CRC-32 (poly 0x04c11db7, MSB first) over the 12 header bytes and 12 more bytes
-/// that never go over the wire, folded into `K`; stored little-endian. Fitted to and verified on 1961 heartbeats.
-/// Payload-carrying packets do not match it yet (see docs/x6-protocol.md).
-const K: u32 = 0x8235_6c85;
-
-fn ucd2_check(h: &[u8; 12]) -> u32 {
-    let mut c = 0u32;
-    for &x in h.iter().chain([0u8; 12].iter()) {
-        c ^= (x as u32) << 24;
-        for _ in 0..8 {
-            c = if c & 0x8000_0000 != 0 { (c << 1) ^ 0x04c1_1db7 } else { c << 1 };
-        }
-    }
-    c ^ K
-}
-
-/// A UCD2 packet with no payload: magic, version 1, header length 12, type, counter, payload length 0, check.
 fn ucd2_empty(t: u8, seq: u8) -> Vec<u8> {
-    let mut h = [0u8; 12];
-    h[..4].copy_from_slice(b"UCD2");
-    h[4..8].copy_from_slice(&[1, 0x0c, t, seq]);
-    let mut v = h.to_vec();
-    v.extend_from_slice(&ucd2_check(&h).to_le_bytes());
-    v
+    ucd2::encode(t, seq, &[])
 }
 
 fn hex(b: &[u8]) -> String {
@@ -146,7 +125,7 @@ fn main() {
                     if c.buffer.starts_with(b"UCD2") {
                         match ucd2::decode(&c.buffer) {
                             Ok(ucd2::Packet::Heartbeat(_)) => {}
-                            Ok(packet) => println!("{} {packet:?} (check unverified)", ts()),
+                            Ok(packet) => println!("{} {packet:?}", ts()),
                             Err(e) => println!("{} {e}", ts()),
                         }
                         last = Some(c.buffer.to_vec());
