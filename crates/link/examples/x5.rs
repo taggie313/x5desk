@@ -1,6 +1,7 @@
 //! Read-only checks against a real X5 in USB app mode.
 //!
 //! x5 wait                     wait for X5 app mode, verify a session and hold until unplugged or 5 min
+//! x5 sensor                   compare lens setting 82 with active sensor 66 while idle
 //! x5 info                     identity, settings, capture status, storage
 //! x5 ls                       all files (MEDIA_VIDEO_PHOTO, MEDIA_RAW) and the file info list
 //! x5 groups                   photo group counts and index ranges without file names or identifiers
@@ -105,6 +106,18 @@ fn main() -> link::Result<()> {
     // Every command ends in a clean close, also on an error.
     let r = (|| -> link::Result<()> {
         match a.first().map(|s| s.as_str()).unwrap_or("info") {
+            "sensor" => {
+                use pb::Setting::*;
+                let o = c.settings(&[Model, Firmware, Lens]).wait()?;
+                if o.model != "Insta360 X5" || c.capture_status().wait()?.state != 0 {
+                    return Err(link::Error::Busy);
+                }
+                let active = c.active_sensor().wait()?.device;
+                println!("X5 {} lens={} active={active}", o.firmware, o.lens);
+                if !matches!(active, 1..=3) || active != o.lens {
+                    return Err(link::Error::Http("unconfirmed X5 sensor".into()));
+                }
+            }
             "info" => {
                 let t = Instant::now();
                 let id = c.identify().wait()?;
