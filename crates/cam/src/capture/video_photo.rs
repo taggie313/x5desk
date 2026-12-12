@@ -1,4 +1,4 @@
-//! X5 single-lens JPEG capture without stopping an active video.
+//! X5 single-lens still capture without stopping an active video.
 use super::*;
 
 impl St {
@@ -8,12 +8,17 @@ impl St {
         let m = self.mode.as_deref()?;
         let lens = self.o.lens();
         let started = self.since?;
+        let expected = match m {
+            "VIDEO_NORMAL" => pb::CaptureState::Recording,
+            "VIDEO_LOOPRECORDING" => pb::CaptureState::LoopRecording,
+            "VIDEO_SUPER" => pb::CaptureState::SuperRecording,
+            _ => return None,
+        };
         if !self.x5_usb
             || self.both
             || self.vals != self.mode
             || !matches!(lens, pb::Lens::Front | pb::Lens::Rear)
-            || m != "VIDEO_NORMAL"
-            || self.cap != pb::CaptureState::Recording as i32
+            || self.cap != expected as i32
             || !conf::active(&self.o, m, false)
             || !self.param_keys.contains(&(pb::Param::Resolution as i32))
             || started.elapsed() < Duration::from_secs(3)
@@ -73,7 +78,7 @@ impl W {
         if before.state != cap || before.elapsed < 3 {
             return Ok(refuse());
         }
-        // X5 can return an empty URI even when it saves a JPEG. Never
+        // X5 can return an empty URI even when it saves a still. Never
         // repeat the shutter. Avoid listing the whole card on the Stop path.
         let result = c
             .call::<pb::TakePhotoReply>(
@@ -95,7 +100,7 @@ impl W {
         }
         match result {
             Ok(_) => {
-                self.note("JPEG requested. Check the Library after recording.", false);
+                self.note("Photo requested. Check the Library after recording.", false);
                 Ok(Out::Sent(None))
             }
             Err(link::Error::Timeout) => {

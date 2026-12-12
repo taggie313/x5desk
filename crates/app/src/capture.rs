@@ -1630,7 +1630,11 @@ impl Capture {
         if !self.switching
             && let Some((lens, started)) = s.video_photo()
             && ui
-                .button(crate::l10n::t("Take JPEG while recording"))
+                .button(if s.mode.as_deref() == Some("VIDEO_SUPER") {
+                    crate::l10n::t("Take INSP while recording")
+                } else {
+                    crate::l10n::t("Take JPEG while recording")
+                })
                 .clicked()
         {
             let _ = self.w.tx.send(Cmd::VideoPhoto(self.sid, lens, started));

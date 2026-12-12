@@ -451,16 +451,20 @@ impl St {
             let Some((size, fps)) = value.rsplit_once('_') else {
                 return false;
             };
-            return mode == "VIDEO_NORMAL"
-                && match size {
-                    "3840_2160" | "2160_3840" | "2720_1530" | "1530_2720" => {
-                        matches!(fps, "24" | "25" | "30" | "50" | "60")
-                    }
-                    "1920_1080" | "1080_1920" => {
-                        matches!(fps, "24" | "25" | "30" | "50" | "60" | "100" | "120")
-                    }
+            let slow = matches!(fps, "24" | "25" | "30");
+            let standard = slow || matches!(fps, "50" | "60");
+            return match size {
+                "3840_2160" | "2160_3840" => match mode {
+                    "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING" => standard,
+                    "VIDEO_PURE" | "VIDEO_SUPER" => slow,
                     _ => false,
-                };
+                },
+                "2720_1530" | "1530_2720" => mode == "VIDEO_NORMAL" && standard,
+                "1920_1080" | "1080_1920" => {
+                    mode == "VIDEO_NORMAL" && (standard || matches!(fps, "100" | "120"))
+                }
+                _ => false,
+            };
         }
         if x6_single_rate(mode, value) {
             return true;
@@ -534,11 +538,10 @@ impl St {
         let cur = |k: &str| self.cur(md, k);
         let rate = cur("record_resolution")?;
         // X5 configuration 71 omits the key in three modes where saved
-        // clips prove the transition at 4K30. Never override explicit false.
-        let extra = self.x5_usb
-            && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER")
-            && rate == "3840_2160_30";
-        if !extra && !self.single_rate(m, &rate, true) {
+        // clips prove the transition. Never override explicit false.
+        let extra =
+            self.x5_usb && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER");
+        if !self.single_rate(m, &rate, true) {
             return None;
         }
         match md.keys.iter().find(|k| k.name == "recording_switch_lens") {
@@ -1915,10 +1918,10 @@ impl W {
             // Stop on the other single lens in the same recording mode.
             let flipped = !on
                 && running(self.st.cap)
-                && matches!(
+                && (matches!(
                     m.as_str(),
                     "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING"
-                )
+                ) || (self.st.x5_usb && m == "VIDEO_SUPER"))
                 && matches!(self.st.o.lens(), pb::Lens::Front | pb::Lens::Rear)
                 && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear);
             if (o.lens != self.st.o.lens && !flipped)

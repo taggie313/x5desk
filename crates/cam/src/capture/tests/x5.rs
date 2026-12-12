@@ -616,9 +616,13 @@ fn video_photo_requires_recording_and_capability() {
 
 #[test]
 fn real_x5_video_photos() {
-    if std::env::var("X5_VIDEO_PHOTOS").as_deref() != Ok("1") {
-        return;
-    }
+    use pb::CaptureState as C;
+    let (mode, expected) = match std::env::var("X5_VIDEO_PHOTOS").as_deref() {
+        Ok("1") => ("VIDEO_NORMAL", C::Recording),
+        Ok("loop") => ("VIDEO_LOOPRECORDING", C::LoopRecording),
+        Ok("super") => ("VIDEO_SUPER", C::SuperRecording),
+        _ => return,
+    };
     use pb::Lens::*;
     let (c, mut w, events) = session();
     let list = || c.files(pb::Media::VideoPhoto, pb::Volume::Camera).wait();
@@ -627,6 +631,7 @@ fn real_x5_video_photos() {
     let mut ok = (|| {
         if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into()))
             || !sent(&mut w, Cmd::Lens(1, Rear))
+            || mode != "VIDEO_NORMAL" && !sent(&mut w, Cmd::Mode(mode.into()))
             || w.st.po.resolution != 24
             || !sent(&mut w, Cmd::Live(true))
         {
@@ -670,7 +675,7 @@ fn real_x5_video_photos() {
     if started
         && c.capture_status()
             .wait()
-            .is_ok_and(|s| s.state == pb::CaptureState::Recording as i32)
+            .is_ok_and(|s| s.state == expected as i32)
     {
         let stop = w.act(Cmd::Stop);
         eprintln!("stop {stop:?}");
@@ -694,12 +699,17 @@ fn real_x5_video_photos() {
         .collect::<Vec<_>>();
     eprintln!("recording checks {ok}, missing {missing:?}");
     assert!(ok && missing.is_empty());
-    assert_eq!(added.iter().filter(|f| f.ends_with(".jpg")).count(), 2);
+    let still = if mode == "VIDEO_SUPER" {
+        ".insp"
+    } else {
+        ".jpg"
+    };
+    assert_eq!(added.iter().filter(|f| f.ends_with(still)).count(), 2);
     assert_eq!(added.iter().filter(|f| f.ends_with(".mp4")).count(), 1);
 }
 
 #[test]
-fn extra_cuts_only_at_the_tested_rate() {
+fn extra_cuts_require_tested_rate_and_respect_explicit_denial() {
     use pb::{CaptureState as C, Lens::*, VideoMode as V};
     for (m, v, cap) in [
         ("VIDEO_PURE", V::VideoPure, C::PureRecording),
@@ -735,8 +745,28 @@ fn extra_cuts_only_at_the_tested_rate() {
         s.po.resolution = 24;
         assert_eq!(s.recording_lens(), Some(Front), "{m}");
         s.po.resolution = 48;
-        assert_eq!(s.recording_lens(), None);
+        assert_eq!(s.recording_lens(), Some(Front));
+        s.po.resolution = 23;
+        assert_eq!(s.recording_lens(), None); // absent in this configuration
+        assert_eq!(
+            s.single_rate(m, "3840_2160_60", true),
+            m == "VIDEO_LOOPRECORDING"
+        );
+        assert!(!s.single_rate(m, "3840_2160_100", true));
         s.po.resolution = 24;
+        s.conf = cfg(r#","shoot_on_video":{"list":{"default":["true"]}}"#);
+        s.o.battery = Some(pb::Battery {
+            level: 90,
+            ..Default::default()
+        });
+        s.o.storage = Some(pb::Storage {
+            free: 10000000000,
+            ..Default::default()
+        });
+        assert_eq!(s.video_photo().is_some(), m != "VIDEO_PURE");
+        s.cap = C::Recording as i32;
+        assert!(s.video_photo().is_none());
+        s.cap = cap as i32;
         s.conf = cfg(r#","recording_switch_lens":{"list":{"default":["false"]}}"#);
         assert_eq!(s.recording_lens(), None);
         s.x5_usb = false;
