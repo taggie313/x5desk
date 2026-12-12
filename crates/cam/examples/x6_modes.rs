@@ -1,54 +1,53 @@
 //! Offline comparison of a saved X6 /CONF against the desktop and USB protocol.
-use cam::conf::{self, Conf, X6_SHOT, X6_SWITCHED};
+use cam::conf::{self, Conf};
 
 fn audit(data: &[u8]) -> Result<String, String> {
     use std::fmt::Write;
     let cf = Conf::parse(0, data)?;
-    let b = cf
+    let sphere = cf
         .blocks
         .iter()
         .find(|b| b.name == "Sphere01F")
         .ok_or("missing X6 Sphere01F block")?;
-    if b.photo.is_empty() && b.video.is_empty() {
+    if sphere.photo.is_empty() && sphere.video.is_empty() {
         return Err("no advertised 360 modes".into());
     }
     let mut lines = String::new();
-    for name in b.photo.iter().chain(&b.video) {
-        let m = name.as_str();
-        let status = if b.mode(m).is_none() {
-            "missing mode configuration"
-        } else if let Some(mode) = conf::sub(m) {
-            match (
-                mode.supported_on_x6(),
-                X6_SWITCHED.contains(&m),
-                X6_SHOT.contains(&m),
-            ) {
-                (true, true, true) if m == "PHOTO_SINGLE" => "verified switch and PureShot shutter",
-                (true, true, true) => "verified switch and shutter",
-                (true, true, false) => "verified switch only",
-                (false, false, false) => "protocol name matches, USB write blocked",
-                _ => return Err(format!("{m}: desktop and USB permissions disagree")),
-            }
-        } else {
-            "no matching protocol name"
-        };
-        let controls = b
-            .mode(m)
-            .map(|md| {
-                md.keys
-                    .iter()
-                    .filter(|k| conf::x6_checked(m, &k.name) && !k.all().is_empty())
-                    .map(|k| k.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_default();
-        let suffix = if controls.is_empty() {
-            String::new()
-        } else {
-            format!(" | {controls}")
-        };
-        writeln!(lines, "{m:24} {status}{suffix}").unwrap();
+    for b in std::iter::once(sphere).chain(cf.blocks.iter().filter(|b| b.name == "Fisheyes01F")) {
+        let both = b.name == "Sphere01F";
+        for name in b.photo.iter().chain(&b.video) {
+            let m = name.as_str();
+            let status = if b.mode(m).is_none() {
+                "missing mode configuration"
+            } else if let Some(mode) = conf::sub(m) {
+                match (mode.supported_on_x6(), conf::x6_lens(both, m).is_some()) {
+                    (true, true) if m == "PHOTO_SINGLE" => "verified switch and PureShot shutter",
+                    (true, true) => "verified switch and shutter",
+                    (false, false) => "protocol name matches, USB write blocked",
+                    (true, false) => "unsupported for this lens",
+                    _ => return Err(format!("{m}: desktop and USB permissions disagree")),
+                }
+            } else {
+                "no matching protocol name"
+            };
+            let controls = b
+                .mode(m)
+                .map(|md| {
+                    md.keys
+                        .iter()
+                        .filter(|k| conf::x6_control(both, m, &k.name) && !k.all().is_empty())
+                        .map(|k| k.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            let suffix = if controls.is_empty() {
+                String::new()
+            } else {
+                format!(" | {controls}")
+            };
+            writeln!(lines, "{} {m:24} {status}{suffix}", b.name).unwrap();
+        }
     }
     Ok(lines)
 }
@@ -94,4 +93,19 @@ fn x6_360_modes() {
         conf::Shot::Rec(link::pb::RecordMode::Normal)
     );
     assert!(audit(br#"{"Sphere06C":{}}"#).is_err());
+}
+
+#[test]
+fn single_lens_modes() {
+    let data=br#"{"Sphere01F":{"photo_sub_mode":["PHOTO_SINGLE"],"PHOTO_SINGLE":{}},
+    "Fisheyes01F":{"photo_sub_mode":["PHOTO_SINGLE"],"video_sub_mode":["VIDEO_NORMAL","VIDEO_SUPER","VIDEO_PURE","VIDEO_LOOPRECORDING","VIDEO_GIMBAL"],
+    "PHOTO_SINGLE":{},"VIDEO_NORMAL":{},"VIDEO_SUPER":{},"VIDEO_PURE":{},"VIDEO_LOOPRECORDING":{},"VIDEO_GIMBAL":{}}}"#;
+    let report = audit(data).unwrap();
+    assert_eq!(
+        report
+            .lines()
+            .filter(|l| l.starts_with("Fisheyes01F") && l.contains("verified switch and"))
+            .count(),
+        6
+    );
 }

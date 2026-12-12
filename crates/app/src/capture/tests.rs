@@ -511,8 +511,18 @@ fn real_camera() {
         s.off.map(|o| o.1)
     );
     if x6 {
-        assert!(s.x6 && stitch::Calib::parse(&cal).is_ok());
-        assert_eq!((p.width, p.height), (2048, 1024));
+        assert!(s.x6);
+        if s.both {
+            assert!(stitch::Calib::parse(&cal).is_ok());
+            assert_eq!((p.width, p.height), (2048, 1024));
+        } else {
+            assert!(c.flat() && p.width > 0 && p.height > 0);
+            let px = stitch::read_texture(&g.device, &g.queue, &t);
+            assert!(
+                px.chunks_exact(4)
+                    .any(|p| p[0] > 10 || p[1] > 10 || p[2] > 10)
+            );
+        }
         assert_eq!(s.vals, s.mode);
     }
     {

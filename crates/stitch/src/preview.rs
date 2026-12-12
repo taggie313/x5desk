@@ -91,7 +91,7 @@ impl Preview {
         Self::with(cx, st, format, None)
     }
 
-    /// Without lens calibration (the Webcam Mode): draws `Input::Pano` only.
+    /// Without lens calibration, draw a panorama or call `set_flat` for a single image.
     pub fn pano(cx: &Ctx, format: wgpu::TextureFormat) -> Self {
         Self::with(cx, State::new(cx, &[0.0; PLEN], None), format, None)
     }
@@ -224,6 +224,18 @@ impl Preview {
         self.cx
             .q
             .write_buffer(&self.view, 0, bytemuck::bytes_of(&b));
+    }
+
+    /// Display the first source rectangle directly, without lens projection.
+    /// Use with a calibration-free preview and the template fragment shader.
+    pub fn set_flat(&self, rect: [f32; 4]) {
+        let mut b = [0f32; 8];
+        b[..4].copy_from_slice(&rect);
+        b[4] = f32::from_bits(3);
+        b[7] = f32::from_bits(self.srgb as u32);
+        self.cx
+            .q
+            .write_buffer(&self.view, 48, bytemuck::bytes_of(&b));
     }
 
     /// Draws into the caller's pass; the caller's viewport should match `set`'s rect.

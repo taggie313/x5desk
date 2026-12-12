@@ -1827,7 +1827,7 @@ impl Live {
             Pick::Preview => cap.src == crate::capture::Src::Preview,
             Pick::Webcam => cap.src == crate::capture::Src::Webcam,
         };
-        let flat = self.pick == Pick::Webcam && cap.flat();
+        let flat = mine && cap.flat();
         let eye = match &pl {
             Some(p) => Some(p.lock().unwrap().eye),
             None if mine && !flat => cap.view(|e, _, _| *e),
@@ -2113,14 +2113,15 @@ impl Live {
     fn follow(&mut self, ui: &mut egui::Ui, src: &Srcs, ok: bool) {
         let pl = (src.player.as_ref()).filter(|_| ok && self.pick == Pick::Player);
         let mut p = pl.map(|p| p.lock().unwrap());
-        // a live source's 360° picture runs: Webcam Mode's flat one has no view to turn
-        let flat = self.pick == Pick::Webcam && src.cap.flat();
+        // Only a 360° source has a view to turn.
+        let flat = self.pick != Pick::Player && src.cap.flat();
         let lv = self.pick != Pick::Player && ok && !flat;
         let fs = (self.fol.as_ref()).filter(|_| lv).map(|f| f.fs().clone());
         let main = p.as_ref().is_some_and(|p| !p.work.main.is_empty()) || lv;
         let run = p.as_ref().and_then(|p| p.trk.as_ref().map(|t| t.st()));
         let s: String = match (&p, self.pick) {
             (None, Pick::Player) => t("Open a video to follow someone in it.").into(),
+            (None, Pick::Preview) if flat => t("Following needs a 360° preview.").into(),
             (None, _) => live_line(fs.as_ref(), ok, flat),
             (Some(_), _) if !main => t("Following needs the main file, not the proxy alone.").into(),
             (Some(p), _) if p.armed() => p.hint(),

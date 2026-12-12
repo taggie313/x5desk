@@ -344,3 +344,6 @@
 
 < False color
 > False colour
+
+< Low-light stabilization
+> Low-light stabilisation

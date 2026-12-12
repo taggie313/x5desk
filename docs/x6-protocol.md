@@ -173,7 +173,7 @@ shooting and restores normal video or single photo after each switch. The X5 var
 ## Not known yet
 
 - Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
-- Other parameter changes, single-lens capture and separate internal storage selection over USB.
+- Other parameter changes, front-lens modes outside InstaFrame and separate internal storage selection over USB.
 
 ## The probe
 
@@ -181,14 +181,43 @@ shooting and restores normal video or single photo after each switch. The X5 var
 folder, modes `listen`, `x5`, `echo`, `echo-seq`, `hb`; it prints interrupts, outgoing packets and up to 512 bytes per bulk read.
 `cargo test` checks captured heartbeats and the notification layout.
 
-## Offline 360 mode check
+## Offline mode check
 
 Run `cargo run -p cam --example x6_modes -- target/x6-conf.json` with a saved X6
-configuration. This compares the advertised modes in Sphere01F with the desktop's
+configuration. This compares the advertised modes in Sphere01F and Fisheyes01F with the desktop's
 verified lists and the USB command filter. It opens no device.
 
 All 11 advertised 360 modes on configuration 37 have verified switches and shutters.
-Single Photo supports PureShot and PureShot RAW. No single-lens modes were tested.
+Single Photo supports PureShot and PureShot RAW.
+
+## Single-lens checks on v1.4.165, configuration 37, 2026-12-12
+
+With the rear lens selected before USB connection, the first snapshot reported
+Rear / Single Photo. Setting 82 acknowledged requests for Front and Rear in 360
+mode but the lens remained Both. FreeFrame also acknowledged without switching
+in 360 Video. The desktop leaves lens writes blocked and checks the lens and
+mode after each switch. InstaFrame reports Front and returning to Photo restores Rear.
+
+| Mode | Lens reported | File observed | Verified adjustable settings |
+| --- | --- | --- | --- |
+| Single Photo | Rear | 6528 × 6528 JPEG, RAW adds DNG | Timer, PureShot or PureShot RAW, EV, ISO limit |
+| Video | Rear | 3840 × 2160 MP4 | EV, ISO limit |
+| PureVideo | Rear | 3840 × 2160 MP4 | White balance |
+| Loop Recording | Rear | 3840 × 2160 MP4 | — |
+| FreeFrame | Rear | 3840 × 3840 MP4 | — |
+| InstaFrame | Front | 3840 × 2160 MP4 | — |
+
+Rear Single Photo preview reported 1280 × 1280 at 23 fps. Its v6 calibration
+is for one lens. Display the entire decoded frame directly. The live preview
+continued through a switch to Video and back to Photo.
+
+All five downloaded video samples were 10-bit at 30000/1001 fps. These are
+observations of the selected profiles. A stop URI can precede idle by several seconds.
+During Loop Recording a status request timed out after stop, but the MP4 was complete.
+Poll status again before the next action. Photo and Video stayed in FULL_AUTO
+after AUTO requests. Their white balance list was restricted to 0 in FULL_AUTO.
+Camera options display advertised choices. An asterisk means a dependency was
+unavailable and the panel shows the combined choices across configurations.
 
 ### Repeating the checks
 
@@ -199,6 +228,13 @@ The controls command changes and restores settings. Check the log for each readb
 ```sh
 X6_SHUTTERS=VIDEO_SLOW_MOTION,PHOTO_INTERVAL tools/camera-test -p cam --lib real_x6_shutters -- --nocapture
 X6_CONTROL_CHECK=PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE,VIDEO_NORMAL,VIDEO_PURE,VIDEO_BULLETTIME tools/camera-test -p cam --lib real_x6_controls -- --nocapture
+```
+
+For single-lens tests start in rear Single Photo with PureShot and HDR off.
+
+```sh
+X6_REAR=1 X6_SHUTTERS=PHOTO_SINGLE,VIDEO_NORMAL,VIDEO_SUPER,VIDEO_GIMBAL,VIDEO_PURE,VIDEO_LOOPRECORDING tools/camera-test -p cam --lib real_x6_shutters -- --nocapture
+X6_REAR=1 X6_CONTROL_CHECK=PHOTO_SINGLE,VIDEO_NORMAL,VIDEO_PURE tools/camera-test -p cam --lib real_x6_controls -- --nocapture
 ```
 
 ## X6 professional controls, 2026-12-12

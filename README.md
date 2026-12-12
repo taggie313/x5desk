@@ -65,7 +65,7 @@ lower-resolution proxy. You can also open an `.insv` directly.
 
 Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Calibrated dual-fisheye photos open as interactive panoramas.
 
-For **live preview and recording**, put the X6 in dual-lens 360 mode before connecting it over USB.
+For **360° preview and recording**, select dual-lens 360 mode before connecting the X6 over USB.
 Choose **Control with Android** on the camera. Use the desktop controls from here.
 
 1. In x5desk, open **Camera** and click **Connect**.
@@ -82,6 +82,20 @@ Wait for the camera to finish saving before switching modes. Highlight is availa
 Slow Motion uses the resolution already selected on the camera.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
+
+### X6 single-lens capture
+
+Select the **rear lens** on the X6 before connecting in **Control with Android**.
+Check the lens and mode in Camera after connecting. The camera can return to Photo.
+**Start live preview** shows the single-lens feed at its original aspect ratio.
+Choose Photo, Video, PureVideo, FreeFrame, Loop Recording or InstaFrame.
+InstaFrame uses the front lens. The other five modes were tested with the rear lens.
+To change between single-lens and 360° capture, disconnect and select the lens on the camera.
+
+Photo supports PureShot and PureShot RAW with HDR off, plus the timer.
+Photo and standard Video offer exposure compensation and an ISO limit.
+PureVideo offers white balance. **More settings and camera options** lists the
+image profiles and other choices the firmware advertises. These are read-only.
 
 ### X6 exposure and recording
 

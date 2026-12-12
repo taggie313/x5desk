@@ -11,6 +11,7 @@
 mod exposure;
 mod guides;
 mod presets;
+mod quality;
 mod sequence;
 use crate::{
     camera::{self, Taps},
@@ -244,7 +245,10 @@ impl Capture {
             }
             if let Some(f) = &self.feed {
                 let mut f = f.lock().unwrap();
-                if s.cal != self.st.cal
+                let single = s.x6 && matches!(s.o.lens(), pb::Lens::Rear | pb::Lens::Front);
+                f.single_lens(single);
+                if !single
+                    && (s.cal != self.st.cal || s.both != self.st.both)
                     && let Some((c, n)) = &s.cal
                     && let Err(e) = f.cal(c, n)
                 {
@@ -394,14 +398,16 @@ impl Capture {
         }
     }
 
-    /// The Webcam Mode's picture is flat (1920 × 1080; before its first picture: the size asked for), where views of
-    /// the 360 picture do not apply.
+    /// Flat webcam and X6 single-lens pictures have no spherical view to steer.
     pub fn flat(&self) -> bool {
-        self.src == Src::Webcam
-            && (self.web.as_ref()).is_some_and(|w| match w.lock().unwrap().pano() {
-                Some(p) => !p,
-                None => matches!(self.web_in, webcam::Input::Uvc(w, h) if w != 2 * h),
-            })
+        self.src == Src::Preview
+            && self.st.x6
+            && matches!(self.st.o.lens(), pb::Lens::Rear | pb::Lens::Front)
+            || self.src == Src::Webcam
+                && (self.web.as_ref()).is_some_and(|w| match w.lock().unwrap().pano() {
+                    Some(p) => !p,
+                    None => matches!(self.web_in, webcam::Input::Uvc(w, h) if w != 2 * h),
+                })
     }
 
     /// Prints the statistics once `stats=` seconds of pictures went by, or the Webcam Mode failed (test hook).
@@ -481,8 +487,8 @@ impl Capture {
                 let id = f.render(rs, size, dirty).filter(|_| f.ready());
                 if !f.ready() {
                     lines.push(match &self.st.cal {
-                        None => t("Waiting for the camera's calibration…").into(),
-                        Some(_) => t("Waiting for the camera's picture…").into(),
+                        None if !flat => t("Waiting for the camera's calibration…").into(),
+                        _ => t("Waiting for the camera's picture…").into(),
                     });
                 } else if let Some(s) = f.stale() {
                     // the camera stopped streaming: its last picture, said so until the link gives up on it
@@ -840,7 +846,35 @@ impl Capture {
             return say(ui, "Reading the camera's modes and settings…");
         }
         if s.x6 && !s.both {
-            return say(ui, "Choose 360 mode on the X6 before connecting.");
+            let lens = match s.o.lens() {
+                pb::Lens::Front => "Front lens",
+                pb::Lens::Rear => "Rear lens",
+                _ => return say(ui, "The X6 did not report a known lens."),
+            };
+            caps(ui, lens);
+            if !s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m)) {
+                return viewer::section(ui, true, |ui| {
+                    viewer::text(
+                        ui,
+                        "For capture controls, select the rear lens or 360 mode before connecting.",
+                        12.,
+                        QUIET,
+                    );
+                    if let Some(md) = s
+                        .conf
+                        .as_ref()
+                        .and_then(|c| c.block(false)?.mode(s.mode.as_deref()?))
+                    {
+                        quality::panel(ui, &s, md);
+                    }
+                });
+            }
+            viewer::text(
+                ui,
+                "InstaFrame uses the front lens. Other modes use the rear lens.",
+                12.,
+                QUIET,
+            );
         }
         let Some(cf) = &s.conf else {
             return say(
@@ -859,7 +893,7 @@ impl Capture {
             let mut groups = cards(b);
             if s.x6 {
                 for (_, cards) in &mut groups {
-                    cards.retain(|c| conf::X6_SWITCHED.contains(&c.0.as_str()));
+                    cards.retain(|c| conf::x6_lens(s.both, &c.0).is_some());
                     for card in cards {
                         card.2 = true;
                     }
@@ -960,7 +994,7 @@ impl Capture {
         let timer_writable = timer.as_ref().is_some_and(|r| r.wired && r.al.len() > 1);
         let y0 = ui.cursor().top();
         viewer::section(ui, false, |ui| {
-            if s.x6 && !conf::X6_SHOT.contains(&m.as_str()) {
+            if s.x6 && !conf::x6_active(&s.o, &m) {
                 viewer::text(
                     ui,
                     "Preview only. Capture in this X6 mode is untested.",
@@ -970,6 +1004,7 @@ impl Capture {
             } else if s.x6
                 && m == "PHOTO_SINGLE"
                 && s.vals.as_ref() == Some(&m)
+                && s.both
                 && s.po.photo_hdr == 2
                 && s.po.format != 4
             {
@@ -981,11 +1016,13 @@ impl Capture {
                 }
             } else if s.x6
                 && m == "PHOTO_SINGLE"
-                && (s.vals.as_ref() != Some(&m) || !matches!(s.po.format, 3 | 4))
+                && (s.vals.as_ref() != Some(&m)
+                    || (!s.both && s.po.photo_hdr != 0)
+                    || !matches!(s.po.format, 3 | 4))
             {
                 viewer::text(
                     ui,
-                    "Select PureShot or PureShot RAW on the X6.",
+                    "Select PureShot or PureShot RAW on the X6. Turn off HDR for single-lens photos.",
                     13.0,
                     SECOND,
                 );
@@ -1032,10 +1069,14 @@ impl Capture {
                 self.setting(ui, r);
             }
             y2 = Some(ui.cursor().top());
-            if more.is_empty() && other.is_empty() {
+            if more.is_empty() && other.is_empty() && !s.x6 {
                 return;
             }
-            let s = tr!("More settings of this mode ({n})", n = more.len());
+            let s = if s.x6 {
+                t("More settings and camera options").to_owned()
+            } else {
+                tr!("More settings of this mode ({n})", n = more.len())
+            };
             let d = if self.more {
                 "M6 9l6 6 6-6"
             } else {
@@ -1053,6 +1094,9 @@ impl Capture {
             if self.more {
                 for r in &more {
                     self.setting(ui, r);
+                }
+                if self.st.x6 {
+                    quality::panel(ui, &self.st, md);
                 }
                 if !other.is_empty() {
                     let t = "In /CONF too, read only here:";
@@ -1233,13 +1277,11 @@ impl Capture {
         let shot = conf::shot(m);
         let run = running(s.cap);
         let ok = shot == Shot::None
-            || (s.both
-                && conf::known(&s.o)
-                && if s.x6 {
-                    conf::X6_SHOT.contains(&m)
-                } else {
-                    conf::SHOT.contains(&m)
-                });
+            || if s.x6 {
+                conf::x6_active(&s.o, m)
+            } else {
+                s.both && conf::known(&s.o) && conf::SHOT.contains(&m)
+            };
         let low = s.o.battery.as_ref().is_some_and(camera::empty);
         // no recording at 5 % unless charging
         let can = !self.sequence.active()
@@ -1270,7 +1312,7 @@ impl Capture {
             .size()
             .x;
         let tw = tw.max(sw);
-        let marks = conf::marks(m) && (!s.x6 || m == "VIDEO_NORMAL");
+        let marks = conf::marks(m) && (!s.x6 || s.both && m == "VIDEO_NORMAL");
         let beside = marks && ui.available_width() - d - 12.0 >= tw + 116.0;
         let hl = |ui: &mut Ui| {
             let tip =
@@ -1336,7 +1378,7 @@ impl Capture {
                 }
             };
         }
-        if s.x6 && m == "PHOTO_SINGLE" {
+        if s.x6 && s.both && m == "PHOTO_SINGLE" {
             self.sequence.ui(ui, s, self.sid, self.timer.is_some());
         }
         if let Some(r) = &timer {
@@ -1662,7 +1704,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             _ => cur(k),
         };
         let ok = if s.x6 {
-            conf::x6_checked(m, k)
+            conf::x6_control(s.both, m, k)
         } else {
             CHECKED.contains(&(m, k))
         };
@@ -1682,6 +1724,17 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
     }
     let other = (md.keys.iter())
         .filter(|k| conf::slot(&k.name).is_none() && !k.all().is_empty())
+        .filter(|k| {
+            !s.x6
+                || !matches!(
+                    k.name.as_str(),
+                    "iq_3a_mode"
+                        | "iq_color_mode"
+                        | "sharpness_level"
+                        | "dark_eis_enable"
+                        | "filter_mode"
+                )
+        })
         .map(|k| (k.name.clone(), k.allowed(&cur).join(", ")))
         .collect();
     (sets, timer, other)

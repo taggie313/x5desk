@@ -550,6 +550,7 @@ pub struct Feed {
     /// lens bind groups per ring slot
     bg: Vec<[stitch::Src; 2]>,
     cal: Option<Calib>,
+    single: bool,
     /// where the calibration came from, for the UI
     pub from: String,
     fr: Frame,
@@ -629,6 +630,7 @@ impl Feed {
             th: Some(th),
             bg: vec![],
             cal: None,
+            single: false,
             from: String::new(),
             // X5 live preview: 1328² per lens of the 5376² calibration frame cut to 5312² (notification 8234)
             fr: Frame {
@@ -652,6 +654,17 @@ impl Feed {
             name: name.into(),
             start: false,
             subj: None,
+        }
+    }
+
+    /// Single-lens streams are already composed by the camera.
+    pub fn single_lens(&mut self, single: bool) {
+        if self.single != single {
+            self.single = single;
+            self.bg.clear();
+            self.pv = None;
+            self.cal = None;
+            self.tinted = false;
         }
     }
 
@@ -708,7 +721,7 @@ impl Feed {
             return false;
         }
         // a consumer that cannot draw yet must not hold the decoder back
-        if self.cal.is_some() {
+        if self.single || self.cal.is_some() {
             h.took = t;
         }
         // outputs starting take their first picture only once it is due a quarter of the window: the pictures after
@@ -734,7 +747,7 @@ impl Feed {
     }
 
     pub fn ready(&self) -> bool {
-        self.cal.is_some() && self.h.lock().unwrap().held.is_some()
+        (self.single || self.cal.is_some()) && self.h.lock().unwrap().held.is_some()
     }
 
     /// Whole seconds since the last video packet came, from [`STALE`] on (none came yet: none). The X5 streams at
@@ -747,6 +760,22 @@ impl Feed {
 
     /// Makes the preview and the lens bind groups once the calibration and the decoder's ring are there.
     fn prep(&mut self, h: &Hold) -> bool {
+        if self.single {
+            let Some((r, rect)) = &h.ring else {
+                return false;
+            };
+            self.pv
+                .get_or_insert_with(|| Preview::pano(&self.cx, crate::player::FMT));
+            if self.bg.is_empty() {
+                self.bg = (0..OUT as u64)
+                    .map(|i| {
+                        let planes = r.planes(i);
+                        std::array::from_fn(|_| self.cx.rect(&planes, *rect))
+                    })
+                    .collect();
+            }
+            return true;
+        }
         let (Some(cal), Some((r, [x, y, w, hh]))) = (&self.cal, &h.ring) else {
             return false;
         };
@@ -797,10 +826,19 @@ impl Feed {
             &h.ring.as_ref().unwrap().0,
         );
         let src = [&src[0], &src[1]];
-        pv.pose(&h.pose(p.ts, self.level, self.frame));
-        pv.set(v, vp);
+        let mut vp = vp;
+        if self.single {
+            let [_, _, w, ht] = h.ring.as_ref().unwrap().1;
+            let scale = (vp[2] / w as f32).min(vp[3] / ht as f32);
+            let (a, b) = (scale * w as f32, scale * ht as f32);
+            vp = [vp[0] + (vp[2] - a) / 2., vp[1] + (vp[3] - b) / 2., a, b];
+            pv.set_flat(vp);
+        } else {
+            pv.pose(&h.pose(p.ts, self.level, self.frame));
+            pv.set(v, vp);
+        }
         let mut e = self.g.device.create_command_encoder(&Default::default());
-        if !self.tinted {
+        if !self.single && !self.tinted {
             pv.colour(&mut e, src);
         }
         let st = self
@@ -983,7 +1021,7 @@ impl crate::live::Source for Feed {
 
     fn draw(&mut self, t: &wgpu::TextureView, [w, h]: [u32; 2], pano: bool) {
         let (w, h) = (w as f32, h as f32);
-        let (v, r) = match (pano, self.eye.sphere) {
+        let (v, r) = match (pano, self.eye.sphere && !self.single) {
             (true, _) => (
                 View {
                     mode: Mode::Equirect,
@@ -1008,13 +1046,16 @@ impl crate::live::Source for Feed {
     fn audio(&mut self, _: &mut dyn FnMut(u64, &[u8])) {}
 
     fn aim(&mut self) -> Option<(&mut View, u64, [u32; 2])> {
+        if self.single {
+            return None;
+        }
         let n = self.h.lock().unwrap().held.map_or(0, |p| p.f + 1);
         Some((&mut self.view, n, [2 * self.fr.w, self.fr.h]))
     }
 
     /// None for the whole sphere: drawn letterboxed, a box on the view is not one on the picture.
     fn followed(&mut self) -> Option<&mut Option<track::Sample>> {
-        (!self.eye.sphere).then_some(&mut self.subj)
+        (!self.single && !self.eye.sphere).then_some(&mut self.subj)
     }
 }
 

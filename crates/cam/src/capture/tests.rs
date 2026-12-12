@@ -496,7 +496,14 @@ fn real_x6_shutters() {
 
 fn check_shutters(selection: &str, x6: bool) {
     let modes: Vec<_> = selection.split(',').collect();
-    let allowed: &[&str] = if x6 { &conf::X6_SHOT } else { &conf::SWITCHED };
+    let single = x6 && std::env::var("X6_REAR").as_deref() == Ok("1");
+    let allowed: &[&str] = if single {
+        &conf::X6_SINGLE
+    } else if x6 {
+        &conf::X6_SHOT
+    } else {
+        &conf::SWITCHED
+    };
     assert!(modes.iter().all(|m| allowed.contains(m)));
     let (c, _events) = if x6 { Camera::x6_usb() } else { Camera::usb() }
         .wait()
@@ -520,7 +527,15 @@ fn check_shutters(selection: &str, x6: bool) {
     let original = w.st.mode.clone().unwrap();
     assert!(conf::known(&w.st.o) && allowed.contains(&original.as_str()));
     let check = |s: &St| {
-        assert!(s.o.lens == pb::Lens::Both as i32 && s.cap == 0);
+        assert_eq!(s.cap, 0);
+        assert_eq!(
+            s.o.lens(),
+            if single {
+                conf::x6_lens(false, s.mode.as_deref().unwrap()).unwrap()
+            } else {
+                pb::Lens::Both
+            }
+        );
         let b = s.o.battery.as_ref().unwrap();
         let card = s.o.storage.as_ref().unwrap();
         eprintln!(
@@ -545,7 +560,7 @@ fn check_shutters(selection: &str, x6: bool) {
             w.st.conf
                 .as_ref()
                 .unwrap()
-                .block(true)
+                .block(!single)
                 .unwrap()
                 .mode(m)
                 .is_some()
@@ -596,8 +611,13 @@ fn check_shutters(selection: &str, x6: bool) {
             };
             for _ in 0..30 {
                 thread::sleep(Duration::from_secs(1));
-                if c.capture_status().wait().unwrap().state != 0 {
-                    continue;
+                // Saving an X6 loop can delay status beyond one USB timeout.
+                // Only poll status again. Never repeat a shutter on this path.
+                match c.capture_status().wait() {
+                    Err(link::Error::Timeout) if x6 => continue,
+                    Ok(x) if x.state == 0 => {}
+                    Ok(_) => continue,
+                    Err(e) => panic!("capture status after shutter: {e:?}"),
                 }
                 let after = list();
                 assert!(
@@ -664,7 +684,10 @@ fn real_x6_controls() {
 
 fn check_controls(selection: &str, x6: bool) {
     let modes: Vec<_> = selection.split(',').collect();
-    let allowed: &[&str] = if x6 {
+    let single = x6 && std::env::var("X6_REAR").as_deref() == Ok("1");
+    let allowed: &[&str] = if single {
+        &conf::X6_SINGLE
+    } else if x6 {
         &conf::X6_SWITCHED
     } else {
         &conf::SWITCHED
@@ -691,7 +714,12 @@ fn check_controls(selection: &str, x6: bool) {
     w.cmd(Cmd::Cam(1, Some(c.clone())));
     let original = w.st.mode.clone().unwrap();
     let ready = |s: &St, m: &str| {
-        s.o.lens == pb::Lens::Both as i32
+        s.o.lens()
+            == (if single {
+                pb::Lens::Rear
+            } else {
+                pb::Lens::Both
+            })
             && s.cap == 0
             && s.vals.as_deref() == Some(m)
             && s.mode.as_deref() == Some(m)
@@ -710,7 +738,7 @@ fn check_controls(selection: &str, x6: bool) {
         let mut restored = ready(&w.st, m);
         if restored {
             let cf = w.st.conf.clone().unwrap();
-            let md = cf.block(true).unwrap().mode(m).unwrap();
+            let md = cf.block(!single).unwrap().mode(m).unwrap();
             let snapshot = |s: &St| -> Values {
                 conf::KEYS
                     .into_iter()
@@ -785,6 +813,18 @@ fn check_controls(selection: &str, x6: bool) {
             let keys: &[&str] =
                 if !restored || (x6 && std::env::var("X6_PRO_CHECK").as_deref() == Ok("1")) {
                     &[]
+                } else if single {
+                    match m {
+                        "PHOTO_SINGLE" => &[
+                            "photography_self_timer",
+                            "raw_capture_type",
+                            "exposure_bias",
+                            "video_iso_top_limit",
+                        ],
+                        "VIDEO_NORMAL" => &["exposure_bias", "video_iso_top_limit"],
+                        "VIDEO_PURE" => &["white_balance"],
+                        _ => &[],
+                    }
                 } else if x6 {
                     &["white_balance", "photography_self_timer"]
                 } else if extra {
@@ -959,4 +999,45 @@ fn loop_stop_retry_requires_progress() {
             elapsed: 14
         }
     ));
+}
+
+#[test]
+fn x6_single_lens_guards() {
+    use pb::{Lens::*, PhotoMode, VideoMode};
+    let mut o = pb::Settings {
+        lens: Rear as i32,
+        photo_mode: PhotoMode::PhotoNone as i32,
+        video_mode: VideoMode::VideoNormal as i32,
+        ..Default::default()
+    };
+    assert!(conf::x6_active(&o, "VIDEO_NORMAL"));
+    assert!(!conf::x6_active(&o, "VIDEO_PURE"));
+    o.photo_mode = 0;
+    assert!(!conf::x6_active(&o, "VIDEO_NORMAL"));
+    o.video_mode = VideoMode::VideoNone as i32;
+    assert!(conf::x6_active(&o, "PHOTO_SINGLE"));
+    o.lens = Front as i32;
+    assert!(!conf::x6_active(&o, "PHOTO_SINGLE"));
+    o.photo_mode = PhotoMode::PhotoNone as i32;
+    o.video_mode = VideoMode::VideoGimbal as i32;
+    assert!(conf::x6_active(&o, "VIDEO_GIMBAL"));
+    for lens in [Both as i32, Rear as i32, 999] {
+        o.lens = lens;
+        assert!(!conf::x6_active(&o, "VIDEO_GIMBAL"));
+    }
+    assert!(conf::x6_control(false, "VIDEO_PURE", "white_balance"));
+    assert!(conf::x6_control(false, "PHOTO_SINGLE", "raw_capture_type"));
+    for m in conf::X6_SINGLE {
+        for key in [
+            "exposure_program",
+            "record_resolution",
+            "iq_color_mode",
+            "sharpness_level",
+            "hdr_photo_mode",
+        ] {
+            assert!(!conf::x6_control(false, m, key));
+        }
+    }
+    assert!(conf::x6_lens(false, "VIDEO_DASHCAM").is_none());
+    assert!(conf::x6_lens(true, "VIDEO_SUPER").is_none());
 }

@@ -172,7 +172,7 @@ impl St {
             }
         }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
-        if self.x6 && self.both && conf::x6_checked(&md.name, &key.name) {
+        if self.x6 && conf::x6_control(self.both, &md.name, &key.name) {
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
                 "record_resolution" => values.retain(|v| {
@@ -457,8 +457,49 @@ impl W {
         if let Some(no) = self.idle(c, "mode change")? {
             return Ok(no);
         }
+        let both = self.st.both;
+        if c.is_x6() {
+            use pb::Setting::*;
+            let o = c.settings(&[Lens, PhotoMode, VideoMode]).wait()?;
+            if o.lens != self.st.o.lens
+                || !self
+                    .st
+                    .mode
+                    .as_deref()
+                    .is_some_and(|cur| conf::x6_active(&o, cur))
+                || conf::x6_lens(both, m).is_none()
+            {
+                self.load();
+                return Ok(Out::No(
+                    "Check the X6 lens and mode before switching".into(),
+                ));
+            }
+        }
         c.set_mode(s).wait()?;
+        let sent = Instant::now();
         self.load();
+        if c.is_x6() {
+            for attempt in 0..2 {
+                if attempt != 0 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    self.load();
+                }
+                if self.st.mode.as_deref() == Some(m)
+                    && self.st.cap_at.is_some_and(|t| t >= sent)
+                    && self.st.both == both
+                    && conf::x6_active(&self.st.o, m)
+                    && (self.st.vals == self.st.mode || conf::func(m).is_none())
+                {
+                    return Ok(Out::Sent(None));
+                }
+            }
+            let why = format!(
+                "X6 did not confirm the switch to {}. Check the active lens and mode.",
+                conf::label(m)
+            );
+            self.note(why.clone(), true);
+            return Ok(Out::No(why));
+        }
         Ok(Out::Sent(None))
     }
 
@@ -615,6 +656,7 @@ impl W {
     /// mode's values again.
     fn set(&mut self, c: &Camera, k: &str, v: &str) -> link::Result<Out> {
         let s = &self.st;
+        let lens = s.o.lens;
         let Some(m) = s.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
@@ -634,7 +676,9 @@ impl W {
             self.note(n.clone(), true);
             return Ok(Out::No(n));
         }
-        if s.x6 && (!s.both || !conf::known(&s.o) || !conf::x6_checked(&m, k)) {
+        if s.x6
+            && (s.o.lens != lens || !conf::x6_active(&s.o, &m) || !conf::x6_control(s.both, &m, k))
+        {
             return Ok(Out::No(format!("{m}: unsupported X6 setting {k}")));
         }
         let al = s.allowed(k);
@@ -684,10 +728,11 @@ impl W {
             }
             self.load();
             let s = &self.st;
-            if s.both
+            if s.o.lens == lens
+                && conf::x6_active(&s.o, &m)
                 && s.mode.as_ref() == Some(&m)
                 && s.vals == s.mode
-                && let Some(md) = s.conf.as_ref().and_then(|cf| cf.block(true)?.mode(&m))
+                && let Some(md) = s.conf.as_ref().and_then(|cf| cf.block(s.both)?.mode(&m))
                 && s.cur(md, k).as_deref() == Some(v)
             {
                 if k == "hdr_photo_mode"
@@ -715,17 +760,20 @@ impl W {
             if m != "PHOTO_SINGLE"
                 || o.photo_mode != pb::PhotoMode::PhotoSingle as i32
                 || o.video_mode != pb::VideoMode::VideoNone as i32
-                || o.lens != pb::Lens::Both as i32
+                || o.lens != self.st.o.lens
+                || !conf::x6_active(&o, &m)
                 || o.battery.as_ref().is_some_and(camera::empty)
             {
                 self.load();
-                let why = "Check battery and select 360 Single photo on the X6";
+                let why = "Check battery and select Single photo on the X6";
                 self.note(why, true);
                 return Ok(Out::No(why.into()));
             }
             self.load();
             let s = &self.st;
-            if !s.both
+            if s.o.lens != o.lens
+                || !conf::x6_active(&s.o, &m)
+                || (!s.both && s.po.photo_hdr != 0)
                 || s.mode.as_ref() != Some(&m)
                 || s.vals != s.mode
                 || !matches!(s.po.format, 3 | 4)
@@ -789,15 +837,9 @@ impl W {
         if c.is_x6() {
             use pb::Setting::*;
             let o = c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait()?;
-            if !conf::known(&o)
-                || conf::current_for(&o, true).as_ref() != Some(&m)
-                || o.lens != pb::Lens::Both as i32
-                || !conf::X6_SHOT.contains(&m.as_str())
-                || (conf::photo(&m) && o.video_mode != pb::VideoMode::VideoNone as i32)
-                || (!conf::photo(&m) && o.photo_mode != pb::PhotoMode::PhotoNone as i32)
-            {
+            if o.lens != self.st.o.lens || !conf::x6_active(&o, &m) {
                 self.load();
-                let why = "Check the selected 360 capture mode on the X6";
+                let why = "Check the selected lens and capture mode on the X6";
                 self.note(why, true);
                 return Ok(Out::No(why.into()));
             }

@@ -193,8 +193,8 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                 _ => false,
             }
         }
-        START_RECORDING => matches!(body, [8, 1 | 2 | 4 | 6 | 11 | 12]),
-        STOP_RECORDING => matches!(body, [16, 1 | 2 | 4 | 6 | 11 | 12]),
+        START_RECORDING => matches!(body, [8, 1 | 2 | 4 | 5 | 6 | 11 | 12 | 13]),
+        STOP_RECORDING => matches!(body, [16, 1 | 2 | 4 | 5 | 6 | 11 | 12 | 13]),
         START_LAPSE | STOP_LAPSE => matches!(body, [8, 1 | 2 | 5]),
         // Single photo / normal video are zero. Nonzero values use the
         // varint tags for Settings fields 40 (photo) and 41 (video).
@@ -202,7 +202,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             body,
             [8, 40 | 41, 18, 0]
                 | [8, 40, 18, 3, 192, 2, 2 | 7]
-                | [8, 41, 18, 3, 200, 2, 1 | 2 | 4 | 6 | 9 | 11 | 14]
+                | [8, 41, 18, 3, 200, 2, 1 | 2 | 4 | 5 | 6 | 9 | 11 | 14 | 15]
         ),
         _ => false,
     }
@@ -227,15 +227,20 @@ fn control_subset() {
     assert!(!supported(WRITE_PARAMS, &q.encode_to_vec()));
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 3, 192, 2, 2]));
     assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 4]));
-    assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 15]));
+    assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 15]));
     assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 0]));
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 0]));
     assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 0, 24, 1]));
     assert!(!supported(WRITE_SETTINGS, &[8, 12, 18, 0]));
+    // These were acknowledged on v1.4.165 but did not change the active lens or mode.
+    for lens in 1..=3 {
+        assert!(!supported(WRITE_SETTINGS, &[8, 82, 18, 3, 144, 5, lens]));
+    }
+    assert!(crate::Mode::Video(pb::VideoMode::VideoSuper).supported_on_x6());
     assert!(supported(START_RECORDING, &[8, 1]));
     assert!(supported(STOP_RECORDING, &[16, 1]));
-    assert!(!supported(START_RECORDING, &[8, 13]));
-    for mode in [1, 2, 4, 6, 11, 12] {
+    assert!(!supported(START_RECORDING, &[8, 14]));
+    for mode in [1, 2, 4, 5, 6, 11, 12, 13] {
         assert!(supported(START_RECORDING, &[8, mode]));
         assert!(supported(STOP_RECORDING, &[16, mode]));
         assert!(!supported(STOP_RECORDING, &[8, mode]));

@@ -424,6 +424,10 @@ fn emit(c: vec3f) -> vec4f {
 // Preview from the lenses, template seam; the detail fade spans 4 view pixels, at least 1.5° and at most 3°
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    if view.mode == 3u {
+        let uv = (pos.xy - view.rect.xy) / view.rect.zw;
+        return emit(yuv(y0, u0, s0, r0, uv * vec2f(r0.r.zw)));
+    }
     let w = ray(pos.xy);
     return emit(seam(w, clamp(2.0 * degrees(max(length(dpdx(w)), length(dpdy(w)))), 0.75, 1.5)));
 }

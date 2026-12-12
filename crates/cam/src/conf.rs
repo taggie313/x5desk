@@ -383,6 +383,54 @@ pub const X6_SWITCHED: [&str; 11] = [
 /// Single photos additionally require PureShot.
 pub const X6_SHOT: [&str; 11] = X6_SWITCHED;
 
+/// Single-lens modes observed on X6 v1.4.165 with Rear selected on camera.
+/// InstaFrame reports Front, switching back restores Rear.
+pub const X6_SINGLE: [&str; 6] = [
+    "PHOTO_SINGLE",
+    "VIDEO_NORMAL",
+    "VIDEO_PURE",
+    "VIDEO_SUPER",
+    "VIDEO_LOOPRECORDING",
+    "VIDEO_GIMBAL",
+];
+
+pub fn x6_lens(both: bool, m: &str) -> Option<pb::Lens> {
+    if both {
+        return X6_SHOT.contains(&m).then_some(pb::Lens::Both);
+    }
+    X6_SINGLE.contains(&m).then_some(if m == "VIDEO_GIMBAL" {
+        pb::Lens::Front
+    } else {
+        pb::Lens::Rear
+    })
+}
+
+pub fn x6_active(o: &pb::Settings, m: &str) -> bool {
+    x6_lens(o.lens() == pb::Lens::Both, m) == Some(o.lens())
+        && known(o)
+        && current_for(o, true).as_deref() == Some(m)
+        && if photo(m) {
+            o.video_mode == pb::VideoMode::VideoNone as i32
+        } else {
+            o.photo_mode == pb::PhotoMode::PhotoNone as i32
+        }
+}
+
+pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
+    if both {
+        return x6_checked(m, k);
+    }
+    match m {
+        "PHOTO_SINGLE" => matches!(
+            k,
+            "photography_self_timer" | "raw_capture_type" | "exposure_bias" | "video_iso_top_limit"
+        ),
+        "VIDEO_NORMAL" => matches!(k, "exposure_bias" | "video_iso_top_limit"),
+        "VIDEO_PURE" => k == "white_balance",
+        _ => false,
+    }
+}
+
 /// Settings verified by changing, reading back and restoring on X6 360 profiles.
 pub fn x6_checked(mode: &str, key: &str) -> bool {
     match key {
