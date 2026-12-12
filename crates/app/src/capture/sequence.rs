@@ -1,4 +1,4 @@
-//! Desktop-timed X6 Single Photo sequences. Never catch up by firing a burst.
+//! Desktop-timed USB Single Photo sequences. Never catch up by firing a burst.
 use super::*;
 use cam::capture::{Out, Seen};
 
@@ -36,7 +36,13 @@ impl Sequence {
         self.run.is_some()
     }
     fn eligible(s: &St) -> bool {
-        s.x6 && s.on
+        s.sensor_controls()
+            && s.on
+            && (s.x6
+                || s.po.format == 3
+                    && s.po.photo_hdr == 0
+                    && matches!(s.po.timer, 0 | 5)
+                    && conf::active(&s.o, "PHOTO_SINGLE", false))
             && s.both
             && s.mode.as_deref() == Some("PHOTO_SINGLE")
             && s.vals == s.mode
@@ -79,6 +85,11 @@ impl Sequence {
                 ui.label(t(
                     "Keep the app open and camera connected. Self-timer applies to the first shot.",
                 ));
+                if s.x5_usb
+                    && (s.po.format != 3 || s.po.photo_hdr != 0 || !matches!(s.po.timer, 0 | 5))
+                {
+                    ui.label(t("Use PureShot with HDR off and a 0 or 5 second timer."));
+                }
                 if ui
                     .add_enabled(
                         !timer && Self::eligible(s),
@@ -96,7 +107,7 @@ impl Sequence {
     }
     pub(super) fn tick(&mut self, s: &St, sid: u32, tx: &mpsc::Sender<Cmd>) {
         let Some(r) = &mut self.run else { return };
-        if sid != r.sid || !s.on || !s.x6 || Seen::of(s).as_ref() != Some(&r.seen) {
+        if sid != r.sid || !s.on || !s.sensor_controls() || Seen::of(s).as_ref() != Some(&r.seen) {
             self.run = None;
             return;
         }
@@ -193,4 +204,34 @@ fn no_replay_after_busy_or_disconnect() {
     s.cap = 0;
     seq.tick(&s, 5, &tx);
     assert!(!seq.active() && rx.try_recv().is_err());
+}
+
+#[test]
+fn x5_sequence_checks_photo_settings() {
+    let mut s = St {
+        on: true,
+        x5_usb: true,
+        both: true,
+        mode: Some("PHOTO_SINGLE".into()),
+        vals: Some("PHOTO_SINGLE".into()),
+        ..Default::default()
+    };
+    s.o.lens = pb::Lens::Both as i32;
+    s.o.video_mode = pb::VideoMode::VideoNone as i32;
+    s.o.battery = Some(pb::Battery {
+        level: 90,
+        ..Default::default()
+    });
+    s.po.format = 3;
+    s.po.timer = 5;
+    assert!(Sequence::eligible(&s));
+    s.po.photo_hdr = 1;
+    assert!(!Sequence::eligible(&s));
+    s.po.photo_hdr = 0;
+    s.po.timer = 10;
+    assert!(!Sequence::eligible(&s));
+    s.po.timer = 0;
+    assert!(Sequence::eligible(&s));
+    s.x5_usb = false;
+    assert!(!Sequence::eligible(&s));
 }

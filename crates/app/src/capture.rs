@@ -251,7 +251,8 @@ impl Capture {
             }
             if let Some(f) = &self.feed {
                 let mut f = f.lock().unwrap();
-                let single = s.x6 && matches!(s.o.lens(), pb::Lens::Rear | pb::Lens::Front);
+                let single =
+                    s.sensor_controls() && matches!(s.o.lens(), pb::Lens::Rear | pb::Lens::Front);
                 f.single_lens(single);
                 if !single
                     && (s.cal != self.st.cal || s.both != self.st.both)
@@ -409,10 +410,10 @@ impl Capture {
         }
     }
 
-    /// Flat webcam and X6 single-lens pictures have no spherical view to steer.
+    /// Flat webcam and single-lens pictures have no spherical view to steer.
     pub fn flat(&self) -> bool {
         self.src == Src::Preview
-            && self.st.x6
+            && self.st.sensor_controls()
             && matches!(self.st.o.lens(), pb::Lens::Rear | pb::Lens::Front)
             || self.src == Src::Webcam
                 && (self.web.as_ref()).is_some_and(|w| match w.lock().unwrap().pano() {
@@ -531,7 +532,7 @@ impl Capture {
             self.guides.paint(&p, r, size, viewport);
             if !flat
                 && pv
-                && self.st.x6
+                && self.st.sensor_controls()
                 && let Some(live) = live
                 && !held
                 && let Some(v) = self.view(|e, v, _| (!e.sphere).then_some(*v)).flatten()
@@ -863,7 +864,7 @@ impl Capture {
 
     fn select_mode(&mut self, mode: String) {
         // Single-lens Photo and Video can have different decoder sizes.
-        if self.st.x6 && !self.st.both && self.st.mode.as_ref() != Some(&mode) {
+        if self.st.sensor_controls() && !self.st.both && self.st.mode.as_ref() != Some(&mode) {
             self.reset_preview();
         }
         let _ = self.w.tx.send(Cmd::Mode(mode));
@@ -905,9 +906,9 @@ impl Capture {
         if self.switching && !running(s.cap) {
             return say(ui, "Switching lenses…");
         }
-        if s.x6 {
+        if s.sensor_controls() {
             use pb::Lens::{Both, Front, Rear};
-            let common = matches!(s.mode.as_deref(), Some("PHOTO_SINGLE" | "VIDEO_NORMAL"));
+            let common = s.can_select_sensor();
             let during = s.recording_lens();
             let enabled = !self.switching
                 && (during.is_some()
@@ -916,8 +917,7 @@ impl Capture {
                         && s.cap == 0
                         && self.timer.is_none()
                         && !self.sequence.active()
-                        && s.mode == s.vals
-                        && s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m)));
+                        && s.mode == s.vals);
             viewer::section(ui, true, |ui| {
                 caps(ui, "Lens");
                 ui.add_enabled_ui(enabled, |ui| {
@@ -940,11 +940,22 @@ impl Capture {
                 } else if during.is_some() {
                     viewer::text(
                         ui,
-                        if matches!(s.po.resolution, 23 | 92) {
+                        if s.x6 && matches!(s.po.resolution, 23 | 92) {
                             "Switching lenses at 50 or 60 fps can pause the picture for about 0.2 seconds."
                         } else {
                             "Switch between Front and Rear in this clip."
                         },
+                        12.,
+                        QUIET,
+                    );
+                } else if s.x5_usb
+                    && !s.both
+                    && s.cap == pb::CaptureState::Recording as i32
+                    && s.since.is_some_and(|t| t.elapsed().as_secs() < 3)
+                {
+                    viewer::text(
+                        ui,
+                        "Wait for recording to settle before switching lenses.",
                         12.,
                         QUIET,
                     );
@@ -956,11 +967,16 @@ impl Capture {
                         QUIET,
                     );
                 } else if !common {
-                    viewer::text(ui, "Choose Photo or Video to switch lenses.", 12., QUIET);
+                    viewer::text(
+                        ui,
+                        "Choose Photo or standard Video to switch lenses.",
+                        12.,
+                        QUIET,
+                    );
                 }
             });
             if !matches!(s.o.lens(), Both | Rear | Front) {
-                return say(ui, "The X6 did not report a known lens.");
+                return say(ui, "The camera did not report a known lens.");
             }
         }
         let Some(cf) = &s.conf else {
@@ -978,9 +994,15 @@ impl Capture {
         let room = ui.clip_rect().bottom() - ui.cursor().top() - MODES - self.below;
         viewer::section(ui, false, |ui| {
             let mut groups = cards(b);
-            if s.x6 {
+            if s.x6 || s.x5_usb && !s.both {
                 for (_, cards) in &mut groups {
-                    cards.retain(|c| conf::x6_lens(s.both, &c.0).is_some());
+                    cards.retain(|c| {
+                        if s.x6 {
+                            conf::x6_lens(s.both, &c.0).is_some()
+                        } else {
+                            conf::X5_SINGLE.contains(&c.0.as_str())
+                        }
+                    });
                     for card in cards {
                         card.2 = true;
                     }
@@ -1081,7 +1103,21 @@ impl Capture {
         let timer_writable = timer.as_ref().is_some_and(|r| r.wired && r.al.len() > 1);
         let y0 = ui.cursor().top();
         viewer::section(ui, false, |ui| {
-            if s.x6 && !conf::x6_active(&s.o, &m) {
+            if s.x5_usb
+                && !s.both
+                && m == "PHOTO_SINGLE"
+                && (s.vals.as_ref() != Some(&m)
+                    || s.po.timer != 0
+                    || s.po.photo_hdr != 0
+                    || s.po.format != 3)
+            {
+                viewer::text(
+                    ui,
+                    "Select PureShot with HDR and the camera timer off.",
+                    13.,
+                    SECOND,
+                );
+            } else if s.x6 && !conf::x6_active(&s.o, &m) {
                 viewer::text(
                     ui,
                     "Preview only. Capture in this X6 mode is untested.",
@@ -1121,9 +1157,9 @@ impl Capture {
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
+            let mut count = 0;
             if s.x6 {
                 use cam::capture::VideoOption::*;
-                let mut count = 0;
                 let mut option = |title: &str, choices: &[(_, &str)]| {
                     let Some(current) = s.video_option(choices[0].0) else {
                         return;
@@ -1186,33 +1222,35 @@ impl Capture {
                     "Horizon lock",
                     &[(Horizon(false), "Off"), (Horizon(true), "On")],
                 );
-                let spacing = s.spacing();
-                if spacing.len() > 1
-                    && let Some(o) = s.lapse
-                    && let Shot::Lapse(mode) = conf::shot(&m)
-                {
-                    count += 1;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(t("Interval"));
-                        for ms in spacing {
-                            if ui
-                                .selectable_label(
-                                    ms == o.interval_ms,
-                                    format!("{} s", ms as f64 / 1000.),
-                                )
-                                .clicked()
-                                && ms != o.interval_ms
-                            {
-                                let _ = self.w.tx.send(Cmd::LapseSpacing(
-                                    self.sid,
-                                    mode,
-                                    o.interval_ms,
-                                    ms,
-                                ));
-                            }
+            }
+            let spacing = s.spacing();
+            if spacing.len() > 1
+                && let Some(o) = s.lapse
+                && let Shot::Lapse(mode) = conf::shot(&m)
+            {
+                count += 1;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t("Interval"));
+                    for ms in spacing {
+                        if ui
+                            .selectable_label(
+                                ms == o.interval_ms,
+                                format!("{} s", ms as f64 / 1000.),
+                            )
+                            .clicked()
+                            && ms != o.interval_ms
+                        {
+                            let _ = self.w.tx.send(Cmd::LapseSpacing(
+                                self.sid,
+                                mode,
+                                o.interval_ms,
+                                ms,
+                            ));
                         }
-                    });
-                }
+                    }
+                });
+            }
+            if s.x6 {
                 if !s.both
                     && m == "VIDEO_NORMAL"
                     && main.iter().chain(&more).any(|r| {
@@ -1248,6 +1286,14 @@ impl Capture {
                 && let Some(values) = self.presets.ui(ui, &now)
             {
                 let _ = self.w.tx.send(Cmd::Preset(self.sid, now, values));
+            }
+            if s.x5_usb && !s.both && m == "VIDEO_NORMAL" {
+                viewer::text(
+                    ui,
+                    "In-clip switching works at 4K24–60 and 1080p100/120. Check framing after portrait mode.",
+                    11.,
+                    QUIET,
+                );
             }
             for r in &main {
                 self.setting(ui, r);
@@ -1472,8 +1518,8 @@ impl Capture {
         let shot = conf::shot(m);
         let run = running(s.cap);
         let ok = shot == Shot::None
-            || if s.x6 {
-                conf::x6_active(&s.o, m)
+            || if s.x6 || s.x5_usb && !s.both {
+                conf::active(&s.o, m, s.x6)
             } else {
                 s.both && conf::known(&s.o) && conf::SHOT.contains(&m)
             };
@@ -1482,7 +1528,7 @@ impl Capture {
         let can = !self.sequence.active()
             && match shot {
                 Shot::None => false,
-                Shot::Photo(_) => !s.x6 || (s.cap == 0 && !low),
+                Shot::Photo(_) => !s.sensor_controls() || (s.cap == 0 && !low),
                 _ => run || !low,
             };
         let estimates = [
@@ -1634,7 +1680,7 @@ impl Capture {
                 );
             }
         }
-        if s.x6 && s.both && m == "PHOTO_SINGLE" {
+        if s.sensor_controls() && s.both && m == "PHOTO_SINGLE" {
             self.sequence.ui(ui, s, self.sid, self.timer.is_some());
         }
         if let Some(r) = &timer {
@@ -1967,6 +2013,19 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
         };
         let ok = if s.x6 {
             conf::x6_control(s.both, m, k)
+        } else if s.x5_usb && k == "record_duration" {
+            s.loop_duration_available()
+        } else if s.x5_usb && !s.both {
+            m == "VIDEO_NORMAL"
+                && s.po.resolution == 24
+                && matches!(
+                    k,
+                    "exposure_program"
+                        | "fov_type"
+                        | "exposure_iso"
+                        | "exposure_shutter_speed"
+                        | "white_balance"
+                )
         } else {
             CHECKED.contains(&(m, k))
         };

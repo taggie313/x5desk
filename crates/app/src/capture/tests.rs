@@ -374,7 +374,8 @@ fn commands() {
 /// X5_CAMERA_SECS sets the preview duration. Creating X5_CAMERA_STOP_FILE during
 /// the preview closes the session and skips all subsequent hardware actions.
 /// X6_RECORD=1 additionally records a short video and leaves it on the card.
-/// The real X5 over USB (`X5_CAMERA` set; read-only apart from the preview's start and stop): 30 s of its live
+/// X5_LENSES=1 or photo cycles the active sensor. X5_SEQUENCE=1 saves two photos.
+/// With X5_CAMERA alone, run 30 s of live
 /// preview through the camera worker, the capture worker and the decode thread into a 1600 × 800 viewer at 60 Hz;
 /// the calibration it reports against the v635 file's v3 calibration (`X5_SAMPLES`; same camera: the string the stitch
 /// crate's live test checked the seam with); its `/CONF` and mode; the notifications; a clean stop and close. The
@@ -755,15 +756,34 @@ fn real_camera() {
         assert!(note.is_some_and(|(n, _)| n.starts_with("recorded ")));
     }
     let lenses = std::env::var("X6_LENSES");
-    if x6 && matches!(lenses.as_deref(), Ok("1" | "video")) {
-        let video = lenses.as_deref() == Ok("video");
+    let x5_lenses = std::env::var("X5_LENSES");
+    let test_x5 = !x6 && matches!(x5_lenses.as_deref(), Ok("1" | "photo"));
+    if test_x5 || x6 && matches!(lenses.as_deref(), Ok("1" | "video")) {
+        let video = if test_x5 {
+            x5_lenses.as_deref() == Ok("1")
+        } else {
+            lenses.as_deref() == Ok("video")
+        };
         use pb::Lens::{Both, Front, Rear};
-        assert_eq!(c.st.o.lens(), Rear);
-        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        if test_x5 {
+            assert!(c.st.x5_usb && c.st.both && c.st.cap == 0);
+            assert_eq!(c.st.mode.as_deref(), Some("VIDEO_PURE"));
+        } else {
+            assert_eq!(c.st.o.lens(), Rear);
+            assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        }
         if video {
             check_mode(&mut c, "VIDEO_NORMAL");
         }
-        for lens in [Front, Both, Rear, Both, Front, Rear] {
+        if test_x5 && !video {
+            check_mode(&mut c, "PHOTO_SINGLE");
+        }
+        let route = if test_x5 {
+            [Rear, Front, Both, Front, Rear, Both]
+        } else {
+            [Front, Both, Rear, Both, Front, Rear]
+        };
+        for lens in route {
             c.select_sensor(lens);
             let start = Instant::now();
             loop {
@@ -803,7 +823,9 @@ fn real_camera() {
                 })
             );
         }
-        if video {
+        if test_x5 {
+            check_mode(&mut c, "VIDEO_PURE");
+        } else if video {
             check_mode(&mut c, "PHOTO_SINGLE");
         }
     }
@@ -853,7 +875,16 @@ fn real_camera() {
         "preview stopped in {:.0} ms",
         t1.elapsed().as_secs_f64() * 1e3
     );
-    if x6 && std::env::var("X6_SEQUENCE").as_deref() == Ok("1") {
+    let x5_pair = !x6 && std::env::var("X5_SEQUENCE").as_deref() == Ok("1");
+    if x5_pair || x6 && std::env::var("X6_SEQUENCE").as_deref() == Ok("1") {
+        if x5_pair {
+            assert!(c.st.x5_usb && c.st.both && c.st.cap == 0);
+            assert_eq!(c.st.mode.as_deref(), Some("VIDEO_PURE"));
+            c.select_mode("PHOTO_SINGLE".into());
+            until(&mut c, 10., |c| {
+                c.st.mode.as_deref() == Some("PHOTO_SINGLE") && c.st.vals == c.st.mode
+            });
+        }
         let cam = c.tap.lock().unwrap().cam.clone().unwrap();
         let files = || {
             cam.files(pb::Media::VideoPhoto, pb::Volume::Camera)
@@ -883,6 +914,12 @@ fn real_camera() {
             assert!(start.elapsed().as_secs() < 60);
             thread::sleep(Duration::from_secs(1));
         }
+    }
+    if x5_pair {
+        c.select_mode("VIDEO_PURE".into());
+        until(&mut c, 10., |c| {
+            c.st.mode.as_deref() == Some("VIDEO_PURE") && c.st.cap == 0
+        });
     }
     let t2 = Instant::now();
     drop(c);
