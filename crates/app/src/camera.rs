@@ -310,7 +310,7 @@ fn x6(i: &Info) -> bool {
 pub fn status(i: &Info) -> String {
     if x6(i) {
         if i.plug == Some(Plug::X6App) {
-            return t("Connect for live preview and 360 Video recording. Choose U-disk on the camera to import recordings.").into();
+            return t("Connect for live preview, capture and USB imports in the Library.").into();
         }
         let mut volumes = i
             .disk
@@ -1179,7 +1179,7 @@ impl Cam {
             if x6(&self.info) {
                 viewer::text(
                     ui,
-                    "Choose U-disk on the X6 and open the Library to import recordings.",
+                    "Choose Control with Android for capture and USB imports, or U-disk to browse both volumes.",
                     12.0,
                     SECOND,
                 );

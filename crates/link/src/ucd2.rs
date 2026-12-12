@@ -1,10 +1,26 @@
 //! X6 USB framing. The CRC consumes each byte as a zero-extended 32-bit word.
+const TABLE: [u32; 256] = {
+    let mut t = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = (i as u32) << 24;
+        let mut k = 0;
+        while k < 8 {
+            c = (c << 1) ^ if c >> 31 != 0 { 0x04c1_1db7 } else { 0 };
+            k += 1;
+        }
+        t[i] = c;
+        i += 1;
+    }
+    t
+};
+
 fn check(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in bytes {
         crc ^= u32::from(byte);
-        for _ in 0..32 {
-            crc = (crc << 1) ^ if crc >> 31 != 0 { 0x04c1_1db7 } else { 0 };
+        for _ in 0..4 {
+            crc = (crc << 8) ^ TABLE[(crc >> 24) as usize];
         }
     }
     crc
@@ -55,7 +71,8 @@ pub fn decode(b: &[u8]) -> Result<Packet<'_>, &'static str> {
     match b[6] {
         5 if p.is_empty() => Ok(Packet::Heartbeat(seq)),
         4 if p.len() < 9 => Err("short message"),
-        4 if p[2] == 2 => {
+        // Raw trailer records (1) and protobuf replies (2) share the message header.
+        4 if matches!(p[2], 1 | 2) => {
             // Same 9-byte message header as link::wire, inside a different envelope.
             let flags = u32::from_le_bytes(p[3..7].try_into().unwrap());
             Ok(Packet::Message {

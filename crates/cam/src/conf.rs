@@ -277,10 +277,16 @@ impl Conf {
         Ok(Conf { version, blocks })
     }
 
-    /// `Sphere06C` (both lenses) or `Fisheyes06C` (one).
+    /// Sphere (both lenses) or Fisheyes (one), X5 06C or X6 01F.
     pub fn block(&self, both: bool) -> Option<&Block> {
-        let n = if both { "Sphere06C" } else { "Fisheyes06C" };
-        self.blocks.iter().find(|b| b.name == n)
+        let names = if both {
+            ["Sphere06C", "Sphere01F"]
+        } else {
+            ["Fisheyes06C", "Fisheyes01F"]
+        };
+        self.blocks
+            .iter()
+            .find(|b| names.contains(&b.name.as_str()))
     }
 }
 
@@ -988,4 +994,57 @@ mod tests {
         assert_eq!(k("i_log_switch").allowed(&cur("false")), ["false"]);
         assert_eq!(k("exposure_program").allowed(&cur("false")).len(), 6);
     }
+}
+
+/// Opt-in USB mode check. No shutter or clock writes. Restore before checking results.
+#[test]
+fn real_mode_roundtrip() {
+    let Ok(model) = std::env::var("XDESK_MODES") else {
+        return;
+    };
+    let opening = match model.as_str() {
+        "X5" => link::Camera::usb(),
+        "X6" => link::Camera::x6_usb(),
+        _ => return,
+    };
+    let (c, _events) = opening.wait().unwrap();
+    use pb::Setting::*;
+    let read = || {
+        c.settings(&[Model, Firmware, PhotoMode, VideoMode, Lens])
+            .wait()
+    };
+    let original = read().unwrap();
+    assert_eq!(original.model, format!("Insta360 {model}"));
+    assert_eq!(original.lens, pb::Lens::Both as i32);
+    assert!(known(&original));
+    let initial = current(&original).unwrap();
+    assert!(matches!(initial.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL"));
+    let (v, b) = c.conf().wait().unwrap();
+    let cf = Conf::parse(v, &b).unwrap();
+    let block = cf.block(true).unwrap();
+    eprintln!(
+        "{model} {} /CONF {v} {initial} {:?} {:?}",
+        original.firmware, block.photo, block.video
+    );
+    let switch = |m: &str| -> link::Result<String> {
+        if c.capture_status().wait()?.state != 0 {
+            return Err(link::Error::Busy);
+        }
+        c.set_mode(sub(m).unwrap()).wait()?;
+        let o = read()?;
+        if !known(&o) || o.lens != pb::Lens::Both as i32 {
+            return Err(link::Error::Desync);
+        }
+        current(&o).ok_or(link::Error::Desync)
+    };
+    for m in ["PHOTO_INTERVAL", "VIDEO_TIMELAPSE", "VIDEO_TIMESHIFT"] {
+        if block.mode(m).is_none() {
+            continue;
+        }
+        let result = switch(m);
+        eprintln!("{m} -> {result:?}");
+        assert_eq!(switch(&initial).unwrap(), initial);
+        assert_eq!(result.unwrap(), m);
+    }
+    c.close().wait().unwrap();
 }

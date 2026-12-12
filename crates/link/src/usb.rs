@@ -20,7 +20,7 @@ use std::{
 };
 
 /// Each camera packet ends in a short USB packet, so one read returns at most one whole packet; tunnel packets carry up
-/// to 512 KiB.
+/// to 512 KiB on the X5. The X6 also sends larger packets across several reads.
 const RX: usize = 1 << 20;
 /// Window the host grants each tunnel connection beyond what it consumed, and the step at which it re-announces it.
 const WIN: u64 = 0xA0_0000;
@@ -30,6 +30,7 @@ const GAP: Duration = Duration::from_millis(4);
 
 pub(crate) struct Usb {
     x6: bool,
+    seq: u8,
     out: Endpoint<Bulk, Out>,
     buf: Option<Buffer>,
     v: Vec<u8>,
@@ -268,6 +269,7 @@ impl Usb {
             })?;
         let now = Instant::now();
         Ok(Usb {
+            seq: 0,
             x6: mode == Plug::X6App,
             out,
             buf: None,
@@ -298,6 +300,15 @@ impl Link for Usb {
     }
     /// One packet per bulk OUT submission, never coalesced, no ZLP.
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
+        // Commands, heartbeats and HTTP share one packet counter.
+        let framed;
+        let p = if self.x6 {
+            self.seq = self.seq.wrapping_add(1);
+            framed = wire::reframe(p, self.seq);
+            &framed[..]
+        } else {
+            p
+        };
         if let Some(w) = (self.last + GAP).checked_duration_since(Instant::now()) {
             thread::sleep(w)
         }

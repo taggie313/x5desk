@@ -804,56 +804,8 @@ impl Capture {
         if !s.on {
             return say(ui, "Reading the camera's modes and settings…");
         }
-        if s.x6 {
-            let video = s.mode.as_deref() == Some("VIDEO_NORMAL");
-            let photo = s.mode.as_deref() == Some("PHOTO_SINGLE");
-            viewer::section(ui, false, |ui| {
-                caps(ui, "Mode");
-                if !s.both {
-                    viewer::text(
-                        ui,
-                        "Choose 360 mode on the X6 before connecting.",
-                        13.0,
-                        SECOND,
-                    );
-                    return;
-                }
-                let current = if video {
-                    Some(0)
-                } else if photo {
-                    Some(1)
-                } else {
-                    None
-                };
-                ui.add_enabled_ui(s.cap == 0, |ui| {
-                    if let Some(k) = viewer::seg(
-                        ui,
-                        "x6 mode",
-                        &["360 Video", "Single photo"],
-                        current,
-                        1,
-                        12.0,
-                        &[],
-                    ) && Some(k) != current
-                    {
-                        let _ = self
-                            .w
-                            .tx
-                            .send(Cmd::Mode(["VIDEO_NORMAL", "PHOTO_SINGLE"][k].into()));
-                    }
-                });
-            });
-            if video && s.both {
-                viewer::section(ui, false, |ui| {
-                    self.shutter(ui, &s, "VIDEO_NORMAL", None, false)
-                });
-            } else {
-                say(
-                    ui,
-                    "Select 360 Video to record. Use U-disk mode to import footage.",
-                );
-            }
-            return;
+        if s.x6 && !s.both {
+            return say(ui, "Choose 360 mode on the X6 before connecting.");
         }
         let Some(cf) = &s.conf else {
             return say(
@@ -869,7 +821,25 @@ impl Capture {
         // the room down to the panel's foot, less what is to stay in view under the cards
         let room = ui.clip_rect().bottom() - ui.cursor().top() - MODES - self.below;
         viewer::section(ui, false, |ui| {
-            let groups = cards(b);
+            let mut groups = cards(b);
+            if s.x6 {
+                for (_, cards) in &mut groups {
+                    cards.retain(|c| {
+                        matches!(
+                            c.0.as_str(),
+                            "VIDEO_NORMAL"
+                                | "PHOTO_SINGLE"
+                                | "VIDEO_TIMELAPSE"
+                                | "PHOTO_INTERVAL"
+                                | "VIDEO_TIMESHIFT"
+                        )
+                    });
+                    for card in cards {
+                        card.2 = true;
+                    }
+                }
+                groups.retain(|(_, cards)| !cards.is_empty());
+            }
             let all: Vec<String> = (groups.iter().flat_map(|g| &g.1))
                 .map(|c| c.0.clone())
                 .collect();
@@ -957,7 +927,28 @@ impl Capture {
         };
         let ([main, more], timer, other) = rows(&s, md, &m);
         let y0 = ui.cursor().top();
-        viewer::section(ui, false, |ui| self.shutter(ui, &s, &m, timer, small));
+        viewer::section(ui, false, |ui| {
+            if s.x6 && m != "VIDEO_NORMAL" && m != "PHOTO_SINGLE" {
+                viewer::text(
+                    ui,
+                    "Preview only. Capture in this X6 mode is untested.",
+                    13.0,
+                    SECOND,
+                );
+            } else if s.x6
+                && m == "PHOTO_SINGLE"
+                && (s.vals.as_ref() != Some(&m) || s.po.format != pb::Format::Pureshot as i32)
+            {
+                viewer::text(
+                    ui,
+                    "Select PureShot on the X6 to take a single photo.",
+                    13.0,
+                    SECOND,
+                );
+            } else {
+                self.shutter(ui, &s, &m, timer, small)
+            }
+        });
         let show = self.hook.as_ref().is_some_and(|h| h.more);
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
@@ -1053,7 +1044,7 @@ impl Capture {
         let c = r.cur.as_deref();
         let tag = r.wired && !r.ok;
         let tip = match (r.wired, tag) {
-            (false, _) => "Read only here: its encoding is not known for sure",
+            (false, _) => "Read only for this camera or mode",
             (_, true) => UNV,
             _ => "",
         };
@@ -1177,7 +1168,7 @@ impl Capture {
         // no recording at 5 % unless charging
         let can = match shot {
             Shot::None => false,
-            Shot::Photo(_) => true,
+            Shot::Photo(_) => !s.x6 || (s.cap == 0 && !low),
             _ => run || !low,
         };
         let left = (s.o.photos_left, s.o.video_left.max(s.po.time_left));
@@ -1202,7 +1193,7 @@ impl Capture {
             .size()
             .x;
         let tw = tw.max(sw);
-        let marks = !s.x6 && conf::marks(m);
+        let marks = conf::marks(m) && (!s.x6 || m == "VIDEO_NORMAL");
         let beside = marks && ui.available_width() - d - 12.0 >= tw + 116.0;
         let hl = |ui: &mut Ui| {
             let tip =
@@ -1587,14 +1578,18 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             [v] => Some(v.clone()),
             _ => cur(k),
         };
-        let ok = CHECKED.contains(&(m, k));
+        let ok = if s.x6 {
+            m == "PHOTO_SINGLE" && k == "white_balance"
+        } else {
+            CHECKED.contains(&(m, k))
+        };
         let r = Row {
             k: k.into(),
             sl,
             label,
             al,
             cur: c,
-            wired: conf::wired(sl),
+            wired: conf::wired(sl) && (!s.x6 || ok && s.vals.as_deref() == Some(m)),
             ok,
         };
         match sl {

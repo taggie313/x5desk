@@ -72,6 +72,12 @@ fn u16_(b: &[u8]) -> u16 {
     u16::from_le_bytes([b[0], b[1]])
 }
 
+/// Rewrap an outgoing packet, omitting the v1 USB padding.
+pub fn reframe(p: &[u8], seq: u8) -> Vec<u8> {
+    let end = p.len() - usize::from(u16_(&p[5..]));
+    crate::ucd2::encode(p[4], seq, &p[7..end])
+}
+
 fn u32_(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().unwrap())
 }
@@ -128,7 +134,8 @@ pub fn next_ucd2(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Err(());
     }
     let len = u32_(&b[8..]) as usize;
-    if len > 2 * 1024 * 1024 {
+    // An X6 HTTP response can span multiple 1 MiB USB reads.
+    if len > 16 * 1024 * 1024 {
         return Err(());
     }
     let n = len + 16;
@@ -136,6 +143,12 @@ pub fn next_ucd2(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Ok(None);
     }
     let pkt = match crate::ucd2::decode(&b[..n]).map_err(|_| ())? {
+        crate::ucd2::Packet::Other(7) if len >= 14 => Pkt::Tunnel {
+            c: u32_(&b[12..]),
+            flags: u16_(&b[16..]),
+            data: &b[26..12 + len],
+        },
+        crate::ucd2::Packet::Other(7) => return Err(()),
         crate::ucd2::Packet::Other(1) if len >= 9 => Pkt::Stream {
             kind: b[12],
             ts: u64::from_le_bytes(b[13..21].try_into().unwrap()),
@@ -300,4 +313,42 @@ fn x6_video_packet() {
         )))
     );
     assert!(next_ucd2(&crate::ucd2::encode(1, 14, &prefix[..8])).is_err());
+}
+
+#[test]
+fn x6_tunnel_and_raw_records() {
+    // 7 + 14 + 491 = 512, so the v1 packet has one pad byte.
+    let mut v = vec![];
+    let data = [42; 491];
+    tunnel(&mut v, 123, 0x2d, 0xA0_0000, &data);
+    let b = reframe(&v, 255);
+    assert_eq!(
+        next_ucd2(&b),
+        Ok(Some((
+            Pkt::Tunnel {
+                c: 123,
+                flags: 0x2d,
+                data: &data
+            },
+            b.len()
+        )))
+    );
+    assert_eq!(next_ucd2(&crate::ucd2::encode(7, 0, &[0; 13])), Err(()));
+    let mut h = message_header(200, 42, true);
+    h[2] = 1;
+    let b = crate::ucd2::encode(4, 0, &h);
+    assert!(matches!(
+        next_ucd2(&b),
+        Ok(Some((
+            Pkt::Msg {
+                code: 200,
+                id: 42,
+                ..
+            },
+            _
+        )))
+    ));
+    let mut header = b[..12].to_vec();
+    header[8..].copy_from_slice(&0x297791u32.to_le_bytes());
+    assert_eq!(next_ucd2(&header), Ok(None));
 }

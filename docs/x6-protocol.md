@@ -91,11 +91,24 @@ can differ. A random starting request ID reduces the chance of accepting a stale
 | 1, 2 | start preview with the existing StartPreview request, stop with an empty body | live parameters and stream, clean stop |
 | 7, write settings | key 41 for normal video or 40 for single photo, each with an empty Settings message (value 0) | mode read back after each switch |
 | 4, 5 | normal recording, start `08 01`, stop `10 01` | capture state and saved .insv file URI |
+| 83, 10 | locate configuration and read parameters | /CONF version 37, Sphere01F and Fisheyes01F |
+| 13, 38, 201 | list files, metadata and favourites | Camera and SD returned identical lists with this card |
+| 11 | read trailer record 2 or 10 | NV12 thumbnail or saved highlight |
+| 9 | Photo Single white balance | Auto → 5000 K → Auto, both read back |
+| 3 | 360 Single Photo, PureShot | empty success reply followed by a new .insp in the album |
+| 60 | highlight during normal recording | mark present in record 10 after stop |
 
-The Camera screen uses `Camera::x6_usb` through the camera and capture workers. It skips clock sync, the X5
-configuration download and the camera album. Battery, storage and capture state are polled every three seconds.
-The link only allows the tested mode writes and recording commands. The status-only API remains available
-as `link::x6::Session`.
+The Camera screen uses `Camera::x6_usb` and skips clock sync. The camera returned the selected mode
+for Interval, Timelapse and TimeShift. The test restored Single Photo after each. Their shutters remain disabled.
+
+### USB imports
+
+Type 7 uses the X5 tunnel's 14-byte payload header inside UCD2. All packet types share a host counter.
+Strip the X5 padding before wrapping. One observed HTTP packet carried 0x297791 bytes across multiple
+1 MiB USB reads. The first read after an interrupted session may begin mid-packet. The X6 returned
+274,547 bytes of JSON and an 87,814,558-byte test recording over the tunnel. Use one connection per
+X6 download. Type 4 trailer records have content type 1 (raw), with the same request ID as protobuf
+replies. A video thumbnail decoded as 1280 × 640 NV12.
 
 ### Preview and capture
 
@@ -111,18 +124,23 @@ The test restored single photo mode. Other resolutions and special capture modes
 Close other clients, select Control with Android on the X6 and run these separately from the workspace root.
 
 ```sh
+X6_CONF=1 cargo test -p link --lib real_x6_conf -- --nocapture
 X6_USB=1 cargo test -p link --lib x6::real_x6 -- --nocapture
 X6_PREVIEW=1 X5_CAMERA_SECS=3 cargo test -p app --bin x5desk capture::tests::real_camera -- --nocapture
 ```
 
-The second test starts and stops preview. With the camera idle in dual-lens single photo mode, adding
-`X6_SWITCH=1` also switches to normal video and back. Adding `X6_RECORD=1` **records a short clip and leaves it
-on the card**. It attempts to restore the original mode after stopping. Run only with permission to record.
+The last test starts and stops preview. With the camera idle in dual-lens single photo mode, adding
+`X6_SWITCH=1` also switches to normal video and back. Adding `X6_RECORD=1` **records a short clip, adds a highlight and leaves the clip on the card**. It attempts to restore the original mode after stopping. Run only with permission to record.
+
+`X6_PHOTO=1 cargo test -p link --lib real_x6_photo -- --nocapture` requires 360 Single Photo,
+PureShot and Auto white balance. It changes white balance to 5000 K, restores Auto and **takes a photo**.
+`XDESK_MODES=X6 cargo test -p cam --lib real_mode_roundtrip -- --nocapture` changes modes without
+shooting and restores normal video or single photo after each switch. Use X5 as the value for an X5.
 
 ## Not known yet
 
 - Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
-- File tunnel framing, advanced parameter changes, highlights and other capture modes.
+- Advanced parameter changes, capture in additional modes and separate internal storage selection over USB.
 
 ## The probe
 

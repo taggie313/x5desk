@@ -64,12 +64,43 @@ fn real_x6() {
 pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
     use crate::code::*;
     match method {
-        READ_SETTINGS | CAPTURE_STATUS | START_PREVIEW | STOP_PREVIEW => true,
+        READ_EXTRA | READ_FAVORITES | READ_PARAMS | LIST_FILES | LIST_ENTRIES | READ_SETTINGS
+        | CAPTURE_STATUS | START_PREVIEW | STOP_PREVIEW => true,
+        LOCATE_FILE => body == [8, 3],
+        MARK => {
+            use prost::Message;
+            pb::Mark::decode(body).is_ok_and(|m| {
+                m.kind == 0
+                    && m.tag == "com.insta360.keyTime.highlight"
+                    && m.encode_to_vec() == body
+            })
+        }
+        TAKE_PHOTO => body == [32, 3],
+        WRITE_PARAMS => {
+            use prost::Message;
+            let Ok(q) = pb::WriteParams::decode(body) else {
+                return false;
+            };
+            let Some(params) = q.params else { return false };
+            let w = params.white_balance;
+            q.keys == [pb::Param::WhiteBalance as i32]
+                && q.profile == pb::Profile::PhotoSingle as i32
+                && (w == 0 || (2000..=10000).contains(&w) && w % 200 == 0)
+                && params
+                    == pb::Params {
+                        white_balance: w,
+                        ..Default::default()
+                    }
+                && q.encode_to_vec() == body
+        }
         START_RECORDING => body == [8, 1],
         STOP_RECORDING => body == [16, 1],
-        // Unpacked key and empty Settings message: both supported modes
-        // (single photo and normal video) have value zero. Reject extra fields.
-        WRITE_SETTINGS => matches!(body, [8, 40 | 41, 18, 0]),
+        // Single photo / normal video are zero. Nonzero values use the
+        // varint tags for Settings fields 40 (interval) and 41 (timelapse, TimeShift).
+        WRITE_SETTINGS => matches!(
+            body,
+            [8, 40 | 41, 18, 0] | [8, 40, 18, 3, 192, 2, 2] | [8, 41, 18, 3, 200, 2, 2 | 4]
+        ),
         _ => false,
     }
 }
@@ -77,6 +108,23 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
 #[test]
 fn control_subset() {
     use crate::code::*;
+    use prost::Message;
+    assert!(supported(TAKE_PHOTO, &[32, 3]));
+    assert!(!supported(TAKE_PHOTO, &[8, 3, 32, 3]));
+    let mut q = pb::WriteParams {
+        keys: vec![pb::Param::WhiteBalance as i32],
+        profile: pb::Profile::PhotoSingle as i32,
+        params: Some(pb::Params {
+            white_balance: 5000,
+            ..Default::default()
+        }),
+    };
+    assert!(supported(WRITE_PARAMS, &q.encode_to_vec()));
+    q.params.as_mut().unwrap().timer = 5;
+    assert!(!supported(WRITE_PARAMS, &q.encode_to_vec()));
+    assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 3, 192, 2, 2]));
+    assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 4]));
+    assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 14]));
     assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 0]));
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 0]));
     assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 0, 24, 1]));
@@ -94,4 +142,104 @@ fn control_subset() {
     ] {
         assert!(!supported(method, &[]));
     }
+}
+
+#[test]
+fn real_x6_conf() {
+    if std::env::var("X6_CONF").as_deref() != Ok("1") {
+        return;
+    }
+    let session = Session::open().unwrap();
+    let c = &session.camera;
+
+    let (_, b) = c.conf().wait().unwrap();
+    assert!(b.starts_with(b"{"));
+    let a = c
+        .files(pb::Media::VideoPhoto, pb::Volume::Camera)
+        .wait()
+        .unwrap();
+    if let Some(u) = a.iter().find(|u| u.ends_with(".insv")) {
+        let b = c.thumbnail(u).wait().unwrap();
+        let (w, h, _) = crate::nv12(&b).unwrap();
+        eprintln!("thumb {w}x{h}");
+    }
+    session.close().unwrap();
+}
+
+#[test]
+fn real_x6_photo() {
+    if std::env::var("X6_PHOTO").as_deref() != Ok("1") {
+        return;
+    }
+    let session = Session::open().unwrap();
+    let c = &session.camera;
+    use pb::Setting::*;
+    let o = c
+        .settings(&[PhotoMode, VideoMode, Lens, Battery, Storage])
+        .wait()
+        .unwrap();
+    assert_eq!(o.photo_mode, 0);
+    assert_eq!(o.video_mode, pb::VideoMode::VideoNone as i32);
+    assert_eq!(o.lens, pb::Lens::Both as i32);
+    assert!(o.storage.unwrap().free > 1_000_000_000 && o.battery.unwrap().level > 10);
+    let profile = pb::Profile::PhotoSingle;
+    let read = || {
+        c.params(
+            &[pb::Param::Format, pb::Param::WhiteBalance, pb::Param::Timer],
+            profile,
+        )
+        .wait()
+        .map(|v| v.params.unwrap())
+    };
+    let p = read().unwrap();
+    assert_eq!(p.format, 3);
+    eprintln!("stored timer {}", p.timer);
+    assert_eq!(p.white_balance, 0);
+    assert_eq!(c.capture_status().wait().unwrap().state, 0);
+    let set = |white_balance| {
+        c.set_params(
+            &[pb::Param::WhiteBalance],
+            pb::Params {
+                white_balance,
+                ..Default::default()
+            },
+            profile,
+        )
+        .wait()
+    };
+    let changed = set(5000).and_then(|_| read());
+    set(p.white_balance).unwrap();
+    assert_eq!(read().unwrap().white_balance, p.white_balance);
+    eprintln!(
+        "restored white balance, observed {:?}",
+        changed.as_ref().map(|p| p.white_balance)
+    );
+    assert_eq!(changed.unwrap().white_balance, 5000);
+    assert_eq!(c.capture_status().wait().unwrap().state, 0);
+    let list = || {
+        c.files(pb::Media::VideoPhoto, pb::Volume::Camera)
+            .wait()
+            .unwrap()
+    };
+    let before = list();
+    let r = c
+        .take_photo(pb::TakePhoto {
+            kind: 0,
+            format: p.format,
+        })
+        .wait()
+        .unwrap();
+    eprintln!("ack {:?}", r.photo.map(|p| p.uri));
+    let start = std::time::Instant::now();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if c.capture_status().wait().unwrap().state == 0
+            && let Some(u) = list().iter().find(|u| !before.contains(u))
+        {
+            eprintln!("saved {u} in {:?}", start.elapsed());
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 90, "no new photo listed");
+    }
+    session.close().unwrap();
 }

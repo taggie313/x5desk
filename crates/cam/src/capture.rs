@@ -370,7 +370,7 @@ impl W {
             Err(no) => return Ok(Some(no)),
         };
         self.cap(x.state, x.elapsed as u64);
-        Ok(running(x.state).then(|| {
+        Ok((running(x.state) || c.is_x6() && x.state != 0).then(|| {
             let n = format!("the camera captures: no {what} until it stops");
             self.note(n.clone(), true);
             Out::No(n)
@@ -416,10 +416,6 @@ impl W {
             (s.cap, s.cap_at) = (x.state, Some(Instant::now()));
             s.since =
                 running(x.state).then(|| Instant::now() - Duration::from_secs(x.elapsed as u64));
-            if s.x6 {
-                // X6 has no verified /CONF tunnel. Only the two tested modes are offered.
-                return Ok(());
-            }
             if s.conf.is_none() && !self.bad {
                 let (v, b) = c.conf().wait()?;
                 match Conf::parse(v, &b) {
@@ -487,8 +483,7 @@ impl W {
         // a failed load tried again at most once a minute (a /CONF that did not parse not fetched again)
         let m = self.st.mode.as_deref();
         let due = self.retry.is_none_or(|t| Instant::now() >= t);
-        if !self.st.x6
-            && due
+        if due
             && (self.st.conf.is_none() && !self.bad
                 || m.is_some_and(|m| conf::func(m).is_some()) && self.st.vals != self.st.mode)
         {
@@ -598,6 +593,24 @@ impl W {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
+        if c.is_x6() {
+            use pb::Setting::*;
+            let o = c.settings(&[PhotoMode, VideoMode, Lens, Battery]).wait()?;
+            if m != "PHOTO_SINGLE"
+                || o.photo_mode != pb::PhotoMode::PhotoSingle as i32
+                || o.video_mode != pb::VideoMode::VideoNone as i32
+                || o.lens != pb::Lens::Both as i32
+                || o.battery.as_ref().is_some_and(camera::empty)
+            {
+                self.load();
+                let why = "Check battery and select 360 Single photo on the X6";
+                self.note(why, true);
+                return Ok(Out::No(why.into()));
+            }
+            if let Some(no) = self.idle(c, "photo")? {
+                return Ok(no);
+            }
+        }
         Ok(match conf::shot(&m) {
             // the photo's raw type is the mode's: its values read (once more if a load failed)
             Shot::Photo(_)
@@ -617,7 +630,14 @@ impl W {
                 };
                 let r = c.take_photo(q).wait()?;
                 let u = r.photo.map(|i| i.uri).unwrap_or_default();
-                self.note(format!("photo taken {u}"), false);
+                if c.is_x6() && u.is_empty() {
+                    self.note(
+                        "Photo requested. Check the Library after processing.",
+                        false,
+                    );
+                } else {
+                    self.note(format!("photo taken {u}"), false);
+                }
                 Out::Sent(Some(u).filter(|u| !u.is_empty()))
             }
             Shot::Rec(_) | Shot::Lapse(_) => {
@@ -737,6 +757,12 @@ impl W {
                 true,
             ),
             Note::CardFull => self.note("the SD card is full", true),
+            Note::Photo(r) if s.x6 => {
+                if let Some(photo) = r.photo.filter(|p| !p.uri.is_empty()) {
+                    self.note(format!("photo taken {}", photo.uri), false);
+                }
+                self.load()
+            }
             Note::Card(_) | Note::Mode(_) | Note::Params(_) | Note::Photo(_) => self.load(),
             _ => {}
         }

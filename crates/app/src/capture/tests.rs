@@ -490,8 +490,9 @@ fn real_camera() {
     if x6 {
         assert!(s.x6 && stitch::Calib::parse(&cal).is_ok());
         assert_eq!((p.width, p.height), (2048, 1024));
-        assert!(s.conf.is_none());
-    } else {
+        assert_eq!(s.vals, s.mode);
+    }
+    {
         let cf = s.conf.clone().expect("/CONF");
         println!(
             "/CONF version {}, mode {:?} ({}), {} settings in it; battery {:?}, storage {:?}, temperature {:?} / {} °C; \
@@ -2065,9 +2066,13 @@ fn x6_record(c: &mut Capture) {
     let start = Instant::now();
     c.w.tx.send(Cmd::Start).unwrap();
     let mut recording = false;
+    let mut mark = None;
     while start.elapsed() < Duration::from_secs(4) {
         c.tick();
         recording |= running(c.st.cap);
+        if recording && mark.is_none() && start.elapsed() >= Duration::from_secs(2) {
+            mark = Some(cam.highlight(1500));
+        }
         thread::sleep(Duration::from_millis(20));
     }
     c.w.tx.send(Cmd::Stop).unwrap();
@@ -2098,5 +2103,16 @@ fn x6_record(c: &mut Capture) {
         until(c, 10.0, |c| c.st.mode.as_ref() == Some(&original));
     }
     eprintln!("restored {original}");
+    mark.expect("no highlight sent").wait().unwrap();
+    if let Some((uri, false)) = &note
+        && let Some(uri) = uri.strip_prefix("recorded ")
+    {
+        let b = cam.file_extra(uri, 10).wait().unwrap();
+        let marks = media::insv::marks(&b);
+        eprintln!("saved marks {marks:?}");
+        assert!(!marks.is_empty());
+    } else {
+        panic!("missing recording URI")
+    }
     assert!(recording && note.is_some_and(|(s, e)| !e && s.starts_with("recorded ")));
 }

@@ -52,12 +52,14 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 
 1. In x5desk, open **Camera** and click **Connect**.
 2. Click **Start live preview** for the stitched view. Drag to look around.
-3. Select **360 Video** in the sidebar. Click the shutter to start recording and click it again to stop.
-   The camera saves the clip at its current video settings. Wait for the file name before disconnecting.
-4. If you started in **Single photo**, you can select it again in the sidebar. Click **Disconnect** to release USB.
+3. Select **Video** to record. Use **Highlight** during recording. Click the shutter again to stop.
+4. Select **Photo** for a single PureShot photo. You can adjust white balance in Settings.
+   Wait for the new file to appear in the Library. The photo acknowledgment can precede the file.
+5. Open **Library** to import over USB. Use U-disk to choose between both storage volumes.
+6. Click **Disconnect** before unplugging.
 
-The X6 controls cover standard 360 video and switching back to single photo mode. Photo capture, highlights,
-advanced settings and camera file transfers over the control connection are unavailable. Use U-disk for imports.
+Interval, Timelapse and TimeShift support mode selection only. Other settings are read-only.
+Camera file deletion, favourite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
 ## What it does

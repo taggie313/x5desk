@@ -335,7 +335,7 @@ pub fn step(
         }
         if let Some(dl) = local(&d.uri)
             .map(|s| import(s, &d.dst))
-            .or_else(|| cam.map(|c| c.download(&d.uri, &d.dst, CONNS)))
+            .or_else(|| cam.map(|c| c.download(&d.uri, &d.dst, if c.is_x6() { 1 } else { CONNS })))
         {
             (d.prog, d.st, d.rate, d.mark) = (dl.prog, St::Running, 0.0, None);
             if d.err == GONE {

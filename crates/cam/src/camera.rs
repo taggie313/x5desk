@@ -565,7 +565,7 @@ impl W {
         }
         self.thumbs();
         // no new download while the camera captures
-        let c = self.cam.as_ref().filter(|c| !self.info.busy && !c.is_x6());
+        let c = self.cam.as_ref().filter(|_| !self.info.busy);
         if let Some(p) = dl::step(&self.q, c, &self.info.disk, &mut self.cur) {
             self.send(Up::Done(p))
         }
@@ -845,13 +845,6 @@ impl W {
         let Some(c) = self.cam.clone() else {
             return self.send(Up::Album(vec![], t));
         };
-        if c.is_x6() {
-            if let Some(Ok(x)) = st {
-                self.info.busy = rec(x.state);
-            }
-            self.info();
-            return self.send(Up::Album(vec![], t));
-        }
         let r = (|| {
             if rec(st.unwrap_or_else(|| c.capture_status().wait())?.state) {
                 return Ok(None);
@@ -931,7 +924,12 @@ impl W {
     /// Cache hits (a batch per turn), then the camera with [`FLY`] requests in flight.
     fn thumbs(&mut self) {
         let mut n = 0;
-        while self.fly.len() < FLY && n < 16 {
+        let fly = if self.cam.as_ref().is_some_and(Camera::is_x6) {
+            1
+        } else {
+            FLY
+        };
+        while self.fly.len() < fly && n < 16 {
             let Some(k) = self.todo.pop_front() else {
                 break;
             };
