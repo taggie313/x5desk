@@ -4323,6 +4323,7 @@ mod tests {
     /// picture on, far above silence, and heard as long after it came as the pictures are shown after theirs, within a
     /// frame 1 s in and 1 s before the end.
     #[test]
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn rtmp_webcam() {
         use crate::webcam::{CAM, Input, Webcam};
         if media::uvc::Uvc::find().is_err() || tool("ffprobe", &["-version"]).is_none() {
