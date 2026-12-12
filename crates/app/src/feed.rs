@@ -1,4 +1,4 @@
-//! The camera's live preview (milestone 3): its side-by-side H.264 (both fisheyes, lens 0 left) decoded by crate video
+//! The camera's live preview (milestone 3): its side-by-side H.264 or HEVC (both fisheyes, lens 0 left) decoded by crate video
 //! on a thread of its own, stitched by crate stitch's preview straight from the two halves of each decoder picture with
 //! the camera's live calibration, levelled by the stream's IMU. A [`Feed`] is a live source (`live::Source`) too: the
 //! Capture viewer and the live outputs show the same picture.
@@ -293,6 +293,7 @@ impl Att {
 /// (the channel filling) with it dropped (2026-12-02).
 #[derive(Default)]
 struct Gate {
+    hevc: bool,
     /// the loss count seen; while shut, when its rise was seen
     seen: u64,
     shut: Option<Instant>,
@@ -313,9 +314,14 @@ impl Gate {
     /// IDR framed after the loss was seen, whole (its parameter sets with it), which opens the gate.
     fn pass(&mut self, at: Instant, au: &[&[u8]]) -> bool {
         let Some(t) = self.shut else { return true };
-        let idr = au
-            .iter()
-            .any(|n| !n.is_empty() && video::h264::nal_type(n) == 5);
+        let idr = au.iter().any(|n| {
+            !n.is_empty()
+                && if self.hevc {
+                    matches!(video::h265::nal_type(n), 19 | 20 | 21)
+                } else {
+                    video::h264::nal_type(n) == 5
+                }
+        });
         if at < t || !idr {
             return false;
         }
@@ -388,6 +394,14 @@ fn run(
                     *a = &fr.data[r.clone()];
                 }
                 let au = &au[..k];
+                // The X6 sends HEVC VPS, SPS and PPS in band. Detect the set together:
+                // a single H.264 slice byte can look like an HEVC parameter set.
+                if dec.is_none() {
+                    gate.hevc = (32..=34).all(|ty| {
+                        au.iter()
+                            .any(|n| n.len() >= 2 && video::h265::nal_type(n) == ty)
+                    });
+                }
                 if !gate.pass(fr.at, au) {
                     lock().c.cut += 1;
                     continue;
@@ -397,13 +411,25 @@ fn run(
                     let ps: Vec<&[u8]> = au
                         .iter()
                         .copied()
-                        .filter(|n| !n.is_empty() && matches!(video::h264::nal_type(n), 7 | 8))
+                        .filter(|n| {
+                            !n.is_empty()
+                                && if gate.hevc {
+                                    matches!(video::h265::nal_type(n), 32..=34)
+                                } else {
+                                    matches!(video::h264::nal_type(n), 7 | 8)
+                                }
+                        })
                         .collect();
                     if ps.len() < 2 {
                         lock().c.wait += 1;
                         continue;
                     }
-                    let d = Decoder::new(&g, video::Codec::H264, &ps, 2, 2);
+                    let codec = if gate.hevc {
+                        video::Codec::H265
+                    } else {
+                        video::Codec::H264
+                    };
+                    let d = Decoder::new(&g, codec, &ps, 2, 2);
                     // its copies go on wgpu's queue: under GATE, as the app's other submits
                     #[cfg(target_os = "macos")]
                     let d = d.map(|d| d.gated(&crate::GATE));
@@ -993,6 +1019,19 @@ impl crate::live::Source for Feed {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hevc_recovery() {
+        let now = std::time::Instant::now();
+        let mut g = super::Gate {
+            hevc: true,
+            ..Default::default()
+        };
+        assert!(g.lost(1, now));
+        assert!(!g.pass(now, &[&[2, 1]]));
+        assert!(g.pass(now, &[&[0x26, 1]]));
+        assert!(g.pass(now, &[&[2, 1]]));
+    }
+
     use super::*;
 
     #[test]

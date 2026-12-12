@@ -804,6 +804,57 @@ impl Capture {
         if !s.on {
             return say(ui, "Reading the camera's modes and settings…");
         }
+        if s.x6 {
+            let video = s.mode.as_deref() == Some("VIDEO_NORMAL");
+            let photo = s.mode.as_deref() == Some("PHOTO_SINGLE");
+            viewer::section(ui, false, |ui| {
+                caps(ui, "Mode");
+                if !s.both {
+                    viewer::text(
+                        ui,
+                        "Choose 360 mode on the X6 before connecting.",
+                        13.0,
+                        SECOND,
+                    );
+                    return;
+                }
+                let current = if video {
+                    Some(0)
+                } else if photo {
+                    Some(1)
+                } else {
+                    None
+                };
+                ui.add_enabled_ui(s.cap == 0, |ui| {
+                    if let Some(k) = viewer::seg(
+                        ui,
+                        "x6 mode",
+                        &["360 Video", "Single photo"],
+                        current,
+                        1,
+                        12.0,
+                        &[],
+                    ) && Some(k) != current
+                    {
+                        let _ = self
+                            .w
+                            .tx
+                            .send(Cmd::Mode(["VIDEO_NORMAL", "PHOTO_SINGLE"][k].into()));
+                    }
+                });
+            });
+            if video && s.both {
+                viewer::section(ui, false, |ui| {
+                    self.shutter(ui, &s, "VIDEO_NORMAL", None, false)
+                });
+            } else {
+                say(
+                    ui,
+                    "Select 360 Video to record. Use U-disk mode to import footage.",
+                );
+            }
+            return;
+        }
         let Some(cf) = &s.conf else {
             return say(
                 ui,
@@ -1151,7 +1202,7 @@ impl Capture {
             .size()
             .x;
         let tw = tw.max(sw);
-        let marks = conf::marks(m);
+        let marks = !s.x6 && conf::marks(m);
         let beside = marks && ui.available_width() - d - 12.0 >= tw + 116.0;
         let hl = |ui: &mut Ui| {
             let tip =

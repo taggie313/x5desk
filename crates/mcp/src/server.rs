@@ -552,7 +552,7 @@ fn plug(p: Option<Plug>) -> Value {
         Some(Plug::None) => "none".into(),
         Some(Plug::X6Disk) => "X6 U-disk mode".into(),
         Some(Plug::X6App) => {
-            "X6 app mode (read-only status in Camera, use U-disk mode for import)".into()
+            "X6 app mode (preview and recording in Camera, use U-disk mode for import)".into()
         }
         Some(Plug::Disk) => "U-disk mode".into(),
         Some(Plug::Other) => "another USB mode (not Android App)".into(),

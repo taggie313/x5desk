@@ -72,7 +72,7 @@ heartbeats, consistent with independent sequences. The earlier partial 31-byte c
   across four runs. Reconnecting and sending a heartbeat immediately worked. The cause is unknown. The probe's
   `hb` mode now sends immediately, then once per second.
 
-## Read-only control session
+## USB control session
 
 Tested on macOS with one X6 reporting v1.4.165 on 2026-12-11. On a connection already responding to heartbeats,
 the first type-04 read returned status 200. No X5 sync marker or separate authorisation exchange was needed.
@@ -88,21 +88,41 @@ can differ. A random starting request ID reduces the chance of accepting a stale
 | 8, read settings | unpacked keys 48 and 30 (`08 30 08 1e`) | model and firmware |
 | 8, read settings | keys 11 and 20 | battery and storage |
 | 15, capture status | empty protobuf | idle |
+| 1, 2 | start preview with the existing StartPreview request, stop with an empty body | live parameters and stream, clean stop |
+| 7, write settings | key 41 for normal video or 40 for single photo, each with an empty Settings message (value 0) | mode read back after each switch |
+| 4, 5 | normal recording, start `08 01`, stop `10 01` | capture state and saved .insv file URI |
 
-The Camera screen polls every three seconds through `link::x6::Session`. This handle deliberately exposes only
-reads. It bypasses X5 clock sync and capture setup. Import still uses U-disk. To repeat the live checks, close any
-other client and select Control with Android on the camera. Run these one at a time from the workspace root.
+The Camera screen uses `Camera::x6_usb` through the camera and capture workers. It skips clock sync, the X5
+configuration download and the camera album. Battery, storage and capture state are polled every three seconds.
+The link only allows the tested mode writes and recording commands. The status-only API remains available
+as `link::x6::Session`.
+
+### Preview and capture
+
+Type 01 stream packets contain a kind byte, a little-endian 64-bit timestamp in ms and data. Kind 0x20 is
+Annex-B HEVC with VPS/SPS/PPS in band. Kind 0x30 contains 56-byte IMU samples. The X6 also sent 0x40 and 0x84.
+Notification 8234 reported 2048 × 1024, crop 7680 on a 7744 calibration side. Setting 170 provided v6 calibration.
+On macOS the GPU viewer showed about 23 fps in single photo mode and 30 fps in normal video. The preview kept
+running across both switches. A four-second recording returned a file URI and the camera returned to idle.
+The test restored single photo mode. Other resolutions and special capture modes remain untested.
+
+### Hardware checks
+
+Close other clients, select Control with Android on the X6 and run these separately from the workspace root.
 
 ```sh
 X6_USB=1 cargo test -p link --lib x6::real_x6 -- --nocapture
-X6_USB=1 cargo test -p app --bin x5desk camera::x6_status::live_monitor
+X6_PREVIEW=1 X5_CAMERA_SECS=3 cargo test -p app --bin x5desk capture::tests::real_camera -- --nocapture
 ```
+
+The second test starts and stops preview. With the camera idle in dual-lens single photo mode, adding
+`X6_SWITCH=1` also switches to normal video and back. Adding `X6_RECORD=1` **records a short clip and leaves it
+on the card**. It attempts to restore the original mode after stopping. Run only with permission to record.
 
 ## Not known yet
 
 - Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
-- Live stream and file tunnel framing, capture commands and settings writes. A capture of the official app
-  performing the intended operation would help verify these before enabling them.
+- File tunnel framing, advanced parameter changes, highlights and other capture modes.
 
 ## The probe
 

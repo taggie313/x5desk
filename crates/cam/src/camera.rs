@@ -565,7 +565,7 @@ impl W {
         }
         self.thumbs();
         // no new download while the camera captures
-        let c = self.cam.as_ref().filter(|_| !self.info.busy);
+        let c = self.cam.as_ref().filter(|c| !self.info.busy && !c.is_x6());
         if let Some(p) = dl::step(&self.q, c, &self.info.disk, &mut self.cur) {
             self.send(Up::Done(p))
         }
@@ -641,7 +641,13 @@ impl W {
 
     fn opened(&mut self, r: link::Result<(Camera, Receiver<Event>)>) {
         let t = self.info.since.take().unwrap_or_else(Instant::now);
-        match r.and_then(|(c, ev)| Ok((c.identify().wait()?, c, ev))) {
+        match r.and_then(|(c, ev)| {
+            let id = c.identify().wait()?;
+            if c.is_x6() && id.model != "Insta360 X6" {
+                return Err(Error::Desync);
+            }
+            Ok((id, c, ev))
+        }) {
             Ok((id, c, ev)) => {
                 self.sid += 1;
                 let (tx, s, tap) = (self.tx.clone(), self.sid, self.tap.clone());
@@ -694,7 +700,7 @@ impl W {
                 // the clock has its notes after the listing
                 self.opts();
                 let st = c.capture_status().wait();
-                let conn = match self.sync {
+                let conn = match self.sync && !c.is_x6() {
                     true => self.time(&c, conn),
                     false => conn,
                 };
@@ -776,7 +782,12 @@ impl W {
     fn opts(&mut self) {
         let Some(c) = &self.cam else { return };
         use pb::Setting::*;
-        match c.settings(&[Battery, Storage, Wifi, Clock]).wait() {
+        let keys: &[_] = if c.is_x6() {
+            &[Battery, Storage]
+        } else {
+            &[Battery, Storage, Wifi, Clock]
+        };
+        match c.settings(keys).wait() {
             Ok(o) => {
                 let i = &mut self.info;
                 i.battery = o.battery.or(i.battery.take());
@@ -834,6 +845,13 @@ impl W {
         let Some(c) = self.cam.clone() else {
             return self.send(Up::Album(vec![], t));
         };
+        if c.is_x6() {
+            if let Some(Ok(x)) = st {
+                self.info.busy = rec(x.state);
+            }
+            self.info();
+            return self.send(Up::Album(vec![], t));
+        }
         let r = (|| {
             if rec(st.unwrap_or_else(|| c.capture_status().wait())?.state) {
                 return Ok(None);

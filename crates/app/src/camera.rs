@@ -249,10 +249,7 @@ pub fn storage(s: &pb::Storage) -> String {
     }
 }
 
-mod x6_status;
-
 pub struct Cam {
-    x6_monitor: Option<x6_status::Monitor>,
     w: Worker,
     pub tap: Taps,
     q: dl::Shared,
@@ -313,7 +310,7 @@ fn x6(i: &Info) -> bool {
 pub fn status(i: &Info) -> String {
     if x6(i) {
         if i.plug == Some(Plug::X6App) {
-            return t("X6 on USB. Open Camera for read-only status. Choose U-disk on the camera to import recordings.").into();
+            return t("Connect for live preview and 360 Video recording. Choose U-disk on the camera to import recordings.").into();
         }
         let mut volumes = i
             .disk
@@ -420,7 +417,10 @@ impl Cam {
             set,
             q,
             sim.unwrap_or_else(|| match real {
-                true => Box::new(Camera::usb),
+                true => Box::new(|| match link::scan() {
+                    Plug::X6App => Camera::x6_usb(),
+                    _ => Camera::usb(),
+                }),
                 false => cam::camera::none("replay="),
             }),
             p.thumbs(),
@@ -494,7 +494,6 @@ impl Cam {
             move || c.request_repaint(),
         );
         Cam {
-            x6_monitor: None,
             w,
             tap,
             q,
@@ -722,9 +721,6 @@ impl Cam {
                     if let Some(id) = i.id.as_ref().filter(|_| self.log && self.info.id.is_none()) {
                         eprintln!("x5desk: camera {} serial {} connected", id.model, id.serial)
                     }
-                    if i.plug != Some(Plug::X6App) || i.conn != Conn::Off {
-                        self.x6_monitor = None;
-                    }
                     self.info = i
                 }
                 Up::Album(v, _) => {
@@ -774,12 +770,6 @@ impl Cam {
                     self.stats = Some(s)
                 }
             }
-        }
-        if let Some(m) = &mut self.x6_monitor
-            && let Err(e) = m.poll()
-        {
-            self.x6_monitor = None;
-            self.note = Some((format!("X6 USB: {e}"), true));
         }
         if let Some(r) = &self.dlg
             && let Ok(p) = r.try_recv()
@@ -853,6 +843,12 @@ impl Cam {
             false => "auto-connect off",
         });
         let s = match (i.conn, &i.id, i.plug) {
+            (Conn::On, Some(id), _) if id.model == "Insta360 X6" => {
+                return (
+                    tr!("USB · firmware {firmware}", firmware = id.firmware),
+                    status(i),
+                );
+            }
             (Conn::On, Some(id), _) => {
                 let via = t(if i.net { "Wi-Fi" } else { "USB" });
                 let c = i
@@ -878,10 +874,9 @@ impl Cam {
                 _ => t("asking the camera…").into(),
             },
             (_, _, Some(Plug::App)) => tr!("on USB in app mode · {auto}", auto),
-            (_, _, Some(Plug::X6App)) => self.x6_monitor.as_ref().map_or_else(
-                || t("on USB in app mode · import requires U-disk mode").into(),
-                x6_status::Monitor::line,
-            ),
+            (_, _, Some(Plug::X6App)) => {
+                t("on USB in app mode · import requires U-disk mode").into()
+            }
             _ if x6(i) || i.plug == Some(Plug::Disk) => t("on USB in U-disk mode").into(),
             (_, _, Some(Plug::Other)) => t("on USB in another mode").into(),
             _ => tr!("not on USB · {auto}", auto),
@@ -905,23 +900,22 @@ impl Cam {
                 None => (t("Connected").into(), GREEN),
             },
             Conn::Connecting => (t("Connecting…").into(), SECOND),
-            Conn::Off if self.x6_monitor.is_some() => {
-                if self.x6_monitor.as_ref().is_some_and(|m| m.ready()) {
-                    (t("Connected").into(), GREEN)
-                } else {
-                    (t("Connecting…").into(), SECOND)
-                }
+            Conn::Off if matches!(i.plug, Some(Plug::App | Plug::X6App)) => {
+                (t("Found on USB").into(), SECOND)
             }
-            Conn::Off if i.plug == Some(Plug::App) => (t("Found on USB").into(), SECOND),
             Conn::Off => (t("Not connected").into(), QUIET),
         };
         if i.conn == Conn::Connecting || since.is_some() {
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
-        let model = (i.id.as_ref().filter(|_| on))
-            .map_or(if x6(i) { "Insta360 X6" } else { "Insta360 X5" }, |x| {
-                &x.model
-            });
+        let model = (i.id.as_ref().filter(|_| on)).map_or(
+            if x6(i) || i.plug == Some(Plug::X6App) {
+                "Insta360 X6"
+            } else {
+                "Insta360 X5"
+            },
+            |x| &x.model,
+        );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             tile(ui, 36.0);
@@ -1053,7 +1047,11 @@ impl Cam {
                 cap.src = [Src::Preview, Src::Webcam][k];
             }
             if on {
-                let tip = "This camera: its details, clock, Wi-Fi, SD card, connection";
+                let tip = if model == "Insta360 X6" {
+                    "Camera details"
+                } else {
+                    "This camera: its details, clock, Wi-Fi, SD card, connection"
+                };
                 if viewer::ghost(ui, INFO, tip, self.face != Face::Shoot).clicked() {
                     self.face = match self.face {
                         Face::Shoot => Face::Info,
@@ -1089,9 +1087,9 @@ impl Cam {
         ui.painter().rect_filled(r, 0.0, VIDEO);
         let i = &self.info;
         let title = t(match (i.conn, i.plug) {
+            (Conn::Connecting, Some(Plug::X6App)) => "Connecting to the X6…",
             (Conn::Connecting, _) => "Connecting to the X5…",
             (_, Some(Plug::App)) => "X5 found on USB",
-            (_, Some(Plug::X6App)) if self.x6_monitor.is_some() => "X6 camera status",
             (_, Some(Plug::X6App)) => "X6 found on USB",
             _ if x6(i) => "X6 in U-disk mode",
             (_, Some(Plug::Disk)) => "Camera in U-disk mode",
@@ -1099,7 +1097,6 @@ impl Cam {
             _ => "No camera connected",
         });
         let s = match (i.conn, i.plug) {
-            (Conn::Off, Some(Plug::X6App)) => t("Read battery, storage and capture status over USB. Live preview and changes to camera settings are unavailable.").into(),
             (Conn::Off, Some(Plug::App)) => {
                 t("The X5 is on USB in app mode: connect for its live preview, modes and settings.")
                     .into()
@@ -1112,6 +1109,7 @@ impl Cam {
             .filter(|n| n.1)
             .map(|n| (tx(&n.0).into_owned(), n.1));
         let act = match (i.conn, i.plug) {
+            (Conn::Off, Some(Plug::X6App)) if self.real => Some(("Connect", true)),
             (Conn::Off, Some(Plug::App)) => Some(("Connect", true)),
             (Conn::Connecting, _) => Some(("Cancel", false)),
             _ => None,
@@ -1129,24 +1127,8 @@ impl Cam {
                         tile(ui, 48.0);
                         ui.label(egui::RichText::new(title).font(semibold(20.0)).color(TEXT));
                         viewer::text(ui, &s, 13.0, SECOND);
-                        if let Some(m) = &self.x6_monitor {
-                            m.show(ui);
-                        }
                         if let Some((e, _)) = &err {
                             viewer::text(ui, e, 13.0, DANGER);
-                        }
-                        if i.conn == Conn::Off && i.plug == Some(Plug::X6App) && self.real {
-                            let label = match &self.x6_monitor {
-                                None => "Connect",
-                                Some(m) if m.ready() => "Disconnect",
-                                Some(_) => "Cancel",
-                            };
-                            if btn(ui, None, label, self.x6_monitor.is_none(), false, None, true).clicked() {
-                                self.note = None;
-                                if self.x6_monitor.take().is_none() {
-                                    self.x6_monitor = Some(x6_status::Monitor::start(self.ctx.clone()));
-                                }
-                            }
                         }
                         if let Some((a, main)) = act {
                             ui.add_space(4.0);
@@ -1252,7 +1234,9 @@ impl Cam {
             let unknown = || t("unknown").to_string();
             kv(ui, "Model", &id.model, TEXT);
             kv(ui, "Firmware", &id.firmware, TEXT);
-            kv(ui, "Serial number", &id.serial, TEXT);
+            if !id.serial.is_empty() {
+                kv(ui, "Serial number", &id.serial, TEXT);
+            }
             kv(
                 ui,
                 "Battery",
@@ -1265,6 +1249,9 @@ impl Cam {
                 &i.storage.as_ref().map_or_else(unknown, storage),
                 TEXT,
             );
+            if id.model == "Insta360 X6" {
+                return;
+            }
             // the X5 leaves the clock out of its answer (fw v1.13.21)
             let c = i.skew.map_or(t("not reported by the camera").into(), skew);
             kv(ui, "Clock", &c, TEXT);
@@ -1284,6 +1271,9 @@ impl Cam {
                     kv(ui, k, &v, if w { DANGER } else { TEXT });
                 }
             });
+        }
+        if id.model == "Insta360 X6" {
+            return;
         }
         viewer::section(ui, false, |ui| {
             caps(ui, "Camera Wi-Fi");

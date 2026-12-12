@@ -85,6 +85,7 @@ pub enum Out {
 #[derive(Clone, Default)]
 pub struct St {
     pub on: bool,
+    pub x6: bool,
     pub conf: Option<Arc<Conf>>,
     /// 360 (`Sphere06C`), else a single lens
     pub both: bool,
@@ -238,10 +239,20 @@ impl W {
         loop {
             match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(c) => self.cmd(c),
+                Ok(c) => {
+                    self.cmd(c);
+                    if self.st.x6 {
+                        next = next.min(Instant::now() + Duration::from_secs(3));
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     self.status();
-                    next = Instant::now() + T;
+                    next = Instant::now()
+                        + if self.st.x6 {
+                            Duration::from_secs(3)
+                        } else {
+                            T
+                        };
                 }
             }
             self.send();
@@ -255,12 +266,14 @@ impl W {
         match c {
             Cmd::Cam(s, c) => {
                 (self.bad, self.retry) = (false, None);
+                let x6 = c.as_ref().is_some_and(Camera::is_x6);
                 let (on, out) = (c.is_some(), self.st.out.take());
                 (self.sid, self.cam, self.st) = (
                     s,
                     c,
                     St {
                         on,
+                        x6,
                         out,
                         ..Default::default()
                     },
@@ -391,7 +404,11 @@ impl W {
                 ])
                 .wait()?;
             let s = &mut self.st;
-            s.both = !matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear);
+            s.both = if s.x6 {
+                o.lens() == pb::Lens::Both
+            } else {
+                !matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear)
+            };
             s.mode = conf::current(&o);
             s.o = o;
             // a camera already recording: the elapsed time and highlight marks count from its capture time (s)
@@ -399,6 +416,10 @@ impl W {
             (s.cap, s.cap_at) = (x.state, Some(Instant::now()));
             s.since =
                 running(x.state).then(|| Instant::now() - Duration::from_secs(x.elapsed as u64));
+            if s.x6 {
+                // X6 has no verified /CONF tunnel. Only the two tested modes are offered.
+                return Ok(());
+            }
             if s.conf.is_none() && !self.bad {
                 let (v, b) = c.conf().wait()?;
                 match Conf::parse(v, &b) {
@@ -466,7 +487,8 @@ impl W {
         // a failed load tried again at most once a minute (a /CONF that did not parse not fetched again)
         let m = self.st.mode.as_deref();
         let due = self.retry.is_none_or(|t| Instant::now() >= t);
-        if due
+        if !self.st.x6
+            && due
             && (self.st.conf.is_none() && !self.bad
                 || m.is_some_and(|m| conf::func(m).is_some()) && self.st.vals != self.st.mode)
         {
@@ -614,6 +636,21 @@ impl W {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
+        if c.is_x6() {
+            use pb::Setting::*;
+            let o = c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait()?;
+            if o.video_mode != pb::VideoMode::VideoNormal as i32
+                || o.photo_mode != pb::PhotoMode::PhotoNone as i32
+                || o.lens != pb::Lens::Both as i32
+                || m != "VIDEO_NORMAL"
+            {
+                self.load();
+                let why = "Select 360 Video before recording on the X6";
+                self.note(why, true);
+                return Ok(Out::No(why.into()));
+            }
+            self.st.o.battery = o.battery;
+        }
         let shot = conf::shot(&m);
         if !matches!(shot, Shot::Rec(_) | Shot::Lapse(_)) {
             let n = format!("{m}: no recording or timelapse mode");
@@ -626,6 +663,9 @@ impl W {
         };
         self.cap(x.state, x.elapsed as u64);
         let no = match (running(x.state), on) {
+            _ if c.is_x6() && on && x.state != pb::CaptureState::Idle as i32 => {
+                Some("X6 is busy: nothing started")
+            }
             (true, true) => Some("the camera captures already: nothing started"),
             (false, false) => Some("the camera does not capture: nothing to stop"),
             (false, true) if self.st.o.battery.as_ref().is_some_and(camera::empty) => {

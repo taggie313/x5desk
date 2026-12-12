@@ -370,6 +370,8 @@ fn commands() {
     assert_eq!(k.tag, "com.insta360.keyTime.highlight");
 }
 
+/// X6_PREVIEW=1 exercises the X6 instead. X6_SWITCH=1 also changes mode and restores it.
+/// X6_RECORD=1 additionally records a short video and leaves it on the card.
 /// The real X5 over USB (`X5_CAMERA` set; read-only apart from the preview's start and stop): 30 s of its live
 /// preview through the camera worker, the capture worker and the decode thread into a 1600 × 800 viewer at 60 Hz;
 /// the calibration it reports against the v635 file's v3 calibration (`X5_SAMPLES`; same camera: the string the stitch
@@ -377,7 +379,8 @@ fn commands() {
 /// equirect and a view across the seam (not levelled) go to `X5_FIXTURES` if set.
 #[test]
 fn real_camera() {
-    if std::env::var_os("X5_CAMERA").is_none() {
+    let x6 = std::env::var("X6_PREVIEW").as_deref() == Ok("1");
+    if !x6 && std::env::var_os("X5_CAMERA").is_none() {
         eprintln!("X5_CAMERA not set: skipping");
         return;
     }
@@ -391,7 +394,11 @@ fn real_camera() {
     let q = Arc::new(Mutex::new(dl::Queue::load(None)));
     let auto = Arc::new(AtomicBool::new(false));
     let w = Worker::spawn(
-        Box::new(Camera::usb),
+        if x6 {
+            Box::new(Camera::x6_usb)
+        } else {
+            Box::new(Camera::usb)
+        },
         q,
         Cache::at(None),
         auto,
@@ -446,7 +453,7 @@ fn real_camera() {
         assert!(f.err().is_none(), "{:?}", f.err());
         assert!(f.counts().imu > 0, "no IMU in the stream");
         assert!(
-            f.stats.shown as f64 >= 25.0 * secs,
+            f.stats.shown as f64 >= (if x6 { 17.0 } else { 25.0 }) * secs,
             "{} shown",
             f.stats.shown
         );
@@ -480,24 +487,30 @@ fn real_camera() {
         wc.y,
         s.off.map(|o| o.1)
     );
-    let cf = s.conf.clone().expect("/CONF");
-    println!(
-        "/CONF version {}, mode {:?} ({}), {} settings in it; battery {:?}, storage {:?}, temperature {:?} / {} °C; \
+    if x6 {
+        assert!(s.x6 && stitch::Calib::parse(&cal).is_ok());
+        assert_eq!((p.width, p.height), (2048, 1024));
+        assert!(s.conf.is_none());
+    } else {
+        let cf = s.conf.clone().expect("/CONF");
+        println!(
+            "/CONF version {}, mode {:?} ({}), {} settings in it; battery {:?}, storage {:?}, temperature {:?} / {} °C; \
          {} notifications, last {}",
-        cf.version,
-        s.mode,
-        if s.both { "360" } else { "single lens" },
-        s.mode
-            .as_deref()
-            .and_then(|m| cf.block(s.both)?.mode(m))
-            .map_or(0, |m| m.keys.len()),
-        s.o.battery.as_ref().map(camera::battery),
-        s.o.storage.as_ref().map(|x| (x.free, x.total)),
-        s.temp,
-        s.o.temp,
-        s.notes,
-        s.last
-    );
+            cf.version,
+            s.mode,
+            if s.both { "360" } else { "single lens" },
+            s.mode
+                .as_deref()
+                .and_then(|m| cf.block(s.both)?.mode(m))
+                .map_or(0, |m| m.keys.len()),
+            s.o.battery.as_ref().map(camera::battery),
+            s.o.storage.as_ref().map(|x| (x.free, x.total)),
+            s.temp,
+            s.o.temp,
+            s.notes,
+            s.last
+        );
+    }
     if let Some(d) = std::env::var_os("X5_FIXTURES").map(PathBuf::from) {
         for (k, look, yaw) in [
             ("360", Look::Equirect, 0.0),
@@ -512,6 +525,37 @@ fn real_camera() {
             let px = stitch::read_texture(&g.device, &g.queue, &t);
             crate::png::write(&d.join(format!("real-{k}.png")), tw, th, &px).unwrap();
         }
+    }
+    if x6 && std::env::var("X6_SWITCH").as_deref() == Ok("1") {
+        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        let mut ok = true;
+        for mode in ["VIDEO_NORMAL", "PHOTO_SINGLE"] {
+            c.w.tx.send(Cmd::Mode(mode.into())).unwrap();
+            until(&mut c, 10.0, |c| c.st.mode.as_deref() == Some(mode));
+            let start = Instant::now();
+            let before = c.feed.as_ref().unwrap().lock().unwrap().stats.shown;
+            while start.elapsed() < Duration::from_secs(3) {
+                c.tick();
+                c.feed
+                    .as_ref()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .show(&v, [tw, th], false);
+                thread::sleep(Duration::from_millis(16));
+            }
+            let f = c.feed.as_ref().unwrap().lock().unwrap();
+            eprintln!(
+                "{mode}: {} new pictures, errors {:?}",
+                f.stats.shown - before,
+                f.err()
+            );
+            ok &= f.stats.shown > before + 20 && f.err().is_none();
+        }
+        assert!(ok);
+    }
+    if x6 && std::env::var("X6_RECORD").as_deref() == Ok("1") {
+        x6_record(&mut c);
     }
     // stop: the preview goes, STOP_PREVIEW is answered
     let t1 = Instant::now();
@@ -2000,4 +2044,59 @@ fn follow_cost() {
             Ok(())
         })
         .unwrap();
+}
+
+/// Explicit hardware test: records a short clip and keeps it on the card.
+fn x6_record(c: &mut Capture) {
+    let cam = c.tap.lock().unwrap().cam.clone().unwrap();
+    assert!(cam.is_x6() && c.st.both && c.st.cap == 0);
+    let original = c.st.mode.clone().unwrap();
+    assert!(matches!(original.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL"));
+    assert!(
+        c.st.o
+            .storage
+            .as_ref()
+            .is_some_and(|s| s.free > 1_000_000_000)
+    );
+    if original != "VIDEO_NORMAL" {
+        c.w.tx.send(Cmd::Mode("VIDEO_NORMAL".into())).unwrap();
+        until(c, 10.0, |c| c.st.mode.as_deref() == Some("VIDEO_NORMAL"));
+    }
+    let start = Instant::now();
+    c.w.tx.send(Cmd::Start).unwrap();
+    let mut recording = false;
+    while start.elapsed() < Duration::from_secs(4) {
+        c.tick();
+        recording |= running(c.st.cap);
+        thread::sleep(Duration::from_millis(20));
+    }
+    c.w.tx.send(Cmd::Stop).unwrap();
+    let stop = Instant::now();
+    while stop.elapsed() < Duration::from_secs(8) {
+        c.tick();
+        if c.st.cap == 0
+            && c.st
+                .note
+                .as_ref()
+                .is_some_and(|(s, _)| s.starts_with("recorded "))
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    let note = c.st.note.clone();
+    eprintln!("X6 recording observed {recording}, stop {note:?}");
+    if cam.capture_status().wait().unwrap().state == 1 {
+        eprintln!(
+            "fallback stop {:?}",
+            cam.stop_capture(pb::RecordMode::Normal).wait()
+        );
+    }
+    assert_eq!(cam.capture_status().wait().unwrap().state, 0);
+    if original != "VIDEO_NORMAL" {
+        c.w.tx.send(Cmd::Mode(original.clone())).unwrap();
+        until(c, 10.0, |c| c.st.mode.as_ref() == Some(&original));
+    }
+    eprintln!("restored {original}");
+    assert!(recording && note.is_some_and(|(s, e)| !e && s.starts_with("recorded ")));
 }
