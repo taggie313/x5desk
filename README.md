@@ -126,7 +126,8 @@ In **Camera → Settings**, choose Auto, ISO Priority, Shutter Priority or Manua
 Interval, Starlapse or normal Video. The available controls follow the program. Max ISO
 supports Auto and the limits advertised by the camera. Video offers verified 8K rates
 of 24, 25, 30 (29.97 recorded) and 50 fps.
-At 8K50, standard 360° Video offers the camera's HDR switch and, in Auto,
+In idle 360° standard Video at 8K50, **Image profile** offers **Normal**,
+**I-Log** and **Dolby Vision**. The camera also offers a separate HDR flag and, in Auto,
 sharpness levels 0, 1 and 2. These controls verify the reported setting.
 Both HDR settings produced 10-bit HEVC tagged BT.709 on firmware v1.4.165.
 Changes to dynamic range and sharpening strength remain unverified.

@@ -406,7 +406,25 @@ Normal → Dolby Vision → Normal on each lens. Unknown readings disable writes
 | USB Normal | 2 | BT.709, BT.709 | 50.94 |
 | USB Dolby Vision | 5 | HLG, BT.2020, Dolby Vision profile 8, compatibility 4 | 91.83 |
 
-Field 99 also changed. Its records pair a count with a storage ID. The
+At 360° standard Video 8K50, three USB-selected recordings each contained
+two 3840 × 3840 HEVC Main 10 streams at 50 fps. INSV trailer record 1,
+field 22, distinguishes the profiles. The worker round trip passed with
+`X6_COLOR=360 tools/camera-test -p cam --lib real_x6_color -- --nocapture`
+starting idle at 8K50. This test returns to the starting profile.
+
+| Field 35 | 360° profile | Trailer gamma | Stream tags |
+|---|---|---|---|
+| 1 | Normal | `standard` | BT.709 |
+| 2 | I-Log | `I_Log` | BT.709 |
+| 5 | Dolby Vision | `Dolby_Vision` | HLG, BT.2020 |
+
+The 4K30 single-lens file with field 35 set to 2 reported `standard`.
+Resolve the code against the active lens. X6 fields 18, 63 and 72 stayed
+zero for all three 360° profiles. The 360° Dolby file had no Dolby Vision
+configuration record reported by ffprobe. The trailer identifies the
+capture profile, while exported playback metadata remains unverified.
+
+In the single-lens comparison, field 99 also changed. Its records pair a count with a storage ID. The
 numbers fit remaining time estimates and need independent confirmation.
 Method **32** (reboot in the reference) acknowledged an empty request but
 USB stayed connected and the operator saw no restart. It remains disabled.

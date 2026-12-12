@@ -1151,7 +1151,15 @@ impl Capture {
                 );
                 option(
                     "Image profile",
-                    &[(Dolby(false), "Normal"), (Dolby(true), "Dolby Vision")],
+                    if s.both {
+                        &[
+                            (Normal, "Normal"),
+                            (ILog, "I-Log"),
+                            (DolbyVision, "Dolby Vision"),
+                        ]
+                    } else {
+                        &[(Normal, "Normal"), (DolbyVision, "Dolby Vision")]
+                    },
                 );
                 option("HDR flag", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
                 option(

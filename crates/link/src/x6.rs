@@ -171,7 +171,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                         };
             }
             if normal && key(P::ColorMode) {
-                return matches!(params.color_mode, Some(2 | 5))
+                return matches!(params.color_mode, Some(1 | 2 | 5))
                     && params
                         == pb::Params {
                             color_mode: params.color_mode,
@@ -507,7 +507,7 @@ fn pro_write_boundaries() {
         assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
         assert!(!ok(F::VideoNormal, &[P::Resolution], v));
     }
-    for color_mode in [None, Some(0), Some(1), Some(3), Some(4), Some(6)] {
+    for color_mode in [None, Some(0), Some(3), Some(4), Some(6)] {
         assert!(!ok(
             F::VideoNormal,
             &[P::ColorMode],
@@ -518,6 +518,13 @@ fn pro_write_boundaries() {
         ));
     }
     for (key, p) in [
+        (
+            P::ColorMode,
+            V {
+                color_mode: Some(1),
+                ..V::default()
+            },
+        ),
         (
             P::ColorMode,
             V {

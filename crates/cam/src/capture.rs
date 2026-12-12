@@ -155,11 +155,13 @@ pub enum VideoOption {
     Sharpness(u32),
     Hdr(bool),
     Zoom(u8),
-    Dolby(bool),
+    Normal,
+    ILog,
+    DolbyVision,
 }
 
 impl VideoOption {
-    fn value(self) -> (pb::Param, pb::Params) {
+    fn value(self, both: bool) -> (pb::Param, pb::Params) {
         use pb::{Param as P, Params as V};
         match self {
             Self::Sharpness(n) => (
@@ -176,10 +178,15 @@ impl VideoOption {
                     ..V::default()
                 },
             ),
-            Self::Dolby(on) => (
+            profile @ (Self::Normal | Self::ILog | Self::DolbyVision) => (
                 P::ColorMode,
                 V {
-                    color_mode: Some(if on { 5 } else { 2 }),
+                    // The X6 reuses 2 for single-lens Normal and panoramic I-Log.
+                    color_mode: Some(match profile {
+                        Self::DolbyVision => 5,
+                        Self::Normal if both => 1,
+                        _ => 2,
+                    }),
                     ..V::default()
                 },
             ),
@@ -242,7 +249,9 @@ impl St {
             || self.mode != self.vals
             || !conf::x6_active(&self.o, "VIDEO_NORMAL")
             || self.conf.as_ref()?.version != 37
-            || !self.param_keys.contains(&(target.value().0 as i32))
+            || !self
+                .param_keys
+                .contains(&(target.value(self.both).0 as i32))
             || !self.param_keys.contains(&(pb::Param::Resolution as i32))
         {
             return None;
@@ -255,9 +264,17 @@ impl St {
                 Some(Sharpness(p.sharpness))
             }
             (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
-            (pb::Lens::Front | pb::Lens::Rear, 24, Dolby(_)) if !self.both => match p.color_mode {
-                Some(2) => Some(Dolby(false)),
-                Some(5) => Some(Dolby(true)),
+            (pb::Lens::Front | pb::Lens::Rear, 24, Normal | DolbyVision) if !self.both => {
+                match p.color_mode {
+                    Some(2) => Some(Normal),
+                    Some(5) => Some(DolbyVision),
+                    _ => None,
+                }
+            }
+            (pb::Lens::Both, 402, Normal | ILog | DolbyVision) if self.both => match p.color_mode {
+                Some(1) => Some(Normal),
+                Some(2) => Some(ILog),
+                Some(5) => Some(DolbyVision),
                 _ => None,
             },
             (pb::Lens::Rear, 24, Zoom(10 | 12)) => [10, 12]
@@ -1150,7 +1167,7 @@ impl W {
         if let Some(no) = self.idle(c, "video setting change")? {
             return Ok(no);
         }
-        let (k, p) = target.value();
+        let (k, p) = target.value(self.st.both);
         let sent = c.set_params(&[k], p, pb::Profile::VideoNormal).wait();
         if !matches!(sent, Ok(_) | Err(link::Error::Timeout)) {
             sent?;
