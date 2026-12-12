@@ -579,8 +579,8 @@ fn video_photo_requires_recording_and_capability() {
         since:Some(Instant::now()-Duration::from_secs(5)),
         x5_usb:true,param_keys:vec![pb::Param::Resolution as i32],
         conf:Some(Arc::new(Conf::parse(71,br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
-            "record_resolution":{"list":{"default":["3840_2160_30","3840_2160_60"]}},
-            "shoot_on_video":{"depend_on":["record_resolution"],"list":{"3840_2160_30":["true"],"default":["false"]}}
+            "record_resolution":{"list":{"default":["3840_2160_30","3840_2160_60","1080_1920_24","1530_2720_25","2160_3840_30","1920_1080_25"]}},
+            "shoot_on_video":{"depend_on":["record_resolution"],"list":{"3840_2160_30":["true"],"3840_2160_60":["true"],"1080_1920_24":["true"],"1530_2720_25":["true"],"2160_3840_30":["true"],"default":["false"]}}
         }}}"#).unwrap())),..Default::default()};
     s.o.lens = pb::Lens::Rear as i32;
     s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
@@ -597,6 +597,13 @@ fn video_photo_requires_recording_and_capability() {
     s.cap = 0;
     assert!(s.video_photo().is_none());
     s.cap = pb::CaptureState::Recording as i32;
+    for r in [85, 135, 124] {
+        s.po.resolution = r;
+        assert!(s.video_photo().is_some());
+    }
+    // No explicit capability for 1080p25, no live check at 4K60.
+    s.po.resolution = 52;
+    assert!(s.video_photo().is_none());
     s.po.resolution = 23;
     assert!(s.video_photo().is_none());
     s.po.resolution = 24;

@@ -15,7 +15,6 @@ impl St {
             || m != "VIDEO_NORMAL"
             || self.cap != pb::CaptureState::Recording as i32
             || !conf::active(&self.o, m, false)
-            || self.po.resolution != 24
             || !self.param_keys.contains(&(pb::Param::Resolution as i32))
             || started.elapsed() < Duration::from_secs(3)
             || !self.o.battery.as_ref().is_some_and(|b| !camera::empty(b))
@@ -30,7 +29,9 @@ impl St {
         let mode = self.conf.as_ref()?.block(false)?.mode(m)?;
         let key = mode.keys.iter().find(|k| k.name == "shoot_on_video")?;
         let current = |k: &str| self.cur(mode, k);
-        if current("record_resolution").as_deref() != Some("3840_2160_30")
+        let rate = current("record_resolution")?;
+        if !self.single_rate(m, &rate, false)
+            || !matches!(rate.rsplit_once('_'), Some((_, "24" | "25" | "30")))
             || key.dep.iter().any(|k| current(k).is_none())
             || !key.allowed(&current).iter().any(|v| v == "true")
         {
