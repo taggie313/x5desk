@@ -119,7 +119,7 @@ saved media and returned to idle. The starting mode was Single Photo.
 
 Slow Motion uses `VIDEO_SLOW_MOTION` in /CONF and `VIDEO_SLOWMO` on the wire. The normal
 record command in this mode produced capture state 22 and 1,061 frames per lens over 5.305 s.
-The stop URI arrived before idle. No parameter profile has been verified for this mode.
+The stop URI arrived before idle. Profile 21 returned resolution 410 for 200 fps. Settings 348 (120 fps), 250 (100 fps) and 5000 K read back and restored. Only the 200 fps capture has been measured.
 
 One short Loop Recording stop timed out with recording still active. A second stop recovered
 the clip. The worker retries once only for an X6 loop timeout with a fresh Loop Recording
@@ -216,19 +216,24 @@ The command numbers and field layout were identified from
 
 On X6 v1.4.165, check the single-lens profile's `recording_switch_lens` list
 in `/CONF` 37 for the current resolution. X5Desk enables the verified subset
-of 3840 × 2160 at 30 fps in Video, PureVideo and Loop Recording. Keep preview
+of 3840 × 2160 at 24/25/30/50/60 fps in Video and PureVideo, and the same
+rates except 24 in Loop Recording. The explicit empty 5K lists disable the
+feature regardless of the default entry. Keep preview
 and recording running. Send method 65 once, even if the reply times out.
 Verify both lens indicators, unchanged capture mode and state, and a
 nondecreasing elapsed time. Never retry the switch by stopping the clip.
 
-For each mode a rear → front → rear test with preview produced one main MP4
+At 30 fps in each mode a rear → front → rear test with preview produced one main MP4
 plus a proxy. Full decoding showed two distinct viewpoint cuts. Video timestamp
 spacing peaked at 66.73 ms (normally 33.37 ms). Audio timestamps remained
 21.33 ms apart. Standard Video also passed with preview off. These short tests
-did not cross a loop segment boundary.
+did not cross a loop segment boundary. Additional standard Video clips had
+maximum video timestamp steps of 83.33, 80, 160 and 183.52 ms at 24, 25,
+50 and 60 fps respectively. PureVideo retained 20 and 16.68 ms steps at
+50 and 60 fps. These are measurements of single clips, not timing guarantees.
 
 To repeat the app test, start in idle rear Single Photo with the video profile
-already set to 4K30. This writes a clip to the card. Substitute `VIDEO_PURE`
+already set to a supported 4K rate. This writes a clip to the card. Substitute `VIDEO_PURE`
 or `VIDEO_LOOPRECORDING` for `VIDEO_NORMAL` to test the other modes.
 
 ```sh
@@ -311,15 +316,51 @@ unit. Check the readback after a write timeout before considering another change
 - The two-photo desktop sequence needed extra processing time. It saved two originals
   after the scheduler was changed to wait for idle. A batch export of two real bracket
   frames produced two 7776 × 3888 JPEGs with GPano metadata.
-- Both volume selectors returned the same 154 initial paths. Use U-disk for separate
-  internal and SD volumes. The live session ended with 178 paths, none missing, and
-  the same sampled parameters in five profiles.
+- Setting 176 returns repeated storage records with location in field 4.
+  Volume 2 (internal, 50.66 GB) returned zero media and metadata entries.
+  Volume 3 (SD, 511.8 GB) and volume 0 (current) each returned 252 paths
+  and 143 metadata entries. Keep the internal inventory separate. File retrieval
+  by URI from a nonempty internal volume remains untested.
+- In 360° 8K50 normal Video with Auto exposure, parameter 6 (sharpness) read
+  back 1 → 2 → 1 → 0 → 1. Parameter 63 (HDR flag) read back off → on → off.
+  Neither result establishes the codec or transfer function. Parameter 61
+  retained zero after writes of 1 and 2. Bitrate field 32 was absent.
+- Rear 4K30 normal Video returned 1 → 1.2000000477 → 1 for parameter 53
+  (zoom). Only idle changes are offered. The parameter reply's field 1 lists
+  reported keys. Require these for the extra controls so missing fields
+  cannot appear as valid zeroes.
 
 The offline mode report lists settings common to the saved configuration and tested
 profiles. Actual choices also depend on current values. Other firmware remains unverified.
-Unmapped controls include X6 IQ color modes, video HDR, sharpness, bitrate, independent
-lens exposure, additional resolutions, camera-side lapse spacing and duration.
+Unmapped controls include X6 IQ color modes, bitrate, independent lens exposure,
+subject tracking and additional resolutions.
 The X5 I-Log and Active HDR flags have not been established as X6 equivalents.
+
+### X6 timing and image settings
+
+- Method 17 takes the active lapse mode in field 1. Its reply contains
+  options in field 1. Method 18 takes the options in field 1 and mode in
+  field 2. Options field 2 is spacing in milliseconds. Only read options
+  after the mode switch. Inactive profiles returned misleading defaults.
+  In 360° 8K30 Timelapse (mode 1), 500 → 1000, 2000 and 5000 ms round trips
+  passed. Interval Photo (mode 2) passed 3000 → 5000 and 10000 ms.
+  Require zero duration, speed and output fields and verify the whole reply.
+- Duration in the lapse options stayed zero. Photography parameter 29
+  accepted 60 → 300 → 60 in both modes and Starlapse, but 60 is absent
+  from the configuration lists. A real Timelapse with value 60 still recorded
+  at 70 seconds elapsed. An explicit stop saved the INSV. Leave duration read-only.
+- Single-lens standard Video field 35 changed from 1 to 2. Attempts to
+  restore 1 acknowledged but still reported 2, including with preview on.
+  Field 18 still reports Standard. The connection between field 35 and the
+  X6 IQ profiles is unknown. Leave these writes disabled.
+- To repeat the worker checks, start in idle Rear Single Photo with standard
+  Video in rear 4K30 and panoramic 8K50 Auto. Each test changes settings and
+  attempts to restore them. Run separately.
+
+```sh
+X6_VIDEO_OPTIONS=1 tools/camera-test -p cam --lib real_x6_video_options -- --nocapture
+X6_INTERVAL_TEST=1 tools/camera-test -p cam --lib real_x6_rates_and_intervals -- --nocapture
+```
 
 ### Repeatable tests
 

@@ -360,7 +360,11 @@ fn handler(
                     time_left: 7200,
                     ..Default::default()
                 };
-                pb::ReadParamsReply { params: Some(o) }.encode_to_vec()
+                pb::ReadParamsReply {
+                    keys: vec![],
+                    params: Some(o),
+                }
+                .encode_to_vec()
             }),
             code::LOCATE_FILE if r.conf.is_some() => ok(&|| {
                 pb::LocateFileReply {

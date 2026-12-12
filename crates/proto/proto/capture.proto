@@ -42,6 +42,28 @@ message StopRecordingReply {
   VideoFile file = 1;
 }
 
+message LapseOptions {
+  uint32 duration = 1;
+  uint32 interval_ms = 2;
+  uint32 output = 3;
+  uint32 speed = 4;
+}
+
+message ReadLapse {
+  LapseMode mode = 1;
+}
+
+message ReadLapseReply {
+  LapseOptions options = 1;
+}
+
+message WriteLapse {
+  LapseOptions options = 1;
+  LapseMode mode = 2;
+}
+
+message WriteLapseReply {}
+
 message StartLapse {
   LapseMode mode = 1;
 }

@@ -24,6 +24,7 @@ enum Media {
 
 enum Volume {
   VOLUME_CAMERA = 0;
+  VOLUME_INTERNAL = 2;
   VOLUME_SD     = 3;
 }
 

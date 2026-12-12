@@ -439,7 +439,8 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
             k,
             "exposure_bias" | "video_iso_top_limit" | "record_resolution"
         ),
-        "VIDEO_PURE" => k == "white_balance",
+        "VIDEO_PURE" => matches!(k, "white_balance" | "record_resolution"),
+        "VIDEO_LOOPRECORDING" => k == "record_resolution",
         _ => false,
     }
 }
@@ -447,7 +448,7 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
 /// Settings verified by changing, reading back and restoring on X6 360 profiles.
 pub fn x6_checked(mode: &str, key: &str) -> bool {
     match key {
-        "record_resolution" => mode == "VIDEO_NORMAL",
+        "record_resolution" => matches!(mode, "VIDEO_NORMAL" | "VIDEO_SLOW_MOTION"),
         "photo_resolution" | "raw_capture_type" | "hdr_photo_mode" | "aeb_capture_num" => {
             mode == "PHOTO_SINGLE"
         }
@@ -467,6 +468,7 @@ pub fn x6_checked(mode: &str, key: &str) -> bool {
                 | "VIDEO_NORMAL"
                 | "VIDEO_PURE"
                 | "VIDEO_BULLETTIME"
+                | "VIDEO_SLOW_MOTION"
         ),
         "photography_self_timer" => {
             matches!(mode, "PHOTO_SINGLE" | "PHOTO_INTERVAL" | "PHOTO_STARLAPSE")
@@ -800,6 +802,7 @@ pub fn func(mode: &str) -> Option<pb::Profile> {
         "VIDEO_NORMAL" => F::VideoNormal,
         "VIDEO_BULLETTIME" => F::VideoBullettime,
         "VIDEO_TIMELAPSE" => F::VideoTimelapse,
+        "VIDEO_SLOW_MOTION" => F::VideoSlowMotion,
         "VIDEO_HDR" => F::VideoHdr,
         "VIDEO_TIMESHIFT" => F::VideoTimeshift,
         "VIDEO_SUPER" => F::VideoSuper,

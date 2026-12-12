@@ -78,6 +78,9 @@ pub struct Info {
     pub id: Option<link::Ident>,
     pub battery: Option<pb::Battery>,
     pub storage: Option<pb::Storage>,
+    pub storages: Vec<pb::Storage>,
+    /// A separate, read-only inventory. A path may also exist on the SD card.
+    pub internal_files: Option<Arc<Vec<String>>>,
     /// SSID and password of the camera's access point
     pub wifi: Option<(String, String)>,
     /// camera clock minus the computer's, s
@@ -115,6 +118,7 @@ pub enum Cmd {
     },
     Disconnect,
     Refresh,
+    ListInternal,
     /// Item keys whose thumbnails go first.
     Want(Vec<String>),
     /// Not while the camera records.
@@ -607,6 +611,37 @@ impl W {
                     self.note("disconnected", false)
                 }
             }
+            Cmd::ListInternal => {
+                let Some(c) = self.cam.clone().filter(|c| c.is_x6()) else {
+                    return;
+                };
+                if !self
+                    .info
+                    .storages
+                    .iter()
+                    .any(|s| s.volume == pb::Volume::Internal as i32 && s.card == 0)
+                {
+                    return;
+                }
+                self.info.internal_files = None;
+                let result = (|| -> link::Result<_> {
+                    let mut files = vec![];
+                    for kind in [pb::Media::VideoPhoto, pb::Media::Raw] {
+                        if c.capture_status().wait()?.state != 0 {
+                            return Err(Error::Busy);
+                        }
+                        files.extend(c.files(kind, pb::Volume::Internal).wait()?);
+                    }
+                    files.sort_unstable();
+                    files.dedup();
+                    Ok(files)
+                })();
+                match result {
+                    Ok(files) => self.info.internal_files = Some(Arc::new(files)),
+                    Err(e) => self.note(format!("Internal storage: {e}"), true),
+                }
+                self.info();
+            }
             Cmd::Refresh => {
                 self.opts();
                 self.album()
@@ -795,7 +830,7 @@ impl W {
         let Some(c) = &self.cam else { return };
         use pb::Setting::*;
         let keys: &[_] = if c.is_x6() {
-            &[Battery, Storage]
+            &[Battery, Storage, Storages]
         } else {
             &[Battery, Storage, Wifi, Clock]
         };
@@ -804,6 +839,10 @@ impl W {
                 let i = &mut self.info;
                 i.battery = o.battery.or(i.battery.take());
                 i.storage = o.storage;
+                if i.storages != o.storages {
+                    i.internal_files = None;
+                }
+                i.storages = o.storages;
                 i.wifi = o.wifi.map(|w| (w.ssid, w.password));
                 i.skew = (o.clock > 0).then(|| (o.clock as i64).saturating_sub(clock().0 as i64));
             }

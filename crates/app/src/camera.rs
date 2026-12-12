@@ -1243,12 +1243,50 @@ impl Cam {
                 &i.battery.as_ref().map_or_else(unknown, battery),
                 TEXT,
             );
-            kv(
-                ui,
-                "Storage",
-                &i.storage.as_ref().map_or_else(unknown, storage),
-                TEXT,
-            );
+            if id.model == "Insta360 X6"
+                && i.storages
+                    .iter()
+                    .any(|s| s.volume == pb::Volume::Internal as i32)
+            {
+                for (vol, label) in [
+                    (pb::Volume::Internal, "Internal storage"),
+                    (pb::Volume::Sd, "SD card"),
+                ] {
+                    if let Some(s) = i.storages.iter().find(|s| s.volume == vol as i32) {
+                        kv(ui, label, &storage(s), TEXT);
+                    }
+                }
+                if ui
+                    .add_enabled(!i.busy, egui::Button::new(t("List internal files")))
+                    .clicked()
+                {
+                    let _ = self.w.tx.send(Cmd::ListInternal);
+                }
+                if let Some(files) = &i.internal_files {
+                    if files.is_empty() {
+                        ui.label(t("No internal media found."));
+                    } else {
+                        ui.label(t("Use U-disk mode to import internal files."));
+                        egui::ScrollArea::vertical().max_height(160.).show_rows(
+                            ui,
+                            18.,
+                            files.len(),
+                            |ui, range| {
+                                for path in &files[range] {
+                                    ui.label(path);
+                                }
+                            },
+                        );
+                    }
+                }
+            } else {
+                kv(
+                    ui,
+                    "Storage",
+                    &i.storage.as_ref().map_or_else(unknown, storage),
+                    TEXT,
+                );
+            }
             if id.model == "Insta360 X6" {
                 return;
             }

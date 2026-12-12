@@ -454,6 +454,7 @@ fn capt(f: &Fake, c: &mut Card, code: u16, b: &[u8]) -> (u16, Vec<u8>) {
         READ_PARAMS => {
             let q = pb::ReadParams::decode(b).unwrap_or_default();
             let r = pb::ReadParamsReply {
+                keys: vec![],
                 params: k.po.get(&q.profile).cloned(),
             };
             (200, r.encode_to_vec())

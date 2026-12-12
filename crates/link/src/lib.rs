@@ -51,6 +51,8 @@ pub mod code {
     pub const DELETE_FILES: u16 = 12;
     pub const LIST_FILES: u16 = 13;
     pub const CAPTURE_STATUS: u16 = 15;
+    pub const READ_LAPSE: u16 = 17;
+    pub const WRITE_LAPSE: u16 = 18;
     pub const ERASE: u16 = 24;
     pub const LIST_ENTRIES: u16 = 38;
     pub const AUTHORIZE: u16 = 39;

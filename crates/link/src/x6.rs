@@ -66,6 +66,27 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
     match method {
         READ_EXTRA | READ_FAVORITES | READ_PARAMS | LIST_FILES | LIST_ENTRIES | READ_SETTINGS
         | CAPTURE_STATUS | START_PREVIEW | STOP_PREVIEW => true,
+        WRITE_LAPSE => {
+            use prost::Message;
+            pb::WriteLapse::decode(body).is_ok_and(|q| {
+                q.encode_to_vec() == body
+                    && q.options.is_some_and(|o| {
+                        o.output == 0
+                            && o.speed == 0
+                            && match q.mode {
+                                1 => {
+                                    o.duration == 0
+                                        && matches!(o.interval_ms, 500 | 1000 | 2000 | 5000)
+                                }
+                                2 => {
+                                    o.duration == 0 && matches!(o.interval_ms, 3000 | 5000 | 10000)
+                                }
+                                _ => false,
+                            }
+                    })
+            })
+        }
+        READ_LAPSE => matches!(body, [8, 1 | 2]),
         GET_ACTIVE_SENSOR => body.is_empty(),
         SET_ACTIVE_SENSOR => matches!(body, [8, 1..=3]),
         LOCATE_FILE => body == [8, 3],
@@ -92,7 +113,10 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                 return false;
             };
             let photo = matches!(profile, PhotoSingle | PhotoInterval | PhotoStarlapse);
-            let video = matches!(profile, VideoNormal | VideoPure | VideoBullettime);
+            let video = matches!(
+                profile,
+                VideoNormal | VideoPure | VideoBullettime | pb::Profile::VideoSlowMotion
+            );
             if q.encode_to_vec() != body {
                 return false;
             }
@@ -116,6 +140,50 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             iso_max: params.iso_max,
                             ..Default::default()
                         };
+            }
+            if key(P::Resolution)
+                && matches!(
+                    profile,
+                    VideoPure | pb::Profile::VideoLooprecording | pb::Profile::VideoSlowMotion
+                )
+            {
+                let valid = match profile {
+                    VideoPure => matches!(params.resolution, 23 | 24 | 48 | 49 | 92),
+                    pb::Profile::VideoLooprecording => {
+                        matches!(params.resolution, 23 | 24 | 48 | 92)
+                    }
+                    pb::Profile::VideoSlowMotion => matches!(params.resolution, 250 | 348 | 410),
+                    _ => false,
+                };
+                return valid
+                    && params
+                        == pb::Params {
+                            resolution: params.resolution,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::Sharpness) {
+                return params.sharpness <= 2
+                    && params
+                        == pb::Params {
+                            sharpness: params.sharpness,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::Zoom) {
+                return matches!(params.zoom, 1.0 | 1.2)
+                    && params
+                        == pb::Params {
+                            zoom: params.zoom,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::Hdr) {
+                return params
+                    == pb::Params {
+                        hdr: params.hdr,
+                        ..Default::default()
+                    };
             }
             if normal && key(P::Resolution) {
                 return matches!(
@@ -411,13 +479,76 @@ fn pro_write_boundaries() {
             ..video
         };
         assert!(ok(F::VideoNormal, &[P::Resolution], value));
-        assert!(!ok(F::VideoPure, &[P::Resolution], value));
+        assert!(ok(F::VideoPure, &[P::Resolution], value));
+        assert_eq!(
+            ok(F::VideoLooprecording, &[P::Resolution], value),
+            resolution != 49
+        );
+        assert!(!ok(F::VideoSlowMotion, &[P::Resolution], value));
         assert!(!ok(
             F::VideoNormal,
             &[P::Resolution],
             V { hdr: true, ..value }
         ));
     }
+    for resolution in [250, 348, 410] {
+        let v = V {
+            resolution,
+            ..Default::default()
+        };
+        assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
+        assert!(!ok(F::VideoNormal, &[P::Resolution], v));
+    }
+    for (key, p) in [
+        (
+            P::Zoom,
+            V {
+                zoom: 1.2,
+                ..V::default()
+            },
+        ),
+        (
+            P::Sharpness,
+            V {
+                sharpness: 2,
+                ..V::default()
+            },
+        ),
+        (
+            P::Hdr,
+            V {
+                hdr: true,
+                ..V::default()
+            },
+        ),
+    ] {
+        assert!(ok(F::VideoNormal, &[key], p));
+        assert!(!ok(F::VideoPure, &[key], p));
+        assert!(!ok(
+            F::VideoNormal,
+            &[key],
+            V {
+                resolution: 402,
+                ..p
+            }
+        ));
+    }
+    assert!(!ok(
+        F::VideoNormal,
+        &[P::Zoom],
+        V {
+            zoom: f64::NAN,
+            ..V::default()
+        }
+    ));
+    assert!(!ok(
+        F::VideoNormal,
+        &[P::Sharpness],
+        V {
+            sharpness: 3,
+            ..V::default()
+        }
+    ));
     assert!(!ok(F::VideoGimbal, &[P::Resolution], video));
     assert!(!ok(
         F::VideoNormal,
@@ -467,4 +598,32 @@ fn pro_write_boundaries() {
     ));
     assert!(supported(crate::code::TAKE_PHOTO, &[32, 4]));
     assert!(!supported(crate::code::TAKE_PHOTO, &[32, 5]));
+}
+
+#[test]
+fn lapse_spacing_limits() {
+    use crate::code::{READ_LAPSE, WRITE_LAPSE};
+    use prost::Message;
+    for mode in [1, 2] {
+        assert!(supported(READ_LAPSE, &[8, mode]));
+        for interval_ms in [0, 500, 1000, 2000, 3000, 5000, 10000, 12000] {
+            let mut q = pb::WriteLapse {
+                mode: i32::from(mode),
+                options: Some(pb::LapseOptions {
+                    interval_ms,
+                    ..Default::default()
+                }),
+            };
+            let allowed = if mode == 1 {
+                matches!(interval_ms, 500 | 1000 | 2000 | 5000)
+            } else {
+                matches!(interval_ms, 3000 | 5000 | 10000)
+            };
+            assert_eq!(supported(WRITE_LAPSE, &q.encode_to_vec()), allowed);
+            q.options.as_mut().unwrap().duration = 300;
+            assert!(!supported(WRITE_LAPSE, &q.encode_to_vec()));
+        }
+    }
+    assert!(!supported(READ_LAPSE, &[8, 5]));
+    assert!(!supported(WRITE_LAPSE, &[]));
 }

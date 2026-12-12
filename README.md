@@ -78,7 +78,11 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 On firmware v1.4.165 the shutter also starts and stops Interval, Starlapse, Timelapse,
 TimeShift, PureVideo, Slow Motion, Bullet Time, Loop Recording and Road Mode (Dashcam).
 Wait for the camera to finish saving before switching modes. Highlight is available in normal Video.
-Slow Motion uses the resolution already selected on the camera.
+In **Slow Motion**, select 100, 120 or 200 fps at 3840 × 1920 and adjust white balance.
+Set the camera interval to 0.5, 1, 2 or 5 seconds in 8K30 Timelapse, or
+3, 5 or 10 seconds in Interval Photo. Start with one of the listed intervals.
+**This camera** shows the internal storage and SD card separately. **List internal files**
+reads the internal inventory without changing the Library source. Use U-disk for internal imports.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
@@ -89,10 +93,17 @@ In **Camera**, select **Photo** or standard **Video** and use **Lens** to choose
 When idle, preview restarts automatically to match the new lens. This can take
 a few seconds.
 
-During **single-lens 4K30** (3840 × 2160) Video, PureVideo or Loop Recording,
-use **Front lens** or **Rear lens** to change viewpoints within the same clip.
-Preview stays on. Expect a hard cut and a possible one-frame pause. For 360°
-or other resolutions, finish recording and wait for the camera to save first.
+During **single-lens landscape 4K** (3840 × 2160), select **Front lens** or
+**Rear lens** to cut between viewpoints in one clip. Preview stays on.
+
+| Mode | Frame rates for recording-time lens changes |
+| --- | --- |
+| Video and PureVideo | 24, 25, 30, 50, 60 fps |
+| Loop Recording | 25, 30, 50, 60 fps |
+
+A cut can briefly pause the picture. At 50 and 60 fps the longest video frame
+interval in standard Video was about 0.18 s. Audio timestamps stayed continuous.
+For 360° or other resolutions, finish recording and wait for the camera to save first.
 
 Both single lenses support Photo, Video, PureVideo, FreeFrame and Loop Recording.
 InstaFrame uses the front lens. To change lenses while idle in a specialty mode, return to
@@ -100,8 +111,9 @@ Photo or standard Video first.
 
 Photo supports HDR on or off for both PureShot and PureShot RAW, plus the timer.
 Photo and standard Video offer exposure compensation and an ISO limit.
-For frame-rate control, start standard Video in landscape 4K at 24, 25, 30, 50 or 60 fps.
-The desktop can switch among those five rates. The 30 and 60 settings record at 29.97 and 59.94 fps.
+While idle, select any listed rate when already in one of the supported settings.
+The 30 and 60 settings record at 29.97 and 59.94 fps.
+Rear standard Video at 4K30 also offers 1× and 1.2× zoom.
 PureVideo offers white balance. **More settings and camera options** lists the
 image profiles and other choices the firmware advertises. These are read-only.
 
@@ -111,6 +123,9 @@ In **Camera → Settings**, choose Auto, ISO Priority, Shutter Priority or Manua
 Interval, Starlapse or normal Video. The available controls follow the program. Max ISO
 supports Auto and the limits advertised by the camera. Video offers verified 8K rates
 of 24, 25, 30 (29.97 recorded) and 50 fps.
+At 8K50, standard 360° Video offers the camera's HDR switch and, in Auto,
+sharpness levels 0, 1 and 2. These controls verify the reported setting.
+The recorded HDR transfer function and sharpening strength remain unverified.
 
 For an exposure bracket in Photo, choose AEB under HDR, then the bracket count and EV
 spacing. Each exposure produces a DNG and an INSP. To return to a single INSP, switch

@@ -927,7 +927,11 @@ impl Capture {
                 } else if during.is_some() {
                     viewer::text(
                         ui,
-                        "Switch between Front and Rear in this clip.",
+                        if matches!(s.po.resolution, 23 | 92) {
+                            "Switching lenses at 50 or 60 fps can pause the picture for about 0.2 seconds."
+                        } else {
+                            "Switch between Front and Rear in this clip."
+                        },
                         12.,
                         QUIET,
                     );
@@ -1056,7 +1060,7 @@ impl Capture {
             return say(ui, &tr!("/CONF has no mode {m}", m));
         };
         let ([main, more], timer, other) = if s.x6 && conf::func(&m).is_none() {
-            // No known parameter profile for Slow Motion. Avoid showing stale settings.
+            // Avoid stale settings for modes without a known profile.
             Default::default()
         } else {
             rows(&s, md, &m)
@@ -1105,11 +1109,72 @@ impl Capture {
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
             if s.x6 {
-                let writable = main
-                    .iter()
-                    .chain(&more)
-                    .filter(|r| r.wired && r.al.len() > 1)
-                    .count()
+                use cam::capture::VideoOption::*;
+                let mut count = 0;
+                let mut option = |title: &str, choices: &[(_, &str)]| {
+                    let Some(current) = s.video_option(choices[0].0) else {
+                        return;
+                    };
+                    count += 1;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(t(title));
+                        for &(value, label) in choices {
+                            if ui.selectable_label(current == value, t(label)).clicked()
+                                && current != value
+                            {
+                                let _ = self.w.tx.send(Cmd::VideoOption(
+                                    self.sid,
+                                    s.o.lens(),
+                                    current,
+                                    value,
+                                ));
+                            }
+                        }
+                    });
+                };
+                option(
+                    "Sharpness",
+                    &[
+                        (Sharpness(0), "0"),
+                        (Sharpness(1), "1"),
+                        (Sharpness(2), "2"),
+                    ],
+                );
+                option("Video HDR", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
+                option("Zoom", &[(Zoom(10), "1×"), (Zoom(12), "1.2×")]);
+                let spacing = s.spacing();
+                if spacing.len() > 1
+                    && let Some(o) = s.lapse
+                    && let Shot::Lapse(mode) = conf::shot(&m)
+                {
+                    count += 1;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(t("Interval"));
+                        for ms in spacing {
+                            if ui
+                                .selectable_label(
+                                    ms == o.interval_ms,
+                                    format!("{} s", ms as f64 / 1000.),
+                                )
+                                .clicked()
+                                && ms != o.interval_ms
+                            {
+                                let _ = self.w.tx.send(Cmd::LapseSpacing(
+                                    self.sid,
+                                    mode,
+                                    o.interval_ms,
+                                    ms,
+                                ));
+                            }
+                        }
+                    });
+                }
+                let writable = count
+                    + main
+                        .iter()
+                        .chain(&more)
+                        .filter(|r| r.wired && r.al.len() > 1)
+                        .count()
                     + usize::from(timer_writable);
                 viewer::text(
                     ui,
@@ -1120,14 +1185,6 @@ impl Capture {
                     ),
                     11.0,
                     QUIET,
-                );
-            }
-            if s.x6 && m == "VIDEO_SLOW_MOTION" {
-                viewer::text(
-                    ui,
-                    "Slow Motion uses the settings selected on the camera.",
-                    13.0,
-                    SECOND,
                 );
             }
             if let Some(now) = s.preset()

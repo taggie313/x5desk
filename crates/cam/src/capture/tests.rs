@@ -145,6 +145,7 @@ fn rig(f: &Shared) -> (Worker, Camera, Sim) {
                 }),
             }),
             code::READ_PARAMS => ok(pb::ReadParamsReply {
+                keys: vec![],
                 params: Some(pb::Params {
                     video_exposure: Some(pb::params::Exposure {
                         program: f.prog as i32,
@@ -1122,7 +1123,7 @@ fn x6_reversible_resolutions_and_hdr() {
 fn x6_recording_lens_requires_matching_profile_and_permission() {
     use pb::{CaptureState as C, Lens::*};
     let profile = |permission: &str| {
-        let json=r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_30","3840_2160_60"]}},"recording_switch_lens":{"depend_on":["record_resolution"],"list":{"default":["true"],"3840_2160_30":["ALLOW"]}}}}}"#.replace("ALLOW",permission);
+        let json=r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60","3840_2160_120"]}},"recording_switch_lens":{"depend_on":["record_resolution"],"list":{"default":["true"],"3840_2160_30":["ALLOW"]}}}}}"#.replace("ALLOW",permission);
         Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
     };
     let mut s = St {
@@ -1151,7 +1152,11 @@ fn x6_recording_lens_requires_matching_profile_and_permission() {
         assert_eq!(s.recording_lens(), None);
     }
     s.cap = C::Recording as i32;
-    for res in [23, 999] {
+    for res in [49, 48, 24, 92, 23] {
+        s.po.resolution = res;
+        assert_eq!(s.recording_lens(), Some(Front));
+    }
+    for res in [214, 402, 999] {
         s.po.resolution = res;
         assert_eq!(s.recording_lens(), None);
     }
@@ -1163,4 +1168,228 @@ fn x6_recording_lens_requires_matching_profile_and_permission() {
     assert_eq!(s.recording_lens(), None);
     s.conf = None;
     assert_eq!(s.recording_lens(), None);
+}
+
+#[test]
+fn x6_video_options_require_current_reported_fields() {
+    use VideoOption::*;
+    use pb::{Lens::*, Param as P};
+    let mut s = St {
+        x6: true,
+        mode: Some("VIDEO_NORMAL".into()),
+        vals: Some("VIDEO_NORMAL".into()),
+        conf: Some(Arc::new(Conf {
+            version: 37,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.lens = Rear as i32;
+    s.po.resolution = 24;
+    s.po.zoom = 1.2000000476837158;
+    assert_eq!(s.video_option(Zoom(10)), None);
+    s.param_keys = vec![
+        P::Zoom as i32,
+        P::Resolution as i32,
+        P::Sharpness as i32,
+        P::Hdr as i32,
+    ];
+    assert_eq!(s.video_option(Zoom(10)), Some(Zoom(12)));
+    assert_eq!(s.video_option(Zoom(11)), None);
+    s.cap = 1;
+    assert_eq!(s.video_option(Zoom(10)), None);
+    s.cap = 0;
+    s.o.lens = Front as i32;
+    assert_eq!(s.video_option(Zoom(10)), None);
+    s.o.lens = Both as i32;
+    s.both = true;
+    assert_eq!(s.video_option(Hdr(true)), None);
+    s.po.resolution = 402;
+    assert_eq!(s.video_option(Hdr(true)), Some(Hdr(false)));
+    assert_eq!(s.video_option(Sharpness(2)), None);
+    s.po.video_exposure = Some(Default::default());
+    assert_eq!(s.video_option(Sharpness(2)), Some(Sharpness(0)));
+    s.vals = None;
+    assert_eq!(s.video_option(Hdr(true)), None);
+}
+
+#[test]
+fn real_x6_video_options() {
+    if std::env::var("X6_VIDEO_OPTIONS").as_deref() != Ok("1") {
+        return;
+    }
+    use VideoOption::*;
+    use pb::Lens::{Both, Rear};
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    assert!(
+        w.st.x6
+            && w.st.cap == 0
+            && w.st.o.lens() == Rear
+            && w.st.mode.as_deref() == Some("PHOTO_SINGLE")
+    );
+    let mut ok = true;
+    for (lens, options) in [
+        (Rear, &[Zoom(12)][..]),
+        (Both, &[Sharpness(0), Sharpness(2), Hdr(true)][..]),
+    ] {
+        if w.st.o.lens() != lens {
+            assert!(matches!(w.act(Cmd::Lens(1, lens)), Out::Sent(_)))
+        }
+        assert!(matches!(
+            w.act(Cmd::Mode("VIDEO_NORMAL".into())),
+            Out::Sent(_)
+        ));
+        for &target in options {
+            let Some(old) = w.st.video_option(target) else {
+                ok = false;
+                break;
+            };
+            let sent = w.act(Cmd::VideoOption(1, lens, old, target));
+            w.load();
+            let changed = w.st.video_option(target) == Some(target);
+            if changed {
+                w.act(Cmd::VideoOption(1, lens, target, old));
+            }
+            w.load();
+            let restored = w.st.video_option(target) == Some(old);
+            eprintln!("{lens:?} {target:?} {sent:?} changed={changed} restored={restored}");
+            ok &= changed && restored && matches!(sent, Out::Sent(_));
+            if !restored {
+                break;
+            }
+        }
+        assert!(matches!(
+            w.act(Cmd::Mode("PHOTO_SINGLE".into())),
+            Out::Sent(_)
+        ));
+        if !ok {
+            break;
+        }
+    }
+    if w.st.o.lens() != Rear {
+        assert!(matches!(w.act(Cmd::Lens(1, Rear)), Out::Sent(_)))
+    }
+    assert!(w.st.cap == 0 && w.st.o.lens() == Rear && w.st.mode.as_deref() == Some("PHOTO_SINGLE"));
+    c.close().wait().unwrap();
+    assert!(ok);
+}
+
+#[test]
+fn real_x6_rates_and_intervals() {
+    if std::env::var("X6_INTERVAL_TEST").as_deref() != Ok("1") {
+        return;
+    }
+    use pb::Lens::{Both, Rear};
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    assert!(
+        w.st.x6
+            && w.st.cap == 0
+            && w.st.o.lens() == Rear
+            && w.st.mode.as_deref() == Some("PHOTO_SINGLE")
+    );
+    let mut ok = true;
+    for (m, lens) in [
+        ("VIDEO_PURE", Rear),
+        ("VIDEO_LOOPRECORDING", Rear),
+        ("VIDEO_SLOW_MOTION", Both),
+        ("PHOTO_INTERVAL", Both),
+        ("VIDEO_TIMELAPSE", Both),
+    ] {
+        if w.st.o.lens() != lens {
+            assert!(matches!(w.act(Cmd::Lens(1, lens)), Out::Sent(_)))
+        }
+        assert!(matches!(w.act(Cmd::Mode(m.into())), Out::Sent(_)));
+        if let Shot::Lapse(mode) = conf::shot(m) {
+            let options = w.st.spacing();
+            eprintln!("{m} {options:?} {:?}", w.st.lapse);
+            let old = w.st.lapse.unwrap();
+            ok &= options.len() >= 3;
+            for ms in options {
+                if ms == old.interval_ms {
+                    continue;
+                }
+                let sent = w.act(Cmd::LapseSpacing(1, mode, old.interval_ms, ms));
+                w.load();
+                let changed = w.st.lapse.is_some_and(|x| x.interval_ms == ms);
+                if changed {
+                    w.act(Cmd::LapseSpacing(1, mode, ms, old.interval_ms));
+                }
+                w.load();
+                eprintln!("{m} {ms} {sent:?} restored={}", w.st.lapse == Some(old));
+                ok &= changed && matches!(sent, Out::Sent(_)) && w.st.lapse == Some(old);
+                if !ok {
+                    break;
+                }
+            }
+        } else {
+            let md =
+                w.st.conf
+                    .as_ref()
+                    .unwrap()
+                    .block(lens == Both)
+                    .unwrap()
+                    .mode(m)
+                    .unwrap()
+                    .clone();
+            let key = "record_resolution";
+            let old = w.st.cur(&md, key).unwrap();
+            let choices = w.st.allowed(key);
+            eprintln!("{m} {choices:?}");
+            ok &= choices.len() >= 3;
+            for value in choices {
+                if old == value {
+                    continue;
+                }
+                let out = w.act(Cmd::Set(key.into(), value.clone()));
+                w.load();
+                let changed = w.st.cur(&md, key) == Some(value.clone());
+                if changed {
+                    w.act(Cmd::Set(key.into(), old.clone()));
+                }
+                w.load();
+                let restored = w.st.cur(&md, key) == Some(old.clone());
+                eprintln!("{m} {value} {out:?} restored={restored}");
+                ok &= changed && restored && matches!(out, Out::Sent(_));
+                if !ok {
+                    break;
+                }
+            }
+        }
+        assert!(matches!(
+            w.act(Cmd::Mode("PHOTO_SINGLE".into())),
+            Out::Sent(_)
+        ));
+        if !ok {
+            break;
+        }
+    }
+    if w.st.o.lens() != Rear {
+        assert!(matches!(w.act(Cmd::Lens(1, Rear)), Out::Sent(_)))
+    }
+    assert!(w.st.cap == 0 && w.st.o.lens() == Rear && w.st.mode.as_deref() == Some("PHOTO_SINGLE"));
+    c.close().wait().unwrap();
+    assert!(ok)
 }

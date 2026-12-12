@@ -34,6 +34,10 @@ pub enum Cmd {
     /// Session, capture state and explicit single-lens destination. Never
     /// reinterpret a late recording request as an idle lens switch.
     RecordingLens(u32, i32, pb::Lens),
+    /// Session, lens, observed value and requested change.
+    VideoOption(u32, pb::Lens, VideoOption, VideoOption),
+    /// Session, original spacing and desired spacing in milliseconds.
+    LapseSpacing(u32, pb::LapseMode, u32, u32),
     /// a setting of the current mode (`/CONF` key and value): only a value its list allows now
     Set(String, String),
     /// Session, reviewed settings and saved values.
@@ -99,6 +103,8 @@ pub struct St {
     pub both: bool,
     pub mode: Option<String>,
     pub po: pb::Params,
+    pub param_keys: Vec<i32>,
+    pub lapse: Option<pb::LapseOptions>,
     pub o: pb::Settings,
     pub cap: i32,
     /// capturing since (this computer's clock); the camera's capture time then, s
@@ -130,7 +136,125 @@ fn same_loop(before: &pb::CaptureStatus, after: &pb::CaptureStatus) -> bool {
         && after.elapsed > before.elapsed
 }
 
+/// Single-lens rates verified for both the profile write and a live lens cut.
+/// The camera configuration can further restrict this set.
+fn x6_single_rate(mode: &str, value: &str) -> bool {
+    match value {
+        "3840_2160_24" => matches!(mode, "VIDEO_NORMAL" | "VIDEO_PURE"),
+        "3840_2160_25" | "3840_2160_30" | "3840_2160_50" | "3840_2160_60" => {
+            matches!(mode, "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING")
+        }
+        _ => false,
+    }
+}
+
+/// Parameters whose numeric values were verified on X6 v1.4.165.
+/// Keep the HDR flag separate from the camera's IQ color profiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoOption {
+    Sharpness(u32),
+    Hdr(bool),
+    Zoom(u8),
+}
+
+impl VideoOption {
+    fn value(self) -> (pb::Param, pb::Params) {
+        use pb::{Param as P, Params as V};
+        match self {
+            Self::Sharpness(n) => (
+                P::Sharpness,
+                V {
+                    sharpness: n,
+                    ..V::default()
+                },
+            ),
+            Self::Hdr(on) => (
+                P::Hdr,
+                V {
+                    hdr: on,
+                    ..V::default()
+                },
+            ),
+            Self::Zoom(n) => (
+                P::Zoom,
+                V {
+                    zoom: f64::from(n) / 10.,
+                    ..V::default()
+                },
+            ),
+        }
+    }
+}
+
 impl St {
+    /// Spacing is independent of the photography profile. Do not replace
+    /// a preset that also changes duration, speed or output type.
+    pub fn spacing(&self) -> Vec<u32> {
+        let Some(o) = self.lapse else { return vec![] };
+        if !self.x6
+            || !self.both
+            || self.cap != 0
+            || self.mode != self.vals
+            || o.duration != 0
+            || o.output != 0
+            || o.speed != 0
+        {
+            return vec![];
+        }
+        let Some(m) = self.mode.as_deref() else {
+            return vec![];
+        };
+        if !conf::x6_active(&self.o, m) {
+            return vec![];
+        }
+        let choices: &[u32] = match m {
+            "VIDEO_TIMELAPSE" if self.po.resolution == 167 => &[500, 1000, 2000, 5000],
+            "PHOTO_INTERVAL" => &[3000, 5000, 10000],
+            _ => return vec![],
+        };
+        let allowed = self.allowed("lapse_time");
+        let values: Vec<_> = choices
+            .iter()
+            .copied()
+            .filter(|&ms| allowed.contains(&(ms as f64 / 1000.).to_string()))
+            .collect();
+        if values.contains(&o.interval_ms) {
+            values
+        } else {
+            vec![]
+        }
+    }
+
+    /// Return the current value only if this transition is reversible.
+    pub fn video_option(&self, target: VideoOption) -> Option<VideoOption> {
+        use VideoOption::*;
+        if !self.x6
+            || self.cap != 0
+            || self.mode.as_deref() != Some("VIDEO_NORMAL")
+            || self.mode != self.vals
+            || !conf::x6_active(&self.o, "VIDEO_NORMAL")
+            || self.conf.as_ref()?.version != 37
+            || !self.param_keys.contains(&(target.value().0 as i32))
+            || !self.param_keys.contains(&(pb::Param::Resolution as i32))
+        {
+            return None;
+        }
+        let p = &self.po;
+        match (self.o.lens(), p.resolution, target) {
+            (pb::Lens::Both, 402, Sharpness(0..=2))
+                if p.sharpness <= 2 && p.video_exposure.as_ref()?.program == 0 =>
+            {
+                Some(Sharpness(p.sharpness))
+            }
+            (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
+            (pb::Lens::Rear, 24, Zoom(10 | 12)) => [10, 12]
+                .into_iter()
+                .find(|&v| conf::same(p.zoom, f64::from(v) / 10.))
+                .map(Zoom),
+            _ => None,
+        }
+    }
+
     /// A switch within the current clip requires support for this exact
     /// mode and resolution. Never use the default list for unknown inputs.
     pub fn recording_lens(&self) -> Option<pb::Lens> {
@@ -154,7 +278,7 @@ impl St {
         let md = self.conf.as_ref()?.block(false)?.mode(m)?;
         let key = md.keys.iter().find(|k| k.name == "recording_switch_lens")?;
         let cur = |k: &str| self.cur(md, k);
-        if cur("record_resolution").as_deref() != Some("3840_2160_30")
+        if !cur("record_resolution").is_some_and(|v| x6_single_rate(m, &v))
             || key.dep.iter().any(|k| cur(k).is_none())
             || !key.allowed(&cur).iter().any(|v| v == "true")
         {
@@ -222,16 +346,20 @@ impl St {
                 }
                 "record_resolution" if !self.both => {
                     // Allow reversible changes only when the original rate is also supported.
-                    let tested = |v: &str| {
-                        matches!(
-                            v,
-                            "3840_2160_24"
-                                | "3840_2160_25"
-                                | "3840_2160_30"
-                                | "3840_2160_50"
-                                | "3840_2160_60"
-                        )
-                    };
+                    let tested = |v: &str| x6_single_rate(&md.name, v);
+                    if self
+                        .cur(md, "record_resolution")
+                        .as_deref()
+                        .is_some_and(tested)
+                    {
+                        values.retain(|v| tested(v))
+                    } else {
+                        values.clear()
+                    }
+                }
+                "record_resolution" if md.name == "VIDEO_SLOW_MOTION" => {
+                    let tested =
+                        |s: &str| matches!(s, "3840_1920_100" | "3840_1920_120" | "3840_1920_200");
                     if self
                         .cur(md, "record_resolution")
                         .as_deref()
@@ -482,6 +610,10 @@ impl W {
                 }
                 result
             }
+            Cmd::LapseSpacing(sid, mode, before, ms) => self.spacing(&cam, sid, mode, before, ms),
+            Cmd::VideoOption(sid, lens, before, target) => {
+                self.video_option(&cam, sid, lens, before, target)
+            }
             Cmd::Set(k, v) => self.set(&cam, &k, &v),
             Cmd::Preset(sid, before, values) => self.preset(&cam, sid, before, values),
             Cmd::Shoot => self.shoot(&cam),
@@ -731,6 +863,7 @@ impl W {
     fn load(&mut self) {
         let Some(c) = self.cam.clone() else { return };
         self.st.vals = None;
+        self.st.lapse = None;
         let mut read = || {
             use pb::Setting::*;
             let o = c
@@ -797,12 +930,36 @@ impl W {
                 }
             }
         }
+        if s.x6 && m == "VIDEO_NORMAL" {
+            for k in [pb::Param::Sharpness, pb::Param::Hdr, pb::Param::Zoom] {
+                if !ts.contains(&k) {
+                    ts.push(k)
+                }
+            }
+        }
         let response = c.params(&ts, fm).wait()?;
+        s.param_keys = response.keys;
         s.po = if s.x6 {
             response.params.ok_or(link::Error::Desync)?
         } else {
             response.params.unwrap_or_default()
         };
+        if s.x6
+            && s.both
+            && s.cap == 0
+            && matches!(m.as_str(), "VIDEO_TIMELAPSE" | "PHOTO_INTERVAL")
+            && let Shot::Lapse(mode) = conf::shot(m)
+        {
+            s.lapse = c
+                .call::<pb::ReadLapseReply>(
+                    code::READ_LAPSE,
+                    &pb::ReadLapse { mode: mode as i32 },
+                    T,
+                )
+                .wait()
+                .ok()
+                .and_then(|r| r.options);
+        }
         s.vals = Some(m.clone());
         Ok(())
     }
@@ -893,6 +1050,103 @@ impl W {
         }
         self.st.off = best;
         Ok(())
+    }
+
+    fn spacing(
+        &mut self,
+        c: &Camera,
+        sid: u32,
+        mode: pb::LapseMode,
+        before: u32,
+        ms: u32,
+    ) -> link::Result<Out> {
+        let valid = |s: &St| {
+            s.mode
+                .as_deref()
+                .is_some_and(|m| conf::shot(m) == Shot::Lapse(mode))
+                && s.spacing().contains(&ms)
+                && s.lapse.is_some_and(|o| o.interval_ms == before)
+        };
+        if !c.is_x6() || self.sid != sid || ms == before || !valid(&self.st) {
+            return Ok(Out::No("Timelapse interval unavailable".into()));
+        }
+        self.load();
+        if !valid(&self.st) {
+            return Ok(Out::No("Timelapse settings changed".into()));
+        }
+        if let Some(no) = self.idle(c, "timelapse interval change")? {
+            return Ok(no);
+        }
+        let options = pb::LapseOptions {
+            interval_ms: ms,
+            ..Default::default()
+        };
+        let q = pb::WriteLapse {
+            mode: mode as i32,
+            options: Some(options),
+        };
+        let sent = c
+            .call::<pb::WriteLapseReply>(code::WRITE_LAPSE, &q, T)
+            .wait();
+        thread::sleep(Duration::from_millis(600));
+        self.load();
+        if !matches!(sent, Ok(_) | Err(link::Error::Timeout)) {
+            sent?;
+        }
+        if self
+            .st
+            .mode
+            .as_deref()
+            .is_some_and(|m| conf::shot(m) == Shot::Lapse(mode))
+            && self.st.lapse == Some(options)
+            && self.st.spacing().contains(&ms)
+        {
+            self.note("Timelapse interval confirmed", false);
+            Ok(Out::Sent(None))
+        } else {
+            self.note("The X6 did not confirm the interval.", true);
+            Ok(Out::No("Interval unconfirmed".into()))
+        }
+    }
+
+    fn video_option(
+        &mut self,
+        c: &Camera,
+        sid: u32,
+        lens: pb::Lens,
+        before: VideoOption,
+        target: VideoOption,
+    ) -> link::Result<Out> {
+        let valid = |s: &St| s.o.lens() == lens && s.video_option(target) == Some(before);
+        if !c.is_x6() || self.sid != sid || before == target || !valid(&self.st) {
+            return Ok(Out::No("Video setting unavailable".into()));
+        }
+        self.load();
+        if !valid(&self.st) || c.active_sensor().wait()?.device != lens as i32 {
+            self.note(
+                "The X6 video settings changed. Check the current values.",
+                true,
+            );
+            return Ok(Out::No("Video settings changed".into()));
+        }
+        if let Some(no) = self.idle(c, "video setting change")? {
+            return Ok(no);
+        }
+        let (k, p) = target.value();
+        let sent = c.set_params(&[k], p, pb::Profile::VideoNormal).wait();
+        if !matches!(sent, Ok(_) | Err(link::Error::Timeout)) {
+            sent?;
+        }
+        for _ in 0..2 {
+            thread::sleep(Duration::from_millis(400));
+            self.load();
+            if self.st.o.lens() == lens && self.st.video_option(target) == Some(target) {
+                self.note("Video setting confirmed", false);
+                return Ok(Out::Sent(None));
+            }
+        }
+        self.note("The X6 did not confirm the video setting.", true);
+        Ok(Out::No("Video setting unconfirmed".into()))
     }
 
     /// Setting `k` to `v` if `/CONF` allows it now (what the screen offers) and the camera does not capture, then the

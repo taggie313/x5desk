@@ -5,6 +5,7 @@ syntax = "proto3";
 package cam;
 
 message Params {
+  uint32 sharpness                 = 6;
   sint32 ev                        = 7;
   Color color                      = 18;
   Exposure photo_exposure          = 20;
@@ -23,6 +24,7 @@ message Params {
   uint32 time_left                 = 41;
   uint32 burst_count               = 44;
   uint32 burst_secs                = 51;
+  double zoom                      = 53;
   LensExposure lens_exposure       = 61;
   bool hdr                         = 63;
   Horizon horizon                  = 70;
@@ -63,6 +65,7 @@ message Params {
 
 enum Param {
   PARAM_UNKNOWN          = 0;
+  PARAM_SHARPNESS        = 6;
   PARAM_EV               = 7;
   PARAM_COLOR            = 18;
   PARAM_PHOTO_EXPOSURE   = 20;
@@ -81,6 +84,7 @@ enum Param {
   PARAM_TIME_LEFT        = 41;
   PARAM_BURST_COUNT      = 44;
   PARAM_BURST_SECS       = 51;
+  PARAM_ZOOM             = 53;
   PARAM_LENS_EXPOSURE    = 61;
   PARAM_HDR              = 63;
   PARAM_HORIZON          = 70;
@@ -106,6 +110,7 @@ enum Profile {
   PROFILE_VIDEO_SUPER         = 16;
   PROFILE_VIDEO_LOOPRECORDING = 17;
   PROFILE_PHOTO_STARLAPSE     = 18;
+  PROFILE_VIDEO_SLOW_MOTION   = 21;
   PROFILE_VIDEO_SELFIE        = 22;
   PROFILE_VIDEO_PURE          = 27;
   PROFILE_VIDEO_DASHCAM       = 63;
@@ -118,6 +123,7 @@ message ReadParams {
 }
 
 message ReadParamsReply {
+  repeated Param keys = 1 [packed = false];
   Params params = 2;
 }
 
@@ -231,6 +237,7 @@ enum Resolution {
   RESOLUTION_2880_2880_24_PLUS = 319;
   RESOLUTION_360_2880_2880_48  = 338;
   RESOLUTION_3840_1920_120     = 348;
+  RESOLUTION_3840_1920_200     = 410;
 }
 
 enum PhotoResolution {

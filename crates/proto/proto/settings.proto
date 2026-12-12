@@ -28,6 +28,7 @@ message Settings {
   bool stitching         = 135;
   string calib_v6        = 170;
   string zone            = 175;
+  repeated Storage storages = 176;
   Links links            = 198;
 
   message Wifi {
@@ -108,6 +109,7 @@ message Storage {
   Card card    = 1;
   uint64 free  = 2;
   uint64 total = 3;
+  int32 volume = 4;
 }
 
 enum Card {
