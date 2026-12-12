@@ -2,6 +2,7 @@
 //!
 //! x5 info                     identity, settings, capture status, storage
 //! x5 ls                       all files (MEDIA_VIDEO_PHOTO, MEDIA_RAW) and the file info list
+//! x5 groups                   photo group counts and index ranges without file names or identifiers
 //! x5 conf <out>               the capture-parameter JSON
 //! x5 favs                     favourite flags (READ_FAVORITES): path, flag, modified
 //! x5 raw <code> [hex]         a request from `RO`, raw
@@ -101,6 +102,10 @@ fn main() -> link::Result<()> {
                         m.size, m.created, m.dims, m.secs, m.category
                     );
                 }
+            }
+            "groups" => {
+                let entries = c.file_infos(pb::Volume::Camera).wait()?;
+                print!("{}", photo_groups(&entries));
             }
             "raw" => {
                 let k = a[1].parse().unwrap();
@@ -291,9 +296,109 @@ fn main() -> link::Result<()> {
         }
         Ok(())
     })();
-    drain(&ev);
+    if a.first().is_none_or(|s| s != "groups") {
+        drain(&ev);
+    }
     let t = Instant::now();
     c.close().wait()?;
     eprintln!("closed in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     r
+}
+
+/// Compare group sizes with known captures before assigning meaning to a kind.
+/// Keep the same directory boundary as the album, and never merge empty IDs.
+fn photo_groups(entries: &[(String, Option<pb::Metadata>)]) -> String {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+    let mut groups = BTreeMap::new();
+    let mut counts = BTreeMap::new();
+    let mut photos = 0;
+    for (uri, meta) in entries {
+        let (dir, name) = uri.rsplit_once('/').unwrap_or(("", uri));
+        let Some((_, suffix)) = name.rsplit_once('.') else {
+            continue;
+        };
+        let ext = suffix.to_ascii_lowercase();
+        if !matches!(ext.as_str(), "jpg" | "jpeg" | "insp" | "dng") {
+            continue;
+        }
+        photos += 1;
+        let Some(m) = meta else {
+            *counts.entry(format!("{ext} missing metadata")).or_insert(0) += 1;
+            continue;
+        };
+        let label = format!("{ext} category={}", m.category);
+        let Some(g) = &m.group else {
+            *counts.entry(format!("{label} no group")).or_insert(0) += 1;
+            continue;
+        };
+        if g.identify.is_empty() {
+            *counts
+                .entry(format!("{label} kind={} empty ID", g.kind))
+                .or_insert(0) += 1;
+            continue;
+        }
+        groups
+            .entry((dir, &g.identify, g.kind, label))
+            .or_insert_with(Vec::new)
+            .push(g.index);
+    }
+    let mut report = format!("{photos} photo entries\n");
+    for (label, n) in counts {
+        writeln!(report, "{n} files: {label}").unwrap();
+    }
+    let mut patterns = BTreeMap::new();
+    for ((_, _, kind, label), mut indices) in groups {
+        indices.sort_unstable();
+        let size = indices.len();
+        indices.dedup();
+        let first = indices[0];
+        let last = indices[indices.len() - 1];
+        let gaps = u64::from(last - first) + 1 - indices.len() as u64;
+        let duplicates = size - indices.len();
+        let row = format!(
+            "{label} kind={kind} files={size} indices={first}..{last} gaps={gaps} duplicates={duplicates}"
+        );
+        *patterns.entry(row).or_insert(0) += 1;
+    }
+    for (row, n) in patterns {
+        writeln!(report, "{n} groups: {row}").unwrap();
+    }
+    report
+}
+
+#[test]
+fn photo_group_report() {
+    let entry = |uri: &str, id: &str, index| {
+        (
+            uri.to_owned(),
+            Some(pb::Metadata {
+                group: Some(pb::metadata::Group {
+                    kind: 7,
+                    identify: id.into(),
+                    index,
+                }),
+                ..Default::default()
+            }),
+        )
+    };
+    let report = photo_groups(&[
+        entry("private/a.INSP", "secret", 3),
+        entry("private/b.insp", "secret", 1),
+        entry("private/c.insp", "secret", 1),
+        entry("elsewhere/a.insp", "secret", 1),
+        entry("private/movie.insv", "secret", 2),
+        entry("private/a.jpg", "", 2),
+        ("private/missing.jpg".into(), None),
+    ]);
+    for expected in [
+        "6 photo entries",
+        "files=3 indices=1..3 gaps=1 duplicates=1",
+        "files=1 indices=1..1",
+        "empty ID",
+        "missing metadata",
+    ] {
+        assert!(report.contains(expected), "{report}");
+    }
+    assert!(!report.contains("secret") && !report.contains("private"));
 }
