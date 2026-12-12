@@ -366,6 +366,17 @@ pub const CHECKED: [(&str, &str); 11] = [
     ("VIDEO_NORMAL", "i_log_switch"),
 ];
 
+/// X6 360 modes verified by USB readback on v1.4.165.
+pub const X6_SWITCHED: [&str; 5] = [
+    "PHOTO_SINGLE",
+    "VIDEO_NORMAL",
+    "PHOTO_INTERVAL",
+    "VIDEO_TIMELAPSE",
+    "VIDEO_TIMESHIFT",
+];
+/// Single photos additionally require PureShot.
+pub const X6_SHOT: [&str; 2] = ["PHOTO_SINGLE", "VIDEO_NORMAL"];
+
 /// The modes a switch to ran on an X5 (360) and read back.
 /// X5 firmware v1.13.21, /CONF 71. Shutter verification is tracked separately.
 pub const SWITCHED: [&str; 12] = [

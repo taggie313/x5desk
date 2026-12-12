@@ -1,0 +1,66 @@
+//! Offline comparison of a saved X6 /CONF against the desktop and USB protocol.
+use cam::conf::{self, Conf, X6_SHOT, X6_SWITCHED};
+
+fn audit(data: &[u8]) -> Result<String, String> {
+    use std::fmt::Write;
+    let cf = Conf::parse(0, data)?;
+    let b = cf
+        .blocks
+        .iter()
+        .find(|b| b.name == "Sphere01F")
+        .ok_or("missing X6 Sphere01F block")?;
+    if b.photo.is_empty() && b.video.is_empty() {
+        return Err("no advertised 360 modes".into());
+    }
+    let mut lines = String::new();
+    for name in b.photo.iter().chain(&b.video) {
+        let m = name.as_str();
+        let status = if b.mode(m).is_none() {
+            "missing mode configuration"
+        } else if let Some(mode) = conf::sub(m) {
+            match (
+                mode.supported_on_x6(),
+                X6_SWITCHED.contains(&m),
+                X6_SHOT.contains(&m),
+            ) {
+                (true, true, true) if m == "PHOTO_SINGLE" => "verified switch and PureShot shutter",
+                (true, true, true) => "verified switch and shutter",
+                (true, true, false) => "verified switch only",
+                (false, false, false) => "protocol name matches, USB write blocked",
+                _ => return Err(format!("{m}: desktop and USB permissions disagree")),
+            }
+        } else {
+            "no matching protocol name"
+        };
+        writeln!(lines, "{m:24} {status}").unwrap();
+    }
+    Ok(lines)
+}
+
+fn main() -> Result<(), String> {
+    let path = std::env::args_os()
+        .nth(1)
+        .ok_or("expected a saved X6 /CONF JSON path")?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    print!("{}", audit(&bytes)?);
+    Ok(())
+}
+
+#[test]
+fn x6_360_modes() {
+    // Only mode names from v37. No camera files or per-device configuration.
+    let data=br#"{"Sphere01F":{
+        "photo_sub_mode":["PHOTO_SINGLE","PHOTO_INTERVAL","PHOTO_STARLAPSE"],
+        "video_sub_mode":["VIDEO_NORMAL","VIDEO_TIMELAPSE","VIDEO_TIMESHIFT","VIDEO_PURE","VIDEO_BULLETTIME","VIDEO_DASHCAM","VIDEO_LOOPRECORDING","VIDEO_SLOW_MOTION"],
+        "PHOTO_SINGLE":{},"PHOTO_INTERVAL":{},"PHOTO_STARLAPSE":{},
+        "VIDEO_NORMAL":{},"VIDEO_TIMELAPSE":{},"VIDEO_TIMESHIFT":{},"VIDEO_PURE":{},
+        "VIDEO_BULLETTIME":{},"VIDEO_DASHCAM":{},"VIDEO_LOOPRECORDING":{},"VIDEO_SLOW_MOTION":{}
+    }}"#;
+    let report = audit(data).unwrap();
+    assert_eq!(report.lines().count(), 11);
+    assert_eq!(report.matches("verified switch and").count(), 2);
+    assert_eq!(report.matches("switch only").count(), 3);
+    assert_eq!(report.matches("USB write blocked").count(), 5);
+    assert!(report.lines().any(|l|l.starts_with("VIDEO_SLOW_MOTION") && l.ends_with("no matching protocol name")));
+    assert!(audit(br#"{"Sphere06C":{}}"#).is_err());
+}

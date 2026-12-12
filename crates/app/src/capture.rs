@@ -845,16 +845,7 @@ impl Capture {
             let mut groups = cards(b);
             if s.x6 {
                 for (_, cards) in &mut groups {
-                    cards.retain(|c| {
-                        matches!(
-                            c.0.as_str(),
-                            "VIDEO_NORMAL"
-                                | "PHOTO_SINGLE"
-                                | "VIDEO_TIMELAPSE"
-                                | "PHOTO_INTERVAL"
-                                | "VIDEO_TIMESHIFT"
-                        )
-                    });
+                    cards.retain(|c| conf::X6_SWITCHED.contains(&c.0.as_str()));
                     for card in cards {
                         card.2 = true;
                     }
@@ -949,7 +940,7 @@ impl Capture {
         let ([main, more], timer, other) = rows(&s, md, &m);
         let y0 = ui.cursor().top();
         viewer::section(ui, false, |ui| {
-            if s.x6 && m != "VIDEO_NORMAL" && m != "PHOTO_SINGLE" {
+            if s.x6 && !conf::X6_SHOT.contains(&m.as_str()) {
                 viewer::text(
                     ui,
                     "Preview only. Capture in this X6 mode is untested.",
@@ -1187,7 +1178,7 @@ impl Capture {
             || (s.both
                 && conf::known(&s.o)
                 && if s.x6 {
-                    matches!(m, "PHOTO_SINGLE" | "VIDEO_NORMAL")
+                    conf::X6_SHOT.contains(&m)
                 } else {
                     conf::SHOT.contains(&m)
                 });

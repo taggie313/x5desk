@@ -147,3 +147,15 @@ shooting and restores normal video or single photo after each switch. The X5 var
 `tools/x6probe` (standalone, not part of the workspace): `cargo run -- <mode> [secs=n] [raw=<hex>]…` from that
 folder, modes `listen`, `x5`, `echo`, `echo-seq`, `hb`; it prints interrupts, outgoing packets and up to 512 bytes per bulk read.
 `cargo test` checks captured heartbeats and the notification layout.
+
+## Offline 360 mode check
+
+Run `cargo run -p cam --example x6_modes -- target/x6-conf.json` with a saved X6
+configuration. This compares the advertised modes in Sphere01F with the desktop's
+verified lists and the USB command filter. It opens no device.
+
+On configuration 37, Single Photo (PureShot) and normal Video have verified capture.
+Interval, Timelapse and TimeShift have verified switches only. Starlapse, Loop Recording,
+PureVideo, Bullet Time and Dashcam have matching protocol names but their USB switches
+remain blocked pending testing. Slow Motion uses `VIDEO_SLOW_MOTION`. Treat the older
+`VIDEO_SLOWMO` enum as unconfirmed. This check covers 360 modes only.

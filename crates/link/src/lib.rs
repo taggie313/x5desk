@@ -309,6 +309,33 @@ pub enum Mode {
     Video(pb::VideoMode),
 }
 
+impl Mode {
+    fn setting(self) -> (pb::Setting, pb::Settings) {
+        let mut o = pb::Settings::default();
+        let t = match self {
+            Mode::Photo(p) => {
+                o.photo_mode = p as i32;
+                pb::Setting::PhotoMode
+            }
+            Mode::Video(v) => {
+                o.video_mode = v as i32;
+                pb::Setting::VideoMode
+            }
+        };
+        (t, o)
+    }
+
+    /// Check the exact USB command against the X6 allowlist without a connection.
+    pub fn supported_on_x6(self) -> bool {
+        let (t, o) = self.setting();
+        let q = pb::WriteSettings {
+            keys: vec![t as i32],
+            settings: Some(o),
+        };
+        x6::supported(code::WRITE_SETTINGS, &q.encode_to_vec())
+    }
+}
+
 pub(crate) type Done = Box<dyn FnOnce(Result<Vec<u8>>) + Send>;
 /// Receive buffers handed back by the I/O thread to the reader threads.
 pub(crate) type Pool = Arc<Mutex<Vec<Vec<u8>>>>;
@@ -755,17 +782,7 @@ impl Camera {
 
     /// Switches the capture mode by setting the photo or video mode.
     pub fn set_mode(&self, m: Mode) -> Pending<pb::WriteSettingsReply> {
-        let mut o = pb::Settings::default();
-        let t = match m {
-            Mode::Photo(p) => {
-                o.photo_mode = p as i32;
-                pb::Setting::PhotoMode
-            }
-            Mode::Video(v) => {
-                o.video_mode = v as i32;
-                pb::Setting::VideoMode
-            }
-        };
+        let (t, o) = m.setting();
         self.set_settings(&[t], o)
     }
 
