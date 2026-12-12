@@ -76,7 +76,10 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 5. Stop live preview and open **Library** to import over USB. Use U-disk to choose between both storage volumes.
 6. Click **Disconnect** before unplugging.
 
-Interval, Timelapse and TimeShift support mode selection only. Other settings are read-only.
+On firmware v1.4.165 the shutter also starts and stops Interval, Starlapse, Timelapse,
+TimeShift, PureVideo, Slow Motion, Bullet Time, Loop Recording and Road Mode (Dashcam).
+Wait for the camera to finish saving before switching modes. Highlight is available in normal Video.
+Slow Motion uses the resolution already selected on the camera.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
@@ -110,7 +113,9 @@ at or below 5% in blue. These are display levels. The overlays stay out of recor
 
 In **Camera → Settings → Capture presets**, pick A or B and save the current settings on this computer.
 Each camera model and 360 shooting mode has its own slots. X5 Single Photo and Video include only
-settings previously verified on the camera. X6 Single Photo currently includes white balance alone.
+settings previously verified on the camera. On the X6, Single Photo, Interval and Starlapse support
+white balance and self-timer. Video, PureVideo and Bullet Time support white balance.
+The camera's current exposure program can limit the available choices.
 The panel lists the values in the slot and shows changes with arrows. **Apply preset** checks the
 camera again and confirms each change by reading it back. If a change fails, earlier changes remain.
 Connecting a camera never applies a preset automatically.

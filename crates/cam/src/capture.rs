@@ -118,6 +118,12 @@ pub struct St {
     pub cap_at: Option<Instant>,
 }
 
+fn same_loop(before: &pb::CaptureStatus, after: &pb::CaptureStatus) -> bool {
+    before.state == pb::CaptureState::LoopRecording as i32
+        && after.state == before.state
+        && after.elapsed > before.elapsed
+}
+
 impl St {
     /// The current value of setting `k` of mode `m` as `/CONF` spells it, if the camera reported it.
     pub fn cur(&self, m: &conf::Mode, k: &str) -> Option<String> {
@@ -432,7 +438,7 @@ impl W {
             } else {
                 !matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear)
             };
-            s.mode = conf::current(&o);
+            s.mode = conf::current_for(&o, s.x6);
             s.o = o;
             // a camera already recording: the elapsed time and highlight marks count from its capture time (s)
             let x = c.capture_status().wait()?;
@@ -684,13 +690,15 @@ impl W {
         if c.is_x6() {
             use pb::Setting::*;
             let o = c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait()?;
-            if o.video_mode != pb::VideoMode::VideoNormal as i32
-                || o.photo_mode != pb::PhotoMode::PhotoNone as i32
+            if !conf::known(&o)
+                || conf::current_for(&o, true).as_ref() != Some(&m)
                 || o.lens != pb::Lens::Both as i32
-                || m != "VIDEO_NORMAL"
+                || !conf::X6_SHOT.contains(&m.as_str())
+                || (conf::photo(&m) && o.video_mode != pb::VideoMode::VideoNone as i32)
+                || (!conf::photo(&m) && o.photo_mode != pb::PhotoMode::PhotoNone as i32)
             {
                 self.load();
-                let why = "Select 360 Video before recording on the X6";
+                let why = "Check the selected 360 capture mode on the X6";
                 self.note(why, true);
                 return Ok(Out::No(why.into()));
             }
@@ -735,7 +743,19 @@ impl W {
         let v = match (shot, on) {
             (Shot::Rec(x), true) => return started(c.start_capture(x).wait(), self),
             (Shot::Lapse(x), true) => return started(c.start_timelapse(x).wait(), self),
-            (Shot::Rec(x), false) => c.stop_capture(x).wait()?,
+            (Shot::Rec(mode), false) => match c.stop_capture(mode).wait() {
+                // A short X6 loop can still be recording after its first stop times out.
+                // Retry once only if the same loop appears to be advancing.
+                Err(link::Error::Timeout) if c.is_x6() && mode == pb::RecordMode::Looprecording => {
+                    let now = c.capture_status().wait()?;
+                    self.cap(now.state, now.elapsed as u64);
+                    if !same_loop(&x, &now) {
+                        return Err(link::Error::Timeout);
+                    }
+                    c.stop_capture(mode).wait()?
+                }
+                result => result?,
+            },
             (Shot::Lapse(x), false) => c.stop_timelapse(x).wait()?,
             _ => return Ok(Out::No(format!("{m}: no recording or timelapse mode"))),
         };

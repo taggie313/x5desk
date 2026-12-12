@@ -484,16 +484,28 @@ fn real_x5_shutters() {
     let Ok(selection) = std::env::var("X5_SHUTTERS") else {
         return;
     };
-    let modes: Vec<_> = selection.split(',').collect();
-    for &m in &modes {
-        assert!(conf::SWITCHED.contains(&m));
+    check_shutters(&selection, false);
+}
+
+#[test]
+fn real_x6_shutters() {
+    if let Ok(selection) = std::env::var("X6_SHUTTERS") {
+        check_shutters(&selection, true);
     }
-    let (c, _events) = Camera::usb().wait().unwrap();
+}
+
+fn check_shutters(selection: &str, x6: bool) {
+    let modes: Vec<_> = selection.split(',').collect();
+    let allowed: &[&str] = if x6 { &conf::X6_SHOT } else { &conf::SWITCHED };
+    assert!(modes.iter().all(|m| allowed.contains(m)));
+    let (c, _events) = if x6 { Camera::x6_usb() } else { Camera::usb() }
+        .wait()
+        .unwrap();
     let id = c
         .settings(&[pb::Setting::Model, pb::Setting::Firmware])
         .wait()
         .unwrap();
-    assert_eq!(id.model, "Insta360 X5");
+    assert_eq!(id.model, if x6 { "Insta360 X6" } else { "Insta360 X5" });
     let (tx, _rx) = mpsc::channel();
     let mut w = W {
         cam: None,
@@ -506,7 +518,7 @@ fn real_x5_shutters() {
     };
     w.cmd(Cmd::Cam(1, Some(c.clone())));
     let original = w.st.mode.clone().unwrap();
-    assert!(conf::known(&w.st.o) && conf::SWITCHED.contains(&original.as_str()));
+    assert!(conf::known(&w.st.o) && allowed.contains(&original.as_str()));
     let check = |s: &St| {
         assert!(s.o.lens == pb::Lens::Both as i32 && s.cap == 0);
         let b = s.o.battery.as_ref().unwrap();
@@ -547,7 +559,10 @@ fn real_x5_shutters() {
             w.load();
             check(&w.st);
             assert_eq!(w.st.mode.as_deref(), Some(m));
-            assert!(conf::known(&w.st.o) && w.st.vals == w.st.mode);
+            assert!(conf::known(&w.st.o));
+            if conf::func(m).is_some() {
+                assert_eq!(w.st.vals, w.st.mode);
+            }
             let shot = conf::shot(m);
             let output = match shot {
                 Shot::Photo(_) => w.act(Cmd::Shoot),
@@ -558,6 +573,7 @@ fn real_x5_shutters() {
                     assert!(started);
                     let secs = match m {
                         "PHOTO_STARLAPSE" => 35,
+                        "VIDEO_LOOPRECORDING" | "VIDEO_DASHCAM" if x6 => 12,
                         "PHOTO_INTERVAL" | "VIDEO_TIMELAPSE" => 12,
                         _ => 4,
                     };
@@ -565,7 +581,11 @@ fn real_x5_shutters() {
                     let status = c.capture_status().wait();
                     let stop = w.act(Cmd::Stop);
                     eprintln!("{m} status {status:?} stop {stop:?}");
-                    assert!(running(status.unwrap().state));
+                    let state = status.unwrap().state;
+                    assert!(running(state));
+                    if m == "VIDEO_SLOW_MOTION" {
+                        assert_eq!(state, pb::CaptureState::SlowmoRecording as i32);
+                    }
                     stop
                 }
                 Shot::None => unreachable!(),
@@ -632,14 +652,32 @@ fn real_x5_controls() {
     let Ok(selection) = std::env::var("X5_CONTROL_CHECK") else {
         return;
     };
+    check_controls(&selection, false);
+}
+
+#[test]
+fn real_x6_controls() {
+    if let Ok(selection) = std::env::var("X6_CONTROL_CHECK") {
+        check_controls(&selection, true);
+    }
+}
+
+fn check_controls(selection: &str, x6: bool) {
     let modes: Vec<_> = selection.split(',').collect();
-    assert!(modes.iter().all(|m| conf::SWITCHED.contains(m)));
-    let (c, _events) = Camera::usb().wait().unwrap();
+    let allowed: &[&str] = if x6 {
+        &conf::X6_SWITCHED
+    } else {
+        &conf::SWITCHED
+    };
+    assert!(modes.iter().all(|m| allowed.contains(m)));
+    let (c, _events) = if x6 { Camera::x6_usb() } else { Camera::usb() }
+        .wait()
+        .unwrap();
     let id = c
         .settings(&[pb::Setting::Model, pb::Setting::Firmware])
         .wait()
         .unwrap();
-    assert_eq!(id.model, "Insta360 X5");
+    assert_eq!(id.model, if x6 { "Insta360 X6" } else { "Insta360 X5" });
     let (tx, _rx) = mpsc::channel();
     let mut w = W {
         cam: None,
@@ -659,7 +697,7 @@ fn real_x5_controls() {
             && s.mode.as_deref() == Some(m)
             && conf::known(&s.o)
     };
-    assert!(ready(&w.st, &original) && conf::SWITCHED.contains(&original.as_str()));
+    assert!(ready(&w.st, &original) && allowed.contains(&original.as_str()));
     eprintln!("{} starting in {original}", id.firmware);
     let mut failures = vec![];
     let mut count = 0;
@@ -682,7 +720,9 @@ fn real_x5_controls() {
             let before = snapshot(&w.st);
             eprintln!("{m} {before:?}");
             let extra = std::env::var("X5_CONTROL_EXTRA").as_deref() == Ok("1");
-            let keys: &[&str] = if extra {
+            let keys: &[&str] = if x6 {
+                &["white_balance", "photography_self_timer"]
+            } else if extra {
                 match m {
                     "PHOTO_STARLAPSE" => {
                         &["exposure_iso", "exposure_shutter_speed", "exposure_bias"]
@@ -773,6 +813,16 @@ fn real_x5_controls() {
                     eprintln!("restore {key} {undo:?}");
                 }
                 w.load();
+                // A timed-out X6 write can leave the changed value in place. Retry
+                // restoration only after confirming the same idle mode and test value.
+                if x6 && ready(&w.st, m) && w.st.cur(md, key).as_ref() == Some(new) {
+                    thread::sleep(Duration::from_millis(800));
+                    w.load();
+                    if ready(&w.st, m) && w.st.cur(md, key).as_ref() == Some(new) {
+                        eprintln!("retry restore {key} {:?}", apply(&mut w, old));
+                        w.load();
+                    }
+                }
                 restored = ready(&w.st, m) && snapshot(&w.st) == before;
                 eprintln!(
                     "checked {m} {key} {old} -> {new} read {got:?} sent {sent:?} preset={} restored={restored}",
@@ -825,4 +875,23 @@ fn instaframe_resolution_guard() {
     st.x6 = false;
     md.name = "VIDEO_NORMAL".into();
     assert_eq!(st.choices(&md, &md.keys[0]).len(), 1);
+}
+
+#[test]
+fn loop_stop_retry_requires_progress() {
+    let status = |elapsed| pb::CaptureStatus {
+        state: pb::CaptureState::LoopRecording as i32,
+        elapsed,
+    };
+    assert!(same_loop(&status(3), &status(14)));
+    assert!(!same_loop(&status(3), &status(3)));
+    assert!(!same_loop(&status(3), &status(1)));
+    assert!(!same_loop(&status(3), &pb::CaptureStatus::default()));
+    assert!(!same_loop(
+        &status(3),
+        &pb::CaptureStatus {
+            state: pb::CaptureState::Recording as i32,
+            elapsed: 14
+        }
+    ));
 }

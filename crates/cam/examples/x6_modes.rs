@@ -58,9 +58,24 @@ fn x6_360_modes() {
     }}"#;
     let report = audit(data).unwrap();
     assert_eq!(report.lines().count(), 11);
-    assert_eq!(report.matches("verified switch and").count(), 2);
-    assert_eq!(report.matches("switch only").count(), 3);
-    assert_eq!(report.matches("USB write blocked").count(), 5);
-    assert!(report.lines().any(|l|l.starts_with("VIDEO_SLOW_MOTION") && l.ends_with("no matching protocol name")));
+    assert_eq!(report.matches("verified switch and").count(), 11);
+    assert_eq!(report.matches("switch only").count(), 0);
+    assert_eq!(report.matches("USB write blocked").count(), 0);
+    let slow = link::pb::Settings {
+        video_mode: link::pb::VideoMode::VideoSlowmo as i32,
+        ..Default::default()
+    };
+    assert_eq!(
+        conf::current_for(&slow, true).as_deref(),
+        Some("VIDEO_SLOW_MOTION")
+    );
+    assert_eq!(
+        conf::current_for(&slow, false).as_deref(),
+        Some("VIDEO_SLOWMO")
+    );
+    assert_eq!(
+        conf::shot("VIDEO_SLOW_MOTION"),
+        conf::Shot::Rec(link::pb::RecordMode::Normal)
+    );
     assert!(audit(br#"{"Sphere06C":{}}"#).is_err());
 }

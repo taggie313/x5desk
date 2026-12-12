@@ -522,7 +522,7 @@ fn guide(p: Page) -> Guide {
                 ),
                 (
                     "Capture presets",
-                    "Under Settings, choose A or B and save the current settings locally. Slots are separate for each model and 360 mode. X5 Single Photo and Video include verified settings. X6 Single Photo includes white balance only. Review the arrows before choosing Apply preset. If a change fails, earlier changes remain.",
+                    "Under Settings, choose A or B and save the current settings locally. Slots are separate for each model and 360 mode. X5 Single Photo and Video include verified settings. X6 Photo, Interval and Starlapse include white balance and self-timer. X6 Video, PureVideo and Bullet Time include white balance. Review the arrows before choosing Apply preset. If a change fails, earlier changes remain.",
                 ),
                 (
                     "Shooting",

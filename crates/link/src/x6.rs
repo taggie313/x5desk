@@ -83,23 +83,49 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             };
             let Some(params) = q.params else { return false };
             let w = params.white_balance;
-            q.keys == [pb::Param::WhiteBalance as i32]
-                && q.profile == pb::Profile::PhotoSingle as i32
-                && (w == 0 || (2000..=10000).contains(&w) && w % 200 == 0)
-                && params
-                    == pb::Params {
-                        white_balance: w,
-                        ..Default::default()
-                    }
-                && q.encode_to_vec() == body
+            use pb::Profile::{
+                PhotoInterval, PhotoSingle, PhotoStarlapse, VideoBullettime, VideoNormal, VideoPure,
+            };
+            let Ok(profile) = pb::Profile::try_from(q.profile) else {
+                return false;
+            };
+            let photo = matches!(profile, PhotoSingle | PhotoInterval | PhotoStarlapse);
+            let video = matches!(profile, VideoNormal | VideoPure | VideoBullettime);
+            if q.encode_to_vec() != body {
+                return false;
+            }
+            match q.keys.as_slice() {
+                [k] if *k == pb::Param::WhiteBalance as i32 => {
+                    (photo || video)
+                        && (w == 0 || (2000..=10000).contains(&w) && w % 200 == 0)
+                        && params
+                            == pb::Params {
+                                white_balance: w,
+                                ..Default::default()
+                            }
+                }
+                [k] if *k == pb::Param::Timer as i32 => {
+                    photo
+                        && matches!(params.timer, 0 | 3 | 5 | 10 | 15)
+                        && params
+                            == pb::Params {
+                                timer: params.timer,
+                                ..Default::default()
+                            }
+                }
+                _ => false,
+            }
         }
-        START_RECORDING => body == [8, 1],
-        STOP_RECORDING => body == [16, 1],
+        START_RECORDING => matches!(body, [8, 1 | 2 | 4 | 6 | 11 | 12]),
+        STOP_RECORDING => matches!(body, [16, 1 | 2 | 4 | 6 | 11 | 12]),
+        START_LAPSE | STOP_LAPSE => matches!(body, [8, 1 | 2 | 5]),
         // Single photo / normal video are zero. Nonzero values use the
-        // varint tags for Settings fields 40 (interval) and 41 (timelapse, TimeShift).
+        // varint tags for Settings fields 40 (photo) and 41 (video).
         WRITE_SETTINGS => matches!(
             body,
-            [8, 40 | 41, 18, 0] | [8, 40, 18, 3, 192, 2, 2] | [8, 41, 18, 3, 200, 2, 2 | 4]
+            [8, 40 | 41, 18, 0]
+                | [8, 40, 18, 3, 192, 2, 2 | 7]
+                | [8, 41, 18, 3, 200, 2, 1 | 2 | 4 | 6 | 9 | 11 | 14]
         ),
         _ => false,
     }
@@ -124,14 +150,37 @@ fn control_subset() {
     assert!(!supported(WRITE_PARAMS, &q.encode_to_vec()));
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 3, 192, 2, 2]));
     assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 4]));
-    assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 14]));
+    assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 3, 200, 2, 15]));
     assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 0]));
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 0]));
     assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 0, 24, 1]));
     assert!(!supported(WRITE_SETTINGS, &[8, 12, 18, 0]));
     assert!(supported(START_RECORDING, &[8, 1]));
     assert!(supported(STOP_RECORDING, &[16, 1]));
-    assert!(!supported(START_RECORDING, &[8, 11]));
+    assert!(!supported(START_RECORDING, &[8, 13]));
+    for mode in [1, 2, 4, 6, 11, 12] {
+        assert!(supported(START_RECORDING, &[8, mode]));
+        assert!(supported(STOP_RECORDING, &[16, mode]));
+        assert!(!supported(STOP_RECORDING, &[8, mode]));
+    }
+    for method in [START_LAPSE, STOP_LAPSE] {
+        for mode in [1, 2, 5] {
+            assert!(supported(method, &[8, mode]));
+        }
+        assert!(!supported(method, &[8, 3]));
+        assert!(!supported(method, &[8, 2, 16, 0]));
+    }
+    q.keys = vec![pb::Param::Timer as i32];
+    q.params = Some(pb::Params {
+        timer: 3,
+        ..Default::default()
+    });
+    assert!(supported(WRITE_PARAMS, &q.encode_to_vec()));
+    q.profile = pb::Profile::VideoNormal as i32;
+    assert!(!supported(WRITE_PARAMS, &q.encode_to_vec()));
+    q.profile = pb::Profile::PhotoInterval as i32;
+    q.params.as_mut().unwrap().timer = 123;
+    assert!(!supported(WRITE_PARAMS, &q.encode_to_vec()));
     for method in [
         DELETE_FILES,
         ERASE,

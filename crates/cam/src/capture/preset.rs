@@ -14,7 +14,7 @@ pub struct Preset {
 
 fn checked(x6: bool, mode: &str, key: &str) -> bool {
     if x6 {
-        mode == "PHOTO_SINGLE" && key == "white_balance"
+        conf::x6_checked(mode, key)
     } else {
         conf::CHECKED.contains(&(mode, key))
     }
@@ -223,7 +223,7 @@ fn simulated_preset() {
     w.st.x6 = true;
     assert_eq!(
         w.st.preset().unwrap().values.keys().collect::<Vec<_>>(),
-        ["white_balance"]
+        ["photography_self_timer", "white_balance"]
     );
     w.st.both = false;
     assert!(w.st.preset().is_none());

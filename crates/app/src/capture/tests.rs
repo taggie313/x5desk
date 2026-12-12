@@ -2154,3 +2154,39 @@ fn x6_record(c: &mut Capture) {
     }
     assert!(recording && note.is_some_and(|(s, e)| !e && s.starts_with("recorded ")));
 }
+
+#[test]
+fn x6_verified_settings_require_current_values() {
+    let cf = conf::Conf::parse(
+        37,
+        br#"{"Sphere01F":{
+        "photo_sub_mode":["PHOTO_INTERVAL"],"video_sub_mode":[],"live_sub_mode":[],
+        "PHOTO_INTERVAL":{
+            "photography_self_timer":{"depend_on":[],"list":{"default":["0","3","5"]}},
+            "white_balance":{"depend_on":[],"list":{"default":["0","5000"]}},
+            "exposure_bias":{"depend_on":[],"list":{"default":["0","0.3"]}}
+        }
+    }}"#,
+    )
+    .unwrap();
+    let m = "PHOTO_INTERVAL";
+    let md = cf.block(true).unwrap().mode(m).unwrap();
+    let mut s = St {
+        x6: true,
+        both: true,
+        mode: Some(m.into()),
+        ..Default::default()
+    };
+    let ([main, _], timer, _) = rows(&s, md, m);
+    assert!(!timer.unwrap().wired && main.iter().all(|r| !r.wired));
+    s.vals = s.mode.clone();
+    let ([main, _], timer, _) = rows(&s, md, m);
+    assert!(timer.unwrap().wired);
+    assert_eq!(
+        main.iter()
+            .filter(|r| r.wired)
+            .map(|r| r.k.as_str())
+            .collect::<Vec<_>>(),
+        ["white_balance"]
+    );
+}

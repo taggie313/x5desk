@@ -367,7 +367,13 @@ pub const CHECKED: [(&str, &str); 11] = [
 ];
 
 /// X6 360 modes verified by USB readback on v1.4.165.
-pub const X6_SWITCHED: [&str; 5] = [
+pub const X6_SWITCHED: [&str; 11] = [
+    "VIDEO_SLOW_MOTION",
+    "PHOTO_STARLAPSE",
+    "VIDEO_PURE",
+    "VIDEO_DASHCAM",
+    "VIDEO_BULLETTIME",
+    "VIDEO_LOOPRECORDING",
     "PHOTO_SINGLE",
     "VIDEO_NORMAL",
     "PHOTO_INTERVAL",
@@ -375,7 +381,26 @@ pub const X6_SWITCHED: [&str; 5] = [
     "VIDEO_TIMESHIFT",
 ];
 /// Single photos additionally require PureShot.
-pub const X6_SHOT: [&str; 2] = ["PHOTO_SINGLE", "VIDEO_NORMAL"];
+pub const X6_SHOT: [&str; 11] = X6_SWITCHED;
+
+/// Settings verified by changing, reading back and restoring on X6 360 profiles.
+pub fn x6_checked(mode: &str, key: &str) -> bool {
+    match key {
+        "white_balance" => matches!(
+            mode,
+            "PHOTO_SINGLE"
+                | "PHOTO_INTERVAL"
+                | "PHOTO_STARLAPSE"
+                | "VIDEO_NORMAL"
+                | "VIDEO_PURE"
+                | "VIDEO_BULLETTIME"
+        ),
+        "photography_self_timer" => {
+            matches!(mode, "PHOTO_SINGLE" | "PHOTO_INTERVAL" | "PHOTO_STARLAPSE")
+        }
+        _ => false,
+    }
+}
 
 /// The modes a switch to ran on an X5 (360) and read back.
 /// X5 firmware v1.13.21, /CONF 71. Shutter verification is tracked separately.
@@ -720,6 +745,7 @@ pub fn sub(mode: &str) -> Option<Sub> {
     use pb::{PhotoMode as P, VideoMode as V};
     Some(match mode {
         "VIDEO_LIVING_MODE_PANO" | "VIDEO_LIVING_MODE_WIDE" => Sub::Video(V::VideoLive),
+        "VIDEO_SLOW_MOTION" => Sub::Video(V::VideoSlowmo),
         m if photo(m) => Sub::Photo(P::from_str_name(m)?),
         m => Sub::Video(V::from_str_name(m)?),
     })
@@ -734,6 +760,15 @@ pub fn current(o: &pb::Settings) -> Option<String> {
         V::VideoLive => "VIDEO_LIVING_MODE_PANO".into(),
         v => v.as_str_name().into(),
     })
+}
+
+/// X6 firmware names the existing VideoSlowmo wire value differently in /CONF.
+pub fn current_for(o: &pb::Settings, x6: bool) -> Option<String> {
+    if x6 && o.video_mode == pb::VideoMode::VideoSlowmo as i32 {
+        Some("VIDEO_SLOW_MOTION".into())
+    } else {
+        current(o)
+    }
 }
 
 /// What the shutter does in a mode.
@@ -755,6 +790,8 @@ pub fn shot(mode: &str) -> Shot {
         "PHOTO_INTERVAL" => Shot::Lapse(L::Interval),
         "PHOTO_STARLAPSE" => Shot::Lapse(L::Starlapse),
         "VIDEO_TIMELAPSE" => Shot::Lapse(L::Video),
+        // X6 uses the normal start/stop command after switching to slow motion.
+        "VIDEO_SLOW_MOTION" => Shot::Rec(C::Normal),
         "VIDEO_BULLETTIME" => Shot::Rec(C::Bullettime),
         "VIDEO_HDR" => Shot::Rec(C::Hdr),
         "VIDEO_TIMESHIFT" => Shot::Rec(C::Timeshift),
@@ -790,6 +827,7 @@ pub fn label(mode: &str) -> &str {
         "VIDEO_GIMBAL" => "InstaFrame",
         "VIDEO_TIMELAPSE" => "Timelapse",
         "VIDEO_TIMESHIFT" => "TimeShift",
+        "VIDEO_SLOW_MOTION" => "Slow Motion",
         "VIDEO_BULLETTIME" => "Bullet Time",
         "VIDEO_DASHCAM" => "Road Mode",
         "VIDEO_LOOPRECORDING" => "Loop Recording",
@@ -1070,7 +1108,7 @@ fn real_mode_roundtrip() {
     assert_eq!(original.model, format!("Insta360 {model}"));
     assert_eq!(original.lens, pb::Lens::Both as i32);
     assert!(known(&original));
-    let initial = current(&original).unwrap();
+    let initial = current_for(&original, model == "X6").unwrap();
     eprintln!("initial {initial} firmware {}", original.firmware);
     assert!(
         matches!(initial.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL")
@@ -1093,12 +1131,12 @@ fn real_mode_roundtrip() {
         if !known(&o) || o.lens != pb::Lens::Both as i32 {
             return Err(link::Error::Desync);
         }
-        current(&o).ok_or(link::Error::Desync)
+        current_for(&o, model == "X6").ok_or(link::Error::Desync)
     };
     let modes: &[&str] = if model == "X5" {
         &SWITCHED
     } else {
-        &["PHOTO_INTERVAL", "VIDEO_TIMELAPSE", "VIDEO_TIMESHIFT"]
+        &X6_SWITCHED
     };
     for &m in modes {
         if m == initial {

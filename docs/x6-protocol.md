@@ -98,8 +98,37 @@ can differ. A random starting request ID reduces the chance of accepting a stale
 | 3 | 360 Single Photo, PureShot | empty success reply followed by a new .insp in the album |
 | 60 | highlight during normal recording | mark present in record 10 after stop |
 
-The Camera screen uses `Camera::x6_usb` and skips clock sync. The camera returned the selected mode
-for Interval, Timelapse and TimeShift. The test restored Single Photo after each. Their shutters remain disabled.
+The Camera screen uses `Camera::x6_usb` and skips clock sync.
+
+### Additional live checks on 2026-12-12
+
+On v1.4.165, /CONF 37, the following 360 modes switched, reported an active capture,
+saved media and returned to idle. The starting mode was Single Photo.
+
+| Mode | Settings key and value | Start and stop | Observed output |
+|---|---|---|---|
+| Interval | 40 = 2 | Lapse 2 | INSP |
+| Starlapse | 40 = 7 | Lapse 5 | MP4 and companions |
+| Timelapse | 41 = 2 | Lapse 1 | INSV and LRV |
+| TimeShift | 41 = 4 | Recording 4 | INSV and LRV |
+| PureVideo | 41 = 11 | Recording 11 | INSV and LRV |
+| Bullet Time | 41 = 1 | Recording 2 | INSV and LRV |
+| Loop Recording | 41 = 6 | Recording 6 | INSV and LRV |
+| Road Mode (Dashcam) | 41 = 14 | Recording 12 | INSV and LRV |
+| Slow Motion | 41 = 9 | Recording 1 | INSV, 200 fps on both lens streams |
+
+Slow Motion uses `VIDEO_SLOW_MOTION` in /CONF and `VIDEO_SLOWMO` on the wire. The normal
+record command in this mode produced capture state 22 and 1,061 frames per lens over 5.305 s.
+The stop URI arrived before idle. No parameter profile has been verified for this mode.
+
+One short Loop Recording stop timed out with recording still active. A second stop recovered
+the clip. The worker retries once only for an X6 loop timeout with a fresh Loop Recording
+state and advancing elapsed time. A 12-second test stopped normally.
+
+White balance (Auto → 5000 K → Auto) and timer (5 → 3 → 5 s) read back in Single Photo,
+Interval and Starlapse. White balance also read back in Video, PureVideo and Bullet Time.
+One PureVideo restore timed out and needed a new session to restore Auto. A subsequent
+preset test completed all nine changes and restorations. Keep other parameter writes disabled.
 
 ### USB imports
 
@@ -117,7 +146,11 @@ Annex-B HEVC with VPS/SPS/PPS in band. Kind 0x30 contains 56-byte IMU samples. T
 Notification 8234 reported 2048 × 1024, crop 7680 on a 7744 calibration side. Setting 170 provided v6 calibration.
 On macOS the GPU viewer showed about 23 fps in single photo mode and 30 fps in normal video. The preview kept
 running across both switches. A four-second recording returned a file URI and the camera returned to idle.
-The test restored single photo mode. Other resolutions and special capture modes remain untested.
+The test restored Single Photo. In a second seven-second run with guides, histogram,
+waveform and zebras enabled, 157 pictures were shown at 22.4 fps, with five decoded
+pictures dropped and no packets lost. One multi-file transfer timed out. Reopening USB
+per file worked for the capture checks. The Interval INSP stitched and exported at
+15,520 × 7,760. The Starlapse MP4 reported 7,680 × 3,840 at 30 fps.
 
 ### Hardware checks
 
@@ -140,7 +173,7 @@ shooting and restores normal video or single photo after each switch. The X5 var
 ## Not known yet
 
 - Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
-- Advanced parameter changes, capture in additional modes and separate internal storage selection over USB.
+- Other parameter changes, single-lens capture and separate internal storage selection over USB.
 
 ## The probe
 
@@ -154,8 +187,16 @@ Run `cargo run -p cam --example x6_modes -- target/x6-conf.json` with a saved X6
 configuration. This compares the advertised modes in Sphere01F with the desktop's
 verified lists and the USB command filter. It opens no device.
 
-On configuration 37, Single Photo (PureShot) and normal Video have verified capture.
-Interval, Timelapse and TimeShift have verified switches only. Starlapse, Loop Recording,
-PureVideo, Bullet Time and Dashcam have matching protocol names but their USB switches
-remain blocked pending testing. Slow Motion uses `VIDEO_SLOW_MOTION`. Treat the older
-`VIDEO_SLOWMO` enum as unconfirmed. This check covers 360 modes only.
+All 11 advertised 360 modes on configuration 37 have verified switches and shutters.
+Single Photo requires PureShot. No single-lens modes were tested.
+
+### Repeating the checks
+
+Use `tools/camera-test` to keep the Mac display awake while Cargo runs. Use one camera
+client at a time. The shutter command records real media and leaves it on the card.
+The controls command changes and restores settings. Check the log for each readback.
+
+```sh
+X6_SHUTTERS=VIDEO_SLOW_MOTION,PHOTO_INTERVAL tools/camera-test -p cam --lib real_x6_shutters -- --nocapture
+X6_CONTROL_CHECK=PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE,VIDEO_NORMAL,VIDEO_PURE,VIDEO_BULLETTIME tools/camera-test -p cam --lib real_x6_controls -- --nocapture
+```

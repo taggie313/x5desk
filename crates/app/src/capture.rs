@@ -942,7 +942,12 @@ impl Capture {
         let Some(md) = b.mode(&m) else {
             return say(ui, &tr!("/CONF has no mode {m}", m));
         };
-        let ([main, more], timer, other) = rows(&s, md, &m);
+        let ([main, more], timer, other) = if s.x6 && conf::func(&m).is_none() {
+            // No known parameter profile for Slow Motion. Avoid showing stale settings.
+            Default::default()
+        } else {
+            rows(&s, md, &m)
+        };
         let y0 = ui.cursor().top();
         viewer::section(ui, false, |ui| {
             if s.x6 && !conf::X6_SHOT.contains(&m.as_str()) {
@@ -970,6 +975,14 @@ impl Capture {
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
+            if s.x6 && m == "VIDEO_SLOW_MOTION" {
+                viewer::text(
+                    ui,
+                    "Slow Motion uses the settings selected on the camera.",
+                    13.0,
+                    SECOND,
+                );
+            }
             if let Some(now) = s.preset()
                 && let Some(values) = self.presets.ui(ui, &now)
             {
@@ -1605,7 +1618,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             _ => cur(k),
         };
         let ok = if s.x6 {
-            m == "PHOTO_SINGLE" && k == "white_balance"
+            conf::x6_checked(m, k)
         } else {
             CHECKED.contains(&(m, k))
         };
