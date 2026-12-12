@@ -7,6 +7,8 @@
 //   raw=<hex>     send these bytes once, then listen; repeatable `raw=` args go out in order, 300 ms apart
 // See docs/x6-protocol.md for what these showed.
 // secs=<n> how long to run (default 6). Every byte in and out is printed, bulk 0x81 and interrupt 0x82.
+mod ucd2;
+
 use nusb::{MaybeFuture, transfer::{Buffer, Bulk, In, Interrupt, Out}};
 use std::time::{Duration, Instant};
 
@@ -111,7 +113,7 @@ fn main() {
             send(HB, "X5 HB");
             hb = Instant::now();
         }
-        if mode == "hb" && hb.elapsed() >= Duration::from_secs(1) {
+        if mode == "hb" && (seq == 1 || hb.elapsed() >= Duration::from_secs(1)) {
             let p = ucd2_empty(5, seq as u8);
             seq += 1;
             send(&p, "UCD2 HB, computed");
@@ -142,6 +144,11 @@ fn main() {
                     println!("{} <- {} bytes (total {total})", ts(), c.buffer.len());
                     print!("{}", hex(&c.buffer[..c.buffer.len().min(512)]));
                     if c.buffer.starts_with(b"UCD2") {
+                        match ucd2::decode(&c.buffer) {
+                            Ok(ucd2::Packet::Heartbeat(_)) => {}
+                            Ok(packet) => println!("{} {packet:?} (check unverified)", ts()),
+                            Err(e) => println!("{} {e}", ts()),
+                        }
                         last = Some(c.buffer.to_vec());
                         if mode == "echo" {
                             let b = c.buffer.to_vec();

@@ -32,34 +32,47 @@ offset  size  field
 5       1     header length, 0x0c (12)
 6       1     type
 7       1     counter, wraps at 256
-8       4     payload length, u32 LE (guess: 0 in every heartbeat; 15 in the one type-04 packet seen)
-12      4     check, u32 LE
-16      n     payload
+8       4     payload length n, u32 LE
+12      n     payload
+12+n    4     trailing check
 ```
 
-**Check.** CRC-32 with polynomial `0x04c11db7`, MSB first, over the 12 header bytes followed by 12 more bytes that
-never go over the wire, stored little-endian. The init, final XOR and those 12 bytes fold into one constant:
-`check = crc_linear(header ‖ 0×12) ^ 0x82356c85`. This was fitted on one heartbeat and then matched all 1961 heartbeats
-captured, across every counter value. It does **not** match the single type-04 packet seen, so the check probably also
-covers the payload, or that packet's header differs.
+**Heartbeats.** The 4-byte check at offset 12 of a heartbeat is consistent with CRC-32, polynomial
+`0x04c11db7`, MSB first, stored little-endian. The fitted expression
+`check = crc_linear(header ‖ 0×12) ^ 0x82356c85` matched 1961 captured heartbeats across all counter values.
+The check for nonempty packets is still unknown. Earlier notes mistook the first four payload bytes for the check.
+
+**Notifications.** On 2026-12-11, sending a heartbeat as soon as the X6 appeared in Control with Android mode
+yielded two complete type-04 packets. Both fit the X5's nine-byte message prefix (`crates/link/src/wire.rs`):
+little-endian method, content type 2, little-endian ID with direction and end bits set, two zero bytes.
+The method names below are from the X5 mapping. The meanings of individual protobuf fields on X6 are unverified.
+
+| Counter | Payload bytes | Method | Protobuf body | Trailer bytes |
+|---|---|---|---|---|
+| 5 | 13 | 8198 (card) | `08 00 10 03` | `f6 b8 b0 42` |
+| 6 | 11 | 8219 (posture) | `08 03` | `a2 81 c5 b9` |
+
+Complete test vectors are in `tools/x6probe/src/ucd2.rs`. The two counters are consecutive despite intervening
+heartbeats, consistent with independent sequences. The earlier partial 31-byte capture starts with method 8195
+(battery) under this interpretation.
 
 ## Behaviour
 
 - With nothing sent, bulk IN stays silent.
-- Any bulk write starts a heartbeat stream: one type-05 packet a second, its counter restarting at 1 on each new
+- On a responsive connection a bulk write starts a heartbeat stream: one type-05 packet a second, its counter restarting at 1 on each new
   connection (the first packet read may be one left over from the previous connection). The X5's 7-byte heartbeat,
   its SYNC and random bytes all start it.
 - A host heartbeat with a correct check (type 05, any counter, no payload) gets one type-05 reply about 10 ms later,
   on top of the camera's own once-a-second ticks. Echoing the camera's packets back makes a ping-pong at about
   8 ms per round trip.
 - Packets with a wrong check, and non-`UCD2` bytes, get no reply of their own.
-- One type-04 packet (31 bytes) came once, after the X5's 7-byte heartbeat, and could not be reproduced; only its
-  first 16 bytes were kept: `55 43 44 32 01 0c 04 1d 0f 00 00 00 03 20 02 92`.
+- On one connection, passive listening followed by heartbeat writes produced interrupt status but no bulk replies
+  across four runs. Reconnecting and sending a heartbeat immediately worked. The cause is unknown. The probe's
+  `hb` mode now sends immediately, then once per second.
 
 ## Not known yet
 
-- The packet type and payload that open a session (the X5's sync), and anything after it: requests, responses,
-  notifications, stream data.
+- How the host opens a session and how requests, responses and stream data are framed.
 - How payloads are covered by the check.
 - What `0x82` reports.
 
@@ -69,5 +82,5 @@ Insta360's own app talking to an X6 is the safe way to learn the session handsha
 ## The probe
 
 `tools/x6probe` (standalone, not part of the workspace): `cargo run -- <mode> [secs=n] [raw=<hex>]…` from that
-folder, modes `listen`, `x5`, `echo`, `echo-seq`, `hb`; it prints every byte in and out on both IN endpoints.
-`cargo test` checks the CRC against packets the camera sent.
+folder, modes `listen`, `x5`, `echo`, `echo-seq`, `hb`; it prints interrupts, outgoing packets and up to 512 bytes per bulk read.
+`cargo test` checks captured heartbeats and the notification layout.
