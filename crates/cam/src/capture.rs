@@ -155,6 +155,7 @@ pub enum VideoOption {
     Sharpness(u32),
     Hdr(bool),
     Zoom(u8),
+    Dolby(bool),
 }
 
 impl VideoOption {
@@ -172,6 +173,13 @@ impl VideoOption {
                 P::Hdr,
                 V {
                     hdr: on,
+                    ..V::default()
+                },
+            ),
+            Self::Dolby(on) => (
+                P::ColorMode,
+                V {
+                    color_mode: Some(if on { 5 } else { 2 }),
                     ..V::default()
                 },
             ),
@@ -247,6 +255,11 @@ impl St {
                 Some(Sharpness(p.sharpness))
             }
             (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
+            (pb::Lens::Front | pb::Lens::Rear, 24, Dolby(_)) if !self.both => match p.color_mode {
+                Some(2) => Some(Dolby(false)),
+                Some(5) => Some(Dolby(true)),
+                _ => None,
+            },
             (pb::Lens::Rear, 24, Zoom(10 | 12)) => [10, 12]
                 .into_iter()
                 .find(|&v| conf::same(p.zoom, f64::from(v) / 10.))
@@ -931,7 +944,12 @@ impl W {
             }
         }
         if s.x6 && m == "VIDEO_NORMAL" {
-            for k in [pb::Param::Sharpness, pb::Param::Hdr, pb::Param::Zoom] {
+            for k in [
+                pb::Param::Sharpness,
+                pb::Param::Hdr,
+                pb::Param::Zoom,
+                pb::Param::ColorMode,
+            ] {
                 if !ts.contains(&k) {
                     ts.push(k)
                 }

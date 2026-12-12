@@ -18,6 +18,7 @@ message Params {
   Aspect aspect                    = 30;
   Resolution resolution            = 31;
   Fov fov                          = 33;
+  optional uint32 color_mode = 35; // X6 IQ codes differ from legacy color modes.
   uint32 speed                     = 37;
   uint32 white_balance             = 39;
   PhotoResolution photo_resolution = 40;
@@ -78,6 +79,7 @@ enum Param {
   PARAM_ASPECT           = 30;
   PARAM_RESOLUTION       = 31;
   PARAM_FOV              = 33;
+  PARAM_COLOR_MODE       = 35;
   PARAM_SPEED            = 37;
   PARAM_WHITE_BALANCE    = 39;
   PARAM_PHOTO_RESOLUTION = 40;

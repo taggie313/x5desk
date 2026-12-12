@@ -1197,13 +1197,27 @@ fn x6_video_options_require_current_reported_fields() {
     ];
     assert_eq!(s.video_option(Zoom(10)), Some(Zoom(12)));
     assert_eq!(s.video_option(Zoom(11)), None);
+    s.po.color_mode = Some(2);
+    assert_eq!(s.video_option(Dolby(true)), None);
+    s.param_keys.push(P::ColorMode as i32);
+    assert_eq!(s.video_option(Dolby(true)), Some(Dolby(false)));
+    s.po.color_mode = Some(1);
+    assert_eq!(s.video_option(Dolby(true)), None);
+    s.po.color_mode = Some(5);
     s.cap = 1;
+    assert_eq!(s.video_option(Dolby(false)), None);
+
     assert_eq!(s.video_option(Zoom(10)), None);
     s.cap = 0;
     s.o.lens = Front as i32;
+    assert_eq!(s.video_option(Dolby(false)), Some(Dolby(true)));
+    s.po.resolution = 23;
+    assert_eq!(s.video_option(Dolby(false)), None);
+    s.po.resolution = 24;
     assert_eq!(s.video_option(Zoom(10)), None);
     s.o.lens = Both as i32;
     s.both = true;
+    assert_eq!(s.video_option(Dolby(false)), None);
     assert_eq!(s.video_option(Hdr(true)), None);
     s.po.resolution = 402;
     assert_eq!(s.video_option(Hdr(true)), Some(Hdr(false)));
@@ -1212,6 +1226,60 @@ fn x6_video_options_require_current_reported_fields() {
     assert_eq!(s.video_option(Sharpness(2)), Some(Sharpness(0)));
     s.vals = None;
     assert_eq!(s.video_option(Hdr(true)), None);
+}
+
+#[test]
+fn real_x6_color() {
+    if std::env::var("X6_COLOR").as_deref() != Ok("1") {
+        return;
+    }
+    use VideoOption::Dolby;
+    use pb::Lens::{Front, Rear};
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    let start = w.st.o.lens();
+    assert!(matches!(start, Front | Rear));
+    assert_eq!(w.st.video_option(Dolby(true)), Some(Dolby(false)));
+    let mut ok = true;
+    for lens in [start, if start == Rear { Front } else { Rear }] {
+        if lens != start && !matches!(w.act(Cmd::Lens(1, lens)), Out::Sent(_)) {
+            ok = false;
+            break;
+        }
+        if w.st.video_option(Dolby(true)) != Some(Dolby(false)) {
+            ok = false;
+            break;
+        }
+        for on in [true, false] {
+            let result = w.act(Cmd::VideoOption(1, lens, Dolby(!on), Dolby(on)));
+            w.load();
+            eprintln!(
+                "{lens:?} Dolby={on} {result:?} read {:?}",
+                w.st.po.color_mode
+            );
+            ok &= matches!(result, Out::Sent(_)) && w.st.video_option(Dolby(on)) == Some(Dolby(on));
+        }
+        if !ok {
+            break;
+        }
+    }
+    if w.st.o.lens() != start {
+        w.act(Cmd::Lens(1, start));
+    }
+    w.load();
+    ok &= w.st.o.lens() == start && w.st.video_option(Dolby(false)) == Some(Dolby(false));
+    c.close().wait().unwrap();
+    assert!(ok);
 }
 
 #[test]

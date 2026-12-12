@@ -115,8 +115,10 @@ While idle, select any listed rate when already in one of the supported settings
 The 30 and 60 settings record at 29.97 and 59.94 fps.
 Rear standard Video at 4K30 reports 1× and 1.2× zoom settings while idle.
 During recording, the saved MP4 did not reliably follow changes to that setting.
-PureVideo offers white balance. **More settings and camera options** lists the
-image profiles and other choices the firmware advertises. These are read-only.
+In idle single-lens standard Video at 4K30, use **Image profile** to choose
+**Normal** or **Dolby Vision** on either lens. The app reads back the result.
+PureVideo offers white balance. **More settings and camera options** also
+lists read-only choices advertised by the firmware.
 
 ### X6 exposure and recording
 

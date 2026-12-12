@@ -1149,6 +1149,10 @@ impl Capture {
                         (Sharpness(2), "2"),
                     ],
                 );
+                option(
+                    "Image profile",
+                    &[(Dolby(false), "Normal"), (Dolby(true), "Dolby Vision")],
+                );
                 option("HDR flag", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
                 option(
                     "Camera zoom setting",

@@ -170,6 +170,14 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
+            if normal && key(P::ColorMode) {
+                return matches!(params.color_mode, Some(2 | 5))
+                    && params
+                        == pb::Params {
+                            color_mode: params.color_mode,
+                            ..Default::default()
+                        };
+            }
             if normal && key(P::Zoom) {
                 return matches!(params.zoom, 1.0 | 1.2)
                     && params
@@ -499,7 +507,31 @@ fn pro_write_boundaries() {
         assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
         assert!(!ok(F::VideoNormal, &[P::Resolution], v));
     }
+    for color_mode in [None, Some(0), Some(1), Some(3), Some(4), Some(6)] {
+        assert!(!ok(
+            F::VideoNormal,
+            &[P::ColorMode],
+            V {
+                color_mode,
+                ..V::default()
+            }
+        ));
+    }
     for (key, p) in [
+        (
+            P::ColorMode,
+            V {
+                color_mode: Some(2),
+                ..V::default()
+            },
+        ),
+        (
+            P::ColorMode,
+            V {
+                color_mode: Some(5),
+                ..V::default()
+            },
+        ),
         (
             P::Zoom,
             V {

@@ -341,7 +341,7 @@ unit. Check the readback after a write timeout before considering another change
 
 The offline mode report lists settings common to the saved configuration and tested
 profiles. Actual choices also depend on current values. Other firmware remains unverified.
-Unmapped controls include X6 IQ color modes, bitrate, independent lens exposure,
+Unmapped controls include additional IQ profiles, bitrate, independent lens exposure,
 camera-side subject tracking and additional resolutions.
 
 The Camera joystick, field of view and person follower operate on the desktop
@@ -369,11 +369,6 @@ The X5 I-Log and Active HDR flags have not been established as X6 equivalents.
   accepted 60 → 300 → 60 in both modes and Starlapse, but 60 is absent
   from the configuration lists. A real Timelapse with value 60 still recorded
   at 70 seconds elapsed. An explicit stop saved the INSV. Leave duration read-only.
-- Single-lens standard Video field 35 changed from 1 to 2. Attempts to
-  restore 1 acknowledged but still reported 2, including with preview on.
-  Field 18 still reports Standard. Rear 4K30 recordings from before and
-  after the change both carried Main 10 BT.709 tags. The connection between field 35 and the
-  X6 IQ profiles is unknown. Leave these writes disabled.
 - To repeat the worker checks, start in idle Rear Single Photo with standard
   Video in rear 4K30 and panoramic 8K50 Auto. Each test changes settings and
   attempts to restore them. Run separately.
@@ -393,4 +388,58 @@ card. The third reads at least two local camera originals and exports into a tem
 X6_CONTROL_CHECK=VIDEO_NORMAL,PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE X6_PRO_CHECK=1 tools/camera-test -p cam --lib real_x6_controls -- --nocapture
 X6_PREVIEW=1 X6_SEQUENCE=1 X5_CAMERA_SECS=5 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
 X6_BATCH=/absolute/path/to/photos tools/camera-test -p app --bin x5desk real_panorama_batch -- --nocapture
+```
+
+
+## Color profiles and restart checks (X6 v1.4.165, CONF 37, 2026-12-12)
+
+A full power cycle left the standard Video reply byte-for-byte unchanged.
+The earlier concern that field 35 was stuck at 2 is resolved. At single-lens
+4K30 the camera menu showed Normal with 2 and Dolby Vision with 5. The
+legacy COLOR_MODE enum uses different values. Field 18 stayed at 0 and
+the HDR and log flags were false even for Dolby. The worker switched
+Normal → Dolby Vision → Normal on each lens. Unknown readings disable writes.
+
+| Front standard Video, 3840 × 2160 at 30000/1001 | Field 35 | Transfer and primaries | Video Mbps |
+|---|---:|---|---:|
+| Menu Dolby Vision | 5 | HLG, BT.2020, Dolby Vision profile 8, compatibility 4 | 89.90 |
+| USB Normal | 2 | BT.709, BT.709 | 50.94 |
+| USB Dolby Vision | 5 | HLG, BT.2020, Dolby Vision profile 8, compatibility 4 | 91.83 |
+
+Field 99 also changed. Its records pair a count with a storage ID. The
+numbers fit remaining time estimates and need independent confirmation.
+Method **32** (reboot in the reference) acknowledged an empty request but
+USB stayed connected and the operator saw no restart. It remains disabled.
+Photography field **32** (bitrate) is a separate namespace. Global settings
+1, 3, 4, 28 and 51 returned an empty payload in these two profiles.
+
+### Repeating a comparison
+
+Use an idle X6 in standard Video with Control with Android selected.
+Read once per menu choice, keeping rate, lens and mode fixed. The example
+does not write settings, start preview or capture media. It creates a new
+local file and refuses to overwrite it. Install Python 3.9+ and protoc for
+the offline step. Supply a local lib-one-proto 0.1.4 wheel or ZIP.
+
+```sh
+cargo run -p link --example x6_snapshot -- target/normal.bin
+# Change only the image profile on the camera and reconnect.
+cargo run -p link --example x6_snapshot -- target/dolby.bin
+python3 tools/protocol-map.py path/to/schema.zip --snapshot target/normal.bin --snapshot target/dolby.bin >target/protocol.csv
+```
+
+The CSV pairs field or enum numbers within related definitions. A matching
+number is a lead, not proof that the X6 implements the same behavior.
+The inventory includes factory identifiers for reference only. No method
+is executed by the generator. Filter **seen_in** for actual payload fields
+and **distinct_readings** above one for changes. A repeated field counts
+as one ordered collection. The key echo alone is insufficient. Keep binary
+snapshots private. The CSV includes snapshot basenames and no camera values.
+
+For the opt-in write test, start on either single lens in standard Video at
+4K30 with Normal selected. It switches both lenses to Dolby and back and
+returns to the starting lens. It does not start a recording.
+
+```sh
+X6_COLOR=1 tools/camera-test -p cam --lib real_x6_color -- --nocapture
 ```
