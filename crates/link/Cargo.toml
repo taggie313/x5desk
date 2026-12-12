@@ -7,6 +7,8 @@ license.workspace = true
 [features]
 # `Camera::sim`: a simulated camera for tests of the code above the link.
 sim = []
+# Only the standalone USB compatibility tester uses this opener.
+x4check = []
 
 [dependencies]
 proto.workspace = true

@@ -492,6 +492,12 @@ impl Camera {
         start(usb::Usb::open, None)
     }
 
+    /// Diagnostic only. Bind to the selected device even if another camera is connected.
+    #[cfg(feature = "x4check")]
+    pub fn x4_check(di: nusb::DeviceInfo) -> Opening {
+        start(move |tx, pool| usb::Usb::open_x4(tx, pool, di), None)
+    }
+
     /// Explicit X6 connection. The desktop opts in, leaving X5-only consumers unchanged.
     pub fn x6_usb() -> Opening {
         let mut opening = start(usb::Usb::open_x6, None);

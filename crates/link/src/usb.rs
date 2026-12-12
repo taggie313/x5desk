@@ -225,6 +225,18 @@ impl Usb {
             .wait()?
             .find(|d| plug(d) == mode)
             .ok_or(Error::NoDevice)?;
+        Self::open_device(tx, pool, mode, di)
+    }
+
+    #[cfg(feature = "x4check")]
+    pub(crate) fn open_x4(tx: Sender<Msg>, pool: Pool, di: DeviceInfo) -> Result<Usb> {
+        if plug(&di) != Plug::App || !matches!(di.product_string(), Some("Insta360 X4" | "X4")) {
+            return Err(Error::NoDevice);
+        }
+        Self::open_device(tx, pool, Plug::App, di)
+    }
+
+    fn open_device(tx: Sender<Msg>, pool: Pool, mode: Plug, di: DeviceInfo) -> Result<Usb> {
         let dev = di.open().wait()?;
         configure(&dev)?;
         let iface = claim(&dev)?;
