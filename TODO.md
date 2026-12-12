@@ -1213,9 +1213,20 @@ format the SD card.
 
 - [x] **360 mode switches on X5.** 2026-12-11, v1.13.21, /CONF 71. All four photo and eight video
   modes read back, returning to PureVideo after each. The desktop and MCP use `conf::SWITCHED`.
-  `conf::SHOT` still covers only Single Photo and normal video. To repeat the switches, run
+  To repeat the switches without shooting, run
   `XDESK_MODES=X5 cargo test -p cam --lib real_mode_roundtrip -- --nocapture` with an idle X5
   starting in 360 PureVideo, normal video or Single Photo. The test waits up to 150 s for Android App.
+
+- [x] **X5 360 shutters.** 2026-12-12, v1.13.21, /CONF 71. In addition to Single Photo and
+  normal video, the capture worker verified Burst, Interval, Starlapse, Timelapse, PureVideo, TimeShift,
+  Bullet Time, InstaFrame, Loop Recording and Road Mode. Each test found new media and all prior paths
+  in the photo/video listing, checked idle and restored PureVideo. Short recordings only. No test of
+  loop rollover, long exposures or the quality of the saved media. Burst, Interval and Starlapse
+  returned no filename but added 15, 2 and 2 photos respectively. The album still lists them individually.
+  To repeat a subset on an idle X5 in 360 mode, use e.g.
+  `X5_SHUTTERS=VIDEO_PURE,PHOTO_BURST cargo test -p cam --lib real_x5_shutters -- --nocapture`.
+  This **creates real media** using the existing settings and leaves it on the card. The test requires
+  over 10 GB free and a battery above 15%.
 
 - [x] **Verify USB preview/download handoff on hardware.** 2026-12-11: desktop USB preview now holds
   camera downloads and resumes them after preview. The simulator test `camera::tests::preview_hold` checks

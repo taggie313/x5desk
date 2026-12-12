@@ -457,7 +457,8 @@ pub const TOOLS: &[Def] = &[
         desc: "Takes a photo in the current photo mode (counting its self-timer down first unless self_timer is \
                false; a cancel before the shutter takes none). Answers the file the camera named, its album item's \
                key (album_download downloads it) and files (an AEB shot's: every bracket's, and their count), and \
-               whether the album lists it. Not idempotent: each call takes one.",
+               whether the album lists it. Each call triggers the shutter. Burst takes multiple photos and can return \
+               no filename. Use album_list to find them.",
         schema: input::<PhotoArgs>,
         ann: Some((false, false)),
         gpu: false,
@@ -465,10 +466,10 @@ pub const TOOLS: &[Def] = &[
     Def {
         name: "capture_record",
         tier: Tier::Camera,
-        desc: "Starts or stops a recording or timelapse of the current video mode, or waits for the camera to stop \
+        desc: "Starts or stops video, timelapse, interval photos or Starlapse, or waits for the camera to stop \
                capturing. start with seconds (1-600): the host stops it then, and up to 45 s the call waits and \
                answers the clip; refused while this host renders (render_still, export). stop answers the clip's \
-               album key. A recording this host started stops when the host ends (status names the host); a crash \
+               album key when available. Use album_list for unnamed files. A recording started here stops when the host ends (status names the host); a crash \
                of this host leaves an untimed one running: capture_record stop ends it.",
         schema: input::<RecordArgs>,
         ann: Some((false, false)),

@@ -476,3 +476,151 @@ fn asked() {
         Some((15, Out::No("no camera session".into())))
     );
 }
+
+/// Explicitly opt in by naming the X5 modes. Creates real files and leaves them on the card.
+/// Use the same command path as the desktop, then independently check status and the album.
+#[test]
+fn real_x5_shutters() {
+    let Ok(selection) = std::env::var("X5_SHUTTERS") else {
+        return;
+    };
+    let modes: Vec<_> = selection.split(',').collect();
+    for &m in &modes {
+        assert!(conf::SWITCHED.contains(&m));
+    }
+    let (c, _events) = Camera::usb().wait().unwrap();
+    let id = c
+        .settings(&[pb::Setting::Model, pb::Setting::Firmware])
+        .wait()
+        .unwrap();
+    assert_eq!(id.model, "Insta360 X5");
+    let (tx, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up: tx,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    let original = w.st.mode.clone().unwrap();
+    assert!(conf::known(&w.st.o) && conf::SWITCHED.contains(&original.as_str()));
+    let check = |s: &St| {
+        assert!(s.o.lens == pb::Lens::Both as i32 && s.cap == 0);
+        let b = s.o.battery.as_ref().unwrap();
+        let card = s.o.storage.as_ref().unwrap();
+        eprintln!(
+            "{} {:?} battery {} free {} temp {}",
+            id.firmware,
+            s.mode,
+            camera::battery(b),
+            card.free,
+            s.o.temp
+        );
+        assert!(b.level > 15 && card.card == pb::Card::Ok as i32 && card.free > 10_000_000_000);
+    };
+    check(&w.st);
+    let list = || {
+        c.files(pb::Media::VideoPhoto, pb::Volume::Camera)
+            .wait()
+            .unwrap()
+    };
+    let mut failed = vec![];
+    for m in modes {
+        assert!(
+            w.st.conf
+                .as_ref()
+                .unwrap()
+                .block(true)
+                .unwrap()
+                .mode(m)
+                .is_some()
+        );
+        let before = list();
+        let mut started = false;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if m != original {
+                assert!(matches!(w.act(Cmd::Mode(m.into())), Out::Sent(_)));
+            }
+            w.load();
+            check(&w.st);
+            assert_eq!(w.st.mode.as_deref(), Some(m));
+            assert!(conf::known(&w.st.o) && w.st.vals == w.st.mode);
+            let shot = conf::shot(m);
+            let output = match shot {
+                Shot::Photo(_) => w.act(Cmd::Shoot),
+                Shot::Rec(_) | Shot::Lapse(_) => {
+                    let start = w.act(Cmd::Start);
+                    eprintln!("{m} start {start:?}");
+                    started = matches!(start, Out::Sent(_));
+                    assert!(started);
+                    let secs = match m {
+                        "PHOTO_STARLAPSE" => 35,
+                        "PHOTO_INTERVAL" | "VIDEO_TIMELAPSE" => 12,
+                        _ => 4,
+                    };
+                    thread::sleep(Duration::from_secs(secs));
+                    let status = c.capture_status().wait();
+                    let stop = w.act(Cmd::Stop);
+                    eprintln!("{m} status {status:?} stop {stop:?}");
+                    assert!(running(status.unwrap().state));
+                    stop
+                }
+                Shot::None => unreachable!(),
+            };
+            eprintln!("{m} answer {output:?}");
+            let Out::Sent(uri) = output else {
+                panic!("capture refused")
+            };
+            for _ in 0..30 {
+                thread::sleep(Duration::from_secs(1));
+                if c.capture_status().wait().unwrap().state != 0 {
+                    continue;
+                }
+                let after = list();
+                assert!(
+                    before.iter().all(|u| after.contains(u)),
+                    "previous files missing"
+                );
+                let new: Vec<_> = after.iter().filter(|u| !before.contains(u)).collect();
+                if new.is_empty() {
+                    continue;
+                }
+                eprintln!("{m} {} new paths {:?}, idle", new.len(), new.first());
+                if let Some(u) = &uri {
+                    assert!(new.contains(&u))
+                }
+                assert!(new.iter().any(|u| !u.ends_with(".lrv")));
+                return;
+            }
+            panic!("no saved file confirmed")
+        }));
+        if result.is_err() {
+            failed.push(m);
+            if started && running(c.capture_status().wait().unwrap().state) {
+                eprintln!("cleanup {:?}", w.act(Cmd::Stop));
+            }
+        }
+        for _ in 0..30 {
+            if c.capture_status().wait().unwrap().state == 0 {
+                break;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+        assert_eq!(c.capture_status().wait().unwrap().state, 0);
+        if m != original {
+            assert!(matches!(w.act(Cmd::Mode(original.clone())), Out::Sent(_)))
+        }
+        w.load();
+        assert_eq!(w.st.mode.as_ref(), Some(&original));
+        check(&w.st);
+        eprintln!("restored {original}");
+        if !failed.is_empty() {
+            break;
+        }
+    }
+    c.close().wait().unwrap();
+    assert!(failed.is_empty(), "unverified {failed:?}");
+}

@@ -630,7 +630,9 @@ impl W {
                 };
                 let r = c.take_photo(q).wait()?;
                 let u = r.photo.map(|i| i.uri).unwrap_or_default();
-                if c.is_x6() && u.is_empty() {
+                if p == pb::take_photo::Kind::Burst && u.is_empty() {
+                    self.note("Burst finished. Check the Library for the photos.", false);
+                } else if c.is_x6() && u.is_empty() {
                     self.note(
                         "Photo requested. Check the Library after processing.",
                         false,
@@ -716,7 +718,13 @@ impl W {
         };
         // an interval's or starlapse's stop may name no file
         match v.uri.is_empty() {
-            true => self.note("timelapse stopped", false),
+            true => self.note(
+                format!(
+                    "{} stopped. Check the Library for the files.",
+                    conf::label(&m)
+                ),
+                false,
+            ),
             false => self.note(format!("recorded {uri}", uri = v.uri), false),
         }
         Ok(Out::Sent(Some(v.uri).filter(|u| !u.is_empty())))

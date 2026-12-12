@@ -230,10 +230,21 @@ async fn capture() {
     let w = ok(&c, "job_wait", json!({ "job": j["job"], "wait_s": 20 })).await;
     assert_eq!(w["state"], "done", "{w}");
 
-    // Switching to PureVideo was verified independently of its shutter.
+    // PureVideo is verified without granting access to untested settings.
     ok(&c, "capture_mode", json!({"mode":"VIDEO_PURE"})).await;
-    let e = err(&c, "capture_record", json!({"action":"start"})).await;
+    assert_eq!(
+        ok(&c, "capture_status", json!({})).await["mode"]["tested"],
+        true
+    );
+    let e = err(
+        &c,
+        "capture_set",
+        json!({"key":"white_balance","value":"4000"}),
+    )
+    .await;
     assert!(e.contains("untested"), "{e}");
+    ok(&c, "capture_record", json!({"action":"start"})).await;
+    ok(&c, "capture_record", json!({"action":"stop"})).await;
     // modes: untested, live and unknown ones refused, a label switches
     let e = err(&c, "capture_mode", json!({ "mode": "PHOTO_HDR" })).await;
     assert!(e.contains("untested"), "{e}");

@@ -102,6 +102,12 @@ See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands a
   (or `x5desk mcp enable`); the command that adds x5desk to Claude Code is there too (`x5desk mcp --print-config` also
   prints Claude Desktop's entry).
 
+On X5 firmware v1.13.21, the desktop capture controls and MCP share verified shutter support for
+all 12 dual-lens modes. Use **Take burst** for a burst. Start and stop Interval or Starlapse like a video.
+These three modes can save multiple photos without returning a filename. Look in the Library for the
+individual photos. In MCP use `capture_photo` for Burst, `capture_record` for Interval or Starlapse,
+and `album_list` to find the results.
+
 The app's Help has a page for each place, with its keys. Settings x5desk has not been run with on a real X5 are marked
 untested in the app. `ARCHITECTURE.md` describes the code, `TODO.md` what is open.
 

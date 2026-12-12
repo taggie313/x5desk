@@ -1272,6 +1272,10 @@ fn shutter_words() {
         s("Stop timelapse", "1:02:05 · Space bar")
     );
     assert_eq!(
+        w("PHOTO_BURST", None, None, (0, 0)),
+        s("Take burst", "Space bar")
+    );
+    assert_eq!(
         w("PHOTO_SINGLE", None, None, (812, 7200)),
         s("Take photo", "Space bar · 812 photos fit")
     );

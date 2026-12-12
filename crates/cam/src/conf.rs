@@ -4,7 +4,7 @@
 //! profile, or `WRITE_SETTINGS`. The JSON's strings map to protobuf values: the enum values in `proto/` spell them
 //! behind the enum's prefix (resolutions by the per-lens picture), plus the few they do not give. The writes in
 //! [`CHECKED`] ran on an X5 and read back, so did the switches to the modes in [`SWITCHED`] and the shutter in those of
-//! [`SHOT`] (360, fw v1.13.21: the app's `capture::tests::real_writes` / `real_ilog`); the others go out the same way.
+//! [`SHOT`] (360, fw v1.13.21, including `real_x5_shutters`).
 //! The capture worker sends only values a mode's lists allow (`Key::allowed`).
 
 use link::{Mode as Sub, pb};
@@ -383,9 +383,22 @@ pub const SWITCHED: [&str; 12] = [
     "VIDEO_TIMESHIFT",
 ];
 
-/// The modes whose shutter ran on an X5 (360): the photo, the normal recording (with highlight marks). By mode name:
-/// [`shot`] gives unknown modes the normal recording too.
-pub const SHOT: [&str; 2] = ["PHOTO_SINGLE", "VIDEO_NORMAL"];
+/// X5 360 modes whose shutters produced new files on the card. Independent
+/// of mode switches, setting writes and highlight marks.
+pub const SHOT: &[&str] = &[
+    "PHOTO_SINGLE",
+    "VIDEO_NORMAL",
+    "VIDEO_PURE",
+    "VIDEO_TIMESHIFT",
+    "VIDEO_BULLETTIME",
+    "VIDEO_GIMBAL",
+    "VIDEO_TIMELAPSE",
+    "VIDEO_LOOPRECORDING",
+    "VIDEO_DASHCAM",
+    "PHOTO_BURST",
+    "PHOTO_INTERVAL",
+    "PHOTO_STARLAPSE",
+];
 
 /// Whether the camera's sub-mode values are ones the protocol knows, so [`current`]'s name is the camera's mode: a
 /// value it does not know reads as the enum's first (VIDEO_NORMAL, PHOTO_SINGLE), a mode it may well not be in.
@@ -931,6 +944,15 @@ mod tests {
 
     #[test]
     fn modes() {
+        for &m in SHOT {
+            assert!(SWITCHED.contains(&m) && func(m).is_some() && sub(m).is_some());
+            assert_ne!(shot(m), Shot::None);
+            // An unrecognised mode defaults to normal video. Never treat that fallback as tested.
+            assert_eq!(
+                shot(m) == Shot::Rec(pb::RecordMode::Normal),
+                m == "VIDEO_NORMAL"
+            );
+        }
         assert_eq!(func("VIDEO_NORMAL"), Some(pb::Profile::VideoNormal));
         assert_eq!(func("PHOTO_STARLAPSE"), Some(pb::Profile::PhotoStarlapse));
         assert!(matches!(

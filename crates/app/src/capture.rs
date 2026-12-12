@@ -4,8 +4,8 @@
 //! itself; the Space bar), highlight marks, and the settings generated from the camera's `/CONF` (`conf`) for its
 //! current mode with the values it reports. The capture worker (`cam::capture`) runs the requests on the camera
 //! worker's session (`camera::Tap`). On an X5 (fw v1.13.21, `tests::real_writes` / `real_ilog`) these ran, each read
-//! back: switches to the modes in [`conf::SWITCHED`], the settings in [`conf::CHECKED`], the photo and the normal video
-//! shutter, highlight marks. The screen marks the rest "untested". The header, the not-connected state and the
+//! back: switches to the modes in [`conf::SWITCHED`], the settings in [`conf::CHECKED`], the shutters in `conf::SHOT`
+//! and normal video highlight marks. The screen marks the rest "untested". The header, the not-connected state and the
 //! camera's details are the Camera screen's (`camera.rs`), which draws these pieces.
 
 use crate::{
@@ -1157,13 +1157,14 @@ impl Capture {
     fn shutter(&mut self, ui: &mut Ui, s: &St, m: &str, timer: Option<Row>, small: bool) {
         let shot = conf::shot(m);
         let run = running(s.cap);
-        // what ran on an X5: a photo, a normal recording
-        let ok = matches!(
-            shot,
-            Shot::Photo(pb::take_photo::Kind::Single)
-                | Shot::Rec(pb::RecordMode::Normal)
-                | Shot::None
-        );
+        let ok = shot == Shot::None
+            || (s.both
+                && conf::known(&s.o)
+                && if s.x6 {
+                    matches!(m, "PHOTO_SINGLE" | "VIDEO_NORMAL")
+                } else {
+                    conf::SHOT.contains(&m)
+                });
         let low = s.o.battery.as_ref().is_some_and(camera::empty);
         // no recording at 5 % unless charging
         let can = match shot {
@@ -1477,6 +1478,9 @@ fn words(m: &str, run: Option<u64>, timer: Option<u64>, left: (u32, u32)) -> (St
             t("Streamed by this app").into(),
             t("Stream, on the rail, sends it").into(),
         ),
+        (Shot::Photo(pb::take_photo::Kind::Burst), ..) => {
+            (t("Take burst").into(), tr!("Space bar{fit}", fit))
+        }
         (Shot::Photo(_), ..) => (t("Take photo").into(), tr!("Space bar{fit}", fit)),
         (_, Some(s), _) => (
             tr!("Stop {what}", what),
