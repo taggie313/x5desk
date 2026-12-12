@@ -13,7 +13,7 @@ fn hex(s: &str) -> Vec<u8> {
 /// A handle whose requests land in `rx` instead of an I/O thread.
 fn fake() -> (Camera, Receiver<Msg>) {
     let (tx, rx) = mpsc::channel();
-    (Camera(Arc::new(Inner(tx))), rx)
+    (Camera(Arc::new(Inner(tx)), false), rx)
 }
 
 fn req(rx: &Receiver<Msg>) -> (u16, Vec<u8>) {

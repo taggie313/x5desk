@@ -1,6 +1,5 @@
-//! Read-only X6 control session. Do not expose the full X5 command set:
-//! the camera worker would set the clock and start album and preview jobs.
-use crate::{Camera, Error, Event, Result, pb, start, usb};
+//! X6 command subset and read-only status handle. The desktop uses Camera::x6_usb directly.
+use crate::{Camera, Error, Event, Result, pb};
 use std::sync::mpsc::Receiver;
 
 pub struct Session {
@@ -14,7 +13,7 @@ impl Session {
     /// A validated settings response with the request ID proves the camera is
     /// listening. Old heartbeats can be queued when the USB interface reopens.
     pub fn open() -> Result<Self> {
-        let (camera, events) = start(usb::Usb::open_x6, None).wait()?;
+        let (camera, events) = Camera::x6_usb().wait()?;
         let s = camera
             .settings(&[pb::Setting::Model, pb::Setting::Firmware])
             .wait()?;
@@ -59,4 +58,40 @@ fn real_x6() {
         std::thread::sleep(std::time::Duration::from_millis(1200));
     }
     session.close().unwrap();
+}
+
+/// Keep unverified commands, notably clock sync and storage changes, off X6 USB.
+pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
+    use crate::code::*;
+    match method {
+        READ_SETTINGS | CAPTURE_STATUS | START_PREVIEW | STOP_PREVIEW => true,
+        START_RECORDING => body == [8, 1],
+        STOP_RECORDING => body == [16, 1],
+        // Unpacked key and empty Settings message: both supported modes
+        // (single photo and normal video) have value zero. Reject extra fields.
+        WRITE_SETTINGS => matches!(body, [8, 40 | 41, 18, 0]),
+        _ => false,
+    }
+}
+
+#[test]
+fn control_subset() {
+    use crate::code::*;
+    assert!(supported(WRITE_SETTINGS, &[8, 41, 18, 0]));
+    assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 0]));
+    assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 0, 24, 1]));
+    assert!(!supported(WRITE_SETTINGS, &[8, 12, 18, 0]));
+    assert!(supported(START_RECORDING, &[8, 1]));
+    assert!(supported(STOP_RECORDING, &[16, 1]));
+    assert!(!supported(START_RECORDING, &[8, 11]));
+    for method in [
+        DELETE_FILES,
+        ERASE,
+        FORMAT_VOLUME,
+        WRITE_PARAMS,
+        TAKE_PHOTO,
+        START_LAPSE,
+    ] {
+        assert!(!supported(method, &[]));
+    }
 }

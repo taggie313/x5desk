@@ -24,6 +24,10 @@ const SEC: Duration = Duration::from_secs(1);
 /// No inbound byte for this long: the link is dead (the camera heartbeats about once a second).
 const IDLE: Duration = Duration::from_secs(30);
 
+fn unsupported_x6() -> Error {
+    std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported X6 request").into()
+}
+
 pub(crate) struct Io<L> {
     l: L,
     ch: Receiver<Msg>,
@@ -245,6 +249,7 @@ impl<L: Link> Io<L> {
                 self.request(code, &body, t, done)?
             }
             Ok(Msg::Req(.., done)) => done(Err(Error::Closed)),
+            Ok(Msg::Get(.., done)) if self.l.ucd2() => done(Err(unsupported_x6())),
             Ok(Msg::Get(uri, path, n, prog, done)) if self.closing.is_empty() => {
                 self.get(uri, path, n, prog, done)?
             }
@@ -379,6 +384,10 @@ impl<L: Link> Io<L> {
     }
 
     fn request(&mut self, code: u16, body: &[u8], t: Duration, done: Done) -> Result<()> {
+        if self.l.ucd2() && !crate::x6::supported(code, body) {
+            done(Err(unsupported_x6()));
+            return Ok(());
+        }
         self.id = if self.id >= 0x3FFF_FFFF {
             1
         } else {

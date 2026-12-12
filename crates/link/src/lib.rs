@@ -353,7 +353,7 @@ impl Drop for Inner {
 }
 
 #[derive(Clone)]
-pub struct Camera(Arc<Inner>);
+pub struct Camera(Arc<Inner>, bool);
 
 const T: Duration = Duration::from_secs(10);
 const LONG: Duration = Duration::from_secs(30);
@@ -448,7 +448,7 @@ fn start<L: Link>(
         .spawn(move || io::run(open, t, ch, etx, uuid, rtx))
     {
         Ok(_) => Opening {
-            c: Some((Camera(Arc::new(Inner(tx))), erx)),
+            c: Some((Camera(Arc::new(Inner(tx)), false), erx)),
             ready,
         },
         Err(e) => Err(e.into()).into(),
@@ -459,6 +459,19 @@ impl Camera {
     /// Opens the first camera in USB app mode and syncs (no authorization on USB).
     pub fn usb() -> Opening {
         start(usb::Usb::open, None)
+    }
+
+    /// Explicit X6 connection. The desktop opts in, leaving X5-only consumers unchanged.
+    pub fn x6_usb() -> Opening {
+        let mut opening = start(usb::Usb::open_x6, None);
+        if let Some((camera, _)) = &mut opening.c {
+            camera.1 = true;
+        }
+        opening
+    }
+
+    pub fn is_x6(&self) -> bool {
+        self.1
     }
 
     /// Connects to the camera's access point (`192.168.42.1`), syncs and runs AUTHORIZE with the
@@ -559,7 +572,11 @@ impl Camera {
     /// Model, serial, firmware and battery.
     pub fn identify(&self) -> Pending<Ident> {
         let q = pb::ReadSettings {
-            keys: vec![48, 15, 30, 110, 114, 11],
+            keys: if self.is_x6() {
+                vec![48, 30, 11]
+            } else {
+                vec![48, 15, 30, 110, 114, 11]
+            },
         };
         self.send(code::READ_SETTINGS, q.encode_to_vec(), T, ident)
     }

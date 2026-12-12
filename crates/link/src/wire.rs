@@ -119,8 +119,7 @@ pub fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
     Ok(Some((k, n)))
 }
 
-/// One checked X6 envelope, possibly split across reads. Only control messages
-/// are dispatched until other X6 packet types have been verified.
+/// One checked X6 envelope, possibly split across reads.
 pub fn next_ucd2(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
     if b.len() < 12 {
         return Ok(None);
@@ -137,6 +136,12 @@ pub fn next_ucd2(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Ok(None);
     }
     let pkt = match crate::ucd2::decode(&b[..n]).map_err(|_| ())? {
+        crate::ucd2::Packet::Other(1) if len >= 9 => Pkt::Stream {
+            kind: b[12],
+            ts: u64::from_le_bytes(b[13..21].try_into().unwrap()),
+            data: &b[21..12 + len],
+        },
+        crate::ucd2::Packet::Other(1) => return Err(()),
         crate::ucd2::Packet::Message {
             code,
             notification: note,
@@ -277,4 +282,22 @@ fn x6_stream_boundaries() {
     assert!(next_ucd2(&stream[n..]).is_err());
     stream[n + 8..n + 12].fill(255);
     assert!(next_ucd2(&stream[n..n + 12]).is_err());
+}
+
+#[test]
+fn x6_video_packet() {
+    let prefix = [0x20, 0x89, 0x1a, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 1];
+    let b = crate::ucd2::encode(1, 13, &prefix);
+    assert_eq!(
+        next_ucd2(&b),
+        Ok(Some((
+            Pkt::Stream {
+                kind: crate::stream::VIDEO,
+                ts: 0xc1a89,
+                data: &prefix[9..],
+            },
+            b.len()
+        )))
+    );
+    assert!(next_ucd2(&crate::ucd2::encode(1, 14, &prefix[..8])).is_err());
 }
