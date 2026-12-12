@@ -1910,17 +1910,31 @@ fn real_x6_timed_capture() {
     let Ok(mode) = std::env::var("X6_TIMED") else {
         return;
     };
+    check_timed(mode, true);
+}
+
+#[test]
+fn real_x5_timed_capture() {
+    if let Ok(mode) = std::env::var("X5_TIMED") {
+        check_timed(mode, false);
+    }
+}
+
+fn check_timed(mode: String, x6: bool) {
+    let original = if x6 { "VIDEO_NORMAL" } else { "VIDEO_PURE" };
     let kind = match mode.as_str() {
         "VIDEO_TIMELAPSE" => pb::LapseMode::Video,
         "PHOTO_INTERVAL" => pb::LapseMode::Interval,
         _ => panic!("unsupported timer test"),
     };
-    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (c, _events) = if x6 { Camera::x6_usb() } else { Camera::usb() }
+        .wait()
+        .unwrap();
     let w = Worker::spawn(|| {});
     w.tx.send(Cmd::Cam(1, Some(c.clone()))).unwrap();
     let st = next(&w);
-    assert_eq!(st.mode.as_deref(), Some("VIDEO_NORMAL"));
-    assert!(st.both && st.cap == 0);
+    assert_eq!(st.mode.as_deref(), Some(original));
+    assert!(st.both && st.cap == 0 && (st.x6 || st.x5_usb));
     assert!(st.o.battery.is_some_and(|b| b.level >= 35));
     assert!(st.o.storage.is_some_and(|s| s.free > 50_000_000_000));
     w.tx.send(Cmd::Mode(mode.clone())).unwrap();
@@ -1967,19 +1981,21 @@ fn real_x6_timed_capture() {
         }
         thread::sleep(Duration::from_secs(1));
     }
-    w.tx.send(Cmd::Mode("VIDEO_NORMAL".into())).unwrap();
+    w.tx.send(Cmd::Mode(original.into())).unwrap();
     let start = Instant::now();
     while start.elapsed().as_secs() < 25 {
         if let Ok((_, s)) = w.rx.recv_timeout(Duration::from_secs(1))
-            && s.mode.as_deref() == Some("VIDEO_NORMAL")
+            && s.mode.as_deref() == Some(original)
             && s.both
             && s.cap == 0
             && s.stop_timer.is_none()
         {
-            eprintln!("restored 360 standard Video");
+            eprintln!("restored 360 {original}");
             assert!(ok);
             return;
         }
     }
     panic!("check active camera mode")
 }
+
+mod x5;

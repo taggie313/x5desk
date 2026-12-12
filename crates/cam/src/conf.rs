@@ -405,6 +405,35 @@ pub fn x6_lens(both: bool, m: &str) -> Option<pb::Lens> {
     })
 }
 
+/// X5 v1.14.21 Fisheyes06C modes verified on both lenses.
+pub const X5_SINGLE: [&str; 6] = [
+    "VIDEO_NORMAL",
+    "VIDEO_SUPER",
+    "VIDEO_PURE",
+    "VIDEO_LOOPRECORDING",
+    "VIDEO_SELFIE",
+    "PHOTO_SINGLE",
+];
+
+pub fn active(o: &pb::Settings, m: &str, x6: bool) -> bool {
+    if x6 {
+        return x6_active(o, m);
+    }
+    let supported = match o.lens() {
+        pb::Lens::Front | pb::Lens::Rear => X5_SINGLE.contains(&m),
+        pb::Lens::Both => SHOT.contains(&m),
+        _ => false,
+    };
+    supported
+        && known(o)
+        && current(o).as_deref() == Some(m)
+        && if photo(m) {
+            o.video_mode == pb::VideoMode::VideoNone as i32
+        } else {
+            o.photo_mode == pb::PhotoMode::PhotoNone as i32
+        }
+}
+
 pub fn x6_active(o: &pb::Settings, m: &str) -> bool {
     let supported = match o.lens() {
         pb::Lens::Front => X6_SINGLE.contains(&m),

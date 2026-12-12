@@ -1,0 +1,440 @@
+//! Real X5 USB captures require explicit opt-in. Start idle in 360 PureVideo.
+//! Files remain on the camera. Check their image content separately.
+use super::*;
+
+#[test]
+fn single_lens_permissions() {
+    use pb::Lens::*;
+    let config = br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60","2160_3840_24","2160_3840_25","2160_3840_30","2160_3840_50","2160_3840_60","1920_1080_100","1920_1080_120","1080_1920_100","1080_1920_120","1920_1080_30"]}},"recording_switch_lens":{"list":{"default":["true"]}}}}}"#;
+    let mut s = St {
+        mode: Some("VIDEO_NORMAL".into()),
+        vals: Some("VIDEO_NORMAL".into()),
+        cap: pb::CaptureState::Recording as i32,
+        conf: Some(Arc::new(Conf::parse(71, config).unwrap())),
+        ..Default::default()
+    };
+    s.o.lens = Rear as i32;
+    s.o.video_mode = pb::VideoMode::VideoNormal as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.po.resolution = 24;
+    assert!(!s.can_select_sensor());
+    s.x5_usb = true;
+    assert!(s.can_select_sensor());
+    s.param_keys.push(pb::Param::Resolution as i32);
+    s.since = Some(Instant::now());
+    assert_eq!(s.recording_lens(), None);
+    s.since = Some(Instant::now() - Duration::from_secs(4));
+    assert_eq!(s.recording_lens(), Some(Front));
+    s.o.lens = Front as i32;
+    assert_eq!(s.recording_lens(), Some(Rear));
+    assert_eq!(s.allowed("record_resolution").len(), 15);
+    for id in [
+        49, 48, 24, 92, 23, 126, 125, 124, 123, 122, 150, 28, 151, 88,
+    ] {
+        s.po.resolution = id;
+        assert_eq!(s.recording_lens(), Some(Rear), "wire rate {id}");
+    }
+    s.o.photo_mode = pb::PhotoMode::PhotoSingle as i32;
+    assert_eq!(s.recording_lens(), None);
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.po.resolution = 29;
+    assert_eq!(s.recording_lens(), None);
+    s.po.resolution = 24;
+    s.param_keys.clear();
+    assert_eq!(s.recording_lens(), None);
+    s.param_keys.push(pb::Param::Resolution as i32);
+    s.x5_usb = false;
+    assert_eq!(s.recording_lens(), None);
+}
+
+#[test]
+fn x5_automatic_axes() {
+    use pb::params::{Exposure, exposure::Program::*};
+    for (program, iso, shutter) in [
+        (Manual, 400, 0.02),
+        (IsoPriority, 400, 0.),
+        (ShutterPriority, 0, 0.02),
+        (Auto, 0, 0.),
+        (FullAuto, 400, 0.02),
+    ] {
+        let mut e = Exposure {
+            program: program as i32,
+            iso: 400,
+            shutter: 0.02,
+        };
+        x5_program(&mut e);
+        assert_eq!((e.iso, e.shutter), (iso, shutter));
+    }
+    let mut e = Exposure {
+        program: Manual as i32,
+        ..Default::default()
+    };
+    x5_program(&mut e);
+    assert_eq!((e.iso, e.shutter), (200, 0.01));
+}
+
+#[test]
+fn x5_loop_requires_matching_sensor_and_profile() {
+    use pb::{Lens::*, Param as P};
+    let mut s = St {
+        x5_usb:true,
+        both:true,
+        mode:Some("VIDEO_LOOPRECORDING".into()),
+        vals:Some("VIDEO_LOOPRECORDING".into()),
+        conf:Some(Arc::new(Conf::parse(71, br#"{"Sphere06C":{"video_sub_mode":["VIDEO_LOOPRECORDING"],"VIDEO_LOOPRECORDING":{}}}"#).unwrap())),
+        param_keys:vec![P::Resolution as i32,P::Duration as i32],
+        ..Default::default()
+    };
+    s.o.lens = Both as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.video_mode = pb::VideoMode::VideoLooprecording as i32;
+    s.po.resolution = 10;
+    assert!(s.loop_duration_available());
+    s.po.resolution = 167;
+    assert!(!s.loop_duration_available());
+    s.po.resolution = 24;
+    assert!(!s.loop_duration_available());
+    s.o.lens = Front as i32;
+    s.both = false;
+    assert!(s.loop_duration_available());
+    s.cap = pb::CaptureState::LoopRecording as i32;
+    assert!(!s.loop_duration_available());
+    s.cap = 0;
+    s.param_keys.pop();
+    assert!(!s.loop_duration_available());
+}
+
+fn session() -> (Camera, W, Receiver<link::Event>) {
+    let (c, events) = Camera::usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    assert!(w.st.x5_usb && w.st.both && w.st.cap == 0);
+    assert_eq!(w.st.mode.as_deref(), Some("VIDEO_PURE"));
+    assert!(w.st.o.battery.as_ref().is_some_and(|b| b.level >= 35));
+    assert!(
+        w.st.o
+            .storage
+            .as_ref()
+            .is_some_and(|s| s.free > 15_000_000_000 && s.card == 0)
+    );
+    (c, w, events)
+}
+
+fn sent(w: &mut W, cmd: Cmd) -> bool {
+    let out = w.act(cmd);
+    if !matches!(out, Out::Sent(_)) {
+        eprintln!("command failed {out:?}");
+        return false;
+    }
+    true
+}
+
+fn restore(w: &mut W, c: &Camera) -> bool {
+    use pb::Lens::*;
+    if w.st.live {
+        sent(w, Cmd::Live(false));
+    }
+    for _ in 0..12 {
+        if c.capture_status().wait().is_ok_and(|s| s.state == 0) {
+            break;
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    w.load();
+    if w.st.cap != 0 {
+        return false;
+    }
+    if w.st.mode.as_deref() != Some("VIDEO_NORMAL") && !sent(w, Cmd::Mode("VIDEO_NORMAL".into())) {
+        return false;
+    }
+    if !w.st.both && (!sent(w, Cmd::Lens(1, Rear)) || !sent(w, Cmd::Lens(1, Both))) {
+        return false;
+    }
+    if !sent(w, Cmd::Mode("VIDEO_PURE".into())) {
+        return false;
+    }
+    w.load();
+    w.st.x5_usb && w.st.both && w.st.cap == 0 && w.st.mode.as_deref() == Some("VIDEO_PURE")
+}
+
+#[test]
+fn real_x5_live_cut() {
+    if std::env::var("X5_LIVE_CUT").as_deref() != Ok("1") {
+        return;
+    }
+    use pb::Lens::*;
+    let (c, mut w, events) = session();
+    let mut attempted = false;
+    let mut ok = (|| {
+        if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into()))
+            || !sent(&mut w, Cmd::Lens(1, Rear))
+            || w.st.po.resolution != 24
+        {
+            return false;
+        }
+        if !sent(&mut w, Cmd::Live(true)) {
+            return false;
+        }
+        thread::sleep(Duration::from_secs(2));
+        attempted = true;
+        if !sent(&mut w, Cmd::Start) {
+            return false;
+        }
+        for l in [Front, Rear] {
+            thread::sleep(Duration::from_secs(6));
+            w.status();
+            let state = w.st.cap;
+            eprintln!(
+                "recording state {state}, lens {:?}, target {:?}",
+                w.st.o.lens(),
+                w.st.recording_lens()
+            );
+            if !sent(&mut w, Cmd::RecordingLens(1, state, l)) || w.st.o.lens() != l {
+                return false;
+            }
+            let frames = events
+                .try_iter()
+                .filter(|e| matches!(e,link::Event::Frame(f) if f.kind==link::stream::VIDEO))
+                .count();
+            eprintln!("preview packets {frames}");
+            if frames == 0 || !w.st.live {
+                return false;
+            }
+        }
+        thread::sleep(Duration::from_secs(5));
+        true
+    })();
+    if attempted
+        && c.capture_status()
+            .wait()
+            .is_ok_and(|s| s.state == pb::CaptureState::Recording as i32)
+    {
+        if let Out::Sent(Some(uri)) = w.act(Cmd::Stop) {
+            eprintln!("clip worker {uri}");
+        } else {
+            ok = false
+        }
+    } else {
+        ok = false
+    }
+    assert!(restore(&mut w, &c), "check camera mode");
+    c.close().wait().unwrap();
+    assert!(ok);
+}
+
+// Each check saves the original value, writes only supported values and
+// verifies restoration before the next mode or sensor is selected.
+fn change(w: &mut W, k: &str, v: &str) -> bool {
+    let ok = sent(w, Cmd::Set(k.into(), v.into()));
+    w.load();
+    let s = &w.st;
+    let actual = s
+        .conf
+        .as_ref()
+        .and_then(|cf| s.cur(cf.block(s.both)?.mode(s.mode.as_deref()?)?, k));
+    eprintln!(
+        "{:?} {:?} {k} requested {v}, read {actual:?}",
+        s.o.lens(),
+        s.mode
+    );
+    ok && actual.as_deref() == Some(v)
+}
+
+fn exposure(w: &mut W, c: &Camera) -> bool {
+    let initial = w.st.po;
+    let Some(exp) = initial.video_exposure else {
+        return false;
+    };
+    if exp.program != 5
+        || initial.resolution != 24
+        || initial.white_balance != 0
+        || initial.hdr
+        || initial.fov != 14
+        || exp.iso != 200
+        || exp.shutter != 0.01
+    {
+        return false;
+    }
+    let mut ok = true;
+    for v in ["ULTRAWIDE", "DEWARP", "LINEAR", "MEGA_VIEW"] {
+        if !change(w, "fov_type", v) {
+            change(w, "fov_type", "MEGA_VIEW");
+            return false;
+        }
+    }
+    for (k, v) in [
+        ("exposure_program", "MANUAL"),
+        ("exposure_iso", "400"),
+        ("exposure_shutter_speed", "1/100"),
+        ("white_balance", "5200"),
+        ("exposure_iso", "200"),
+        ("exposure_program", "ISO_PRIORITY"),
+        ("exposure_program", "SHUTTER_PRIORITY"),
+        ("exposure_program", "AUTO"),
+        ("exposure_program", "MANUAL"),
+        ("exposure_program", "FULL_AUTO"),
+    ] {
+        if !change(w, k, v) {
+            ok = false;
+            break;
+        }
+    }
+    if !c.capture_status().wait().is_ok_and(|s| s.state == 0)
+        || !c
+            .active_sensor()
+            .wait()
+            .is_ok_and(|a| a.device == w.st.o.lens)
+    {
+        return false;
+    }
+    let params = pb::Params {
+        video_exposure: Some(exp),
+        white_balance: initial.white_balance,
+        ..Default::default()
+    };
+    // Full Auto retains the last manual values. Restore them first.
+    let mut manual = exp;
+    manual.program = 3;
+    let reset_manual = c
+        .set_params(
+            &[pb::Param::VideoExposure],
+            pb::Params {
+                video_exposure: Some(manual),
+                ..Default::default()
+            },
+            pb::Profile::VideoNormal,
+        )
+        .wait();
+    thread::sleep(Duration::from_millis(500));
+    let reset = c
+        .set_params(
+            &[pb::Param::VideoExposure, pb::Param::WhiteBalance],
+            params,
+            pb::Profile::VideoNormal,
+        )
+        .wait();
+    thread::sleep(Duration::from_millis(800));
+    w.load();
+    let same = w.st.po.video_exposure == Some(exp)
+        && w.st.po.white_balance == initial.white_balance
+        && w.st.po.resolution == initial.resolution;
+    eprintln!(
+        "restored exposure {same}, {:?}, wb {}",
+        w.st.po.video_exposure, w.st.po.white_balance
+    );
+    ok && reset_manual.is_ok() && reset.is_ok() && same
+}
+
+fn loop_check(w: &mut W) -> bool {
+    if !sent(w, Cmd::Mode("VIDEO_LOOPRECORDING".into())) {
+        return false;
+    }
+    w.load();
+    let k = "record_duration";
+    let old = w.st.po.duration.to_string();
+    let values = w.st.allowed(k);
+    eprintln!(
+        "loop {:?} rate {} original {old} allowed {values:?}",
+        w.st.o.lens(),
+        w.st.po.resolution
+    );
+    if !w.st.loop_duration_available() || !values.contains(&old) {
+        return false;
+    }
+    let ok = values
+        .iter()
+        .filter(|v| **v != old)
+        .all(|v| change(w, k, v));
+    change(w, k, &old) && ok
+}
+
+fn lapse_check(w: &mut W, m: &str) -> bool {
+    if !sent(w, Cmd::Mode(m.into())) {
+        return false;
+    }
+    w.load();
+    let choices = w.st.spacing();
+    eprintln!(
+        "{m} res {} options {:?} choices {choices:?}",
+        w.st.po.resolution, w.st.lapse
+    );
+    let Shot::Lapse(kind) = conf::shot(m) else {
+        return false;
+    };
+    let Some(initial) = w.st.lapse else {
+        return false;
+    };
+    let mut values = choices.clone();
+    values.retain(|&v| v != initial.interval_ms);
+    if values.is_empty() {
+        return false;
+    }
+    values.push(initial.interval_ms);
+    for ms in values {
+        let Some(current) = w.st.lapse else {
+            return false;
+        };
+        let ok = sent(w, Cmd::LapseSpacing(1, kind, current.interval_ms, ms));
+        eprintln!("spacing {ms} {:?}", w.st.lapse);
+        if !ok {
+            if let Some(q) = w.st.lapse
+                && q.interval_ms != initial.interval_ms
+            {
+                sent(
+                    w,
+                    Cmd::LapseSpacing(1, kind, q.interval_ms, initial.interval_ms),
+                );
+            }
+            return false;
+        }
+    }
+    w.st.lapse == Some(initial)
+}
+
+#[test]
+fn real_x5_profiles() {
+    let Ok(kind) = std::env::var("X5_PROFILE") else {
+        return;
+    };
+    use pb::Lens::*;
+    let (c, mut w, _events) = session();
+    let mut ok = true;
+    if kind == "lapse" {
+        for m in ["VIDEO_TIMELAPSE", "PHOTO_INTERVAL"] {
+            ok &= lapse_check(&mut w, m);
+        }
+    } else {
+        assert!(matches!(kind.as_str(), "exposure" | "loop"));
+        let lenses: &[_] = if kind == "loop" {
+            &[Rear, Front, Both]
+        } else {
+            &[Rear, Front]
+        };
+        for &l in lenses {
+            if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into())) || !sent(&mut w, Cmd::Lens(1, l)) {
+                ok = false;
+                break;
+            }
+            ok = if kind == "loop" {
+                loop_check(&mut w)
+            } else {
+                exposure(&mut w, &c)
+            };
+            if !ok {
+                break;
+            }
+        }
+    }
+    assert!(restore(&mut w, &c), "check camera mode");
+    c.close().wait().unwrap();
+    assert!(ok)
+}
