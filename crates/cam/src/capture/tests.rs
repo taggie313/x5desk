@@ -684,7 +684,8 @@ fn real_x6_controls() {
 
 fn check_controls(selection: &str, x6: bool) {
     let modes: Vec<_> = selection.split(',').collect();
-    let single = x6 && std::env::var("X6_REAR").as_deref() == Ok("1");
+    let front = x6 && std::env::var("X6_FRONT").as_deref() == Ok("1");
+    let single = front || x6 && std::env::var("X6_REAR").as_deref() == Ok("1");
     let allowed: &[&str] = if single {
         &conf::X6_SINGLE
     } else if x6 {
@@ -713,9 +714,16 @@ fn check_controls(selection: &str, x6: bool) {
     };
     w.cmd(Cmd::Cam(1, Some(c.clone())));
     let original = w.st.mode.clone().unwrap();
+    if front {
+        assert_eq!(w.st.o.lens(), pb::Lens::Rear);
+        assert_eq!(original, "PHOTO_SINGLE");
+        assert!(matches!(w.act(Cmd::Lens(1, pb::Lens::Front)), Out::Sent(_)));
+    }
     let ready = |s: &St, m: &str| {
         s.o.lens()
-            == (if single {
+            == (if front {
+                pb::Lens::Front
+            } else if single {
                 pb::Lens::Rear
             } else {
                 pb::Lens::Both
@@ -957,6 +965,10 @@ fn check_controls(selection: &str, x6: bool) {
             break;
         }
     }
+    if front {
+        assert!(matches!(w.act(Cmd::Lens(1, pb::Lens::Rear)), Out::Sent(_)));
+        assert_eq!(w.st.o.lens(), pb::Lens::Rear);
+    }
     eprintln!("{count} round trips, final mode {original}, idle");
     c.close().wait().unwrap();
     assert!(failures.is_empty() && count > 0, "{failures:?}");
@@ -1020,7 +1032,7 @@ fn x6_single_lens_guards() {
     o.video_mode = VideoMode::VideoNone as i32;
     assert!(conf::x6_active(&o, "PHOTO_SINGLE"));
     o.lens = Front as i32;
-    assert!(!conf::x6_active(&o, "PHOTO_SINGLE"));
+    assert!(conf::x6_active(&o, "PHOTO_SINGLE"));
     o.photo_mode = PhotoMode::PhotoNone as i32;
     o.video_mode = VideoMode::VideoGimbal as i32;
     assert!(conf::x6_active(&o, "VIDEO_GIMBAL"));

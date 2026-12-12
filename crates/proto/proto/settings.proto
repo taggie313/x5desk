@@ -129,6 +129,12 @@ enum Lens {
   LENS_BOTH    = 3;
 }
 
+// Dedicated active sensor request (65) and readback (66). The response
+// may also contain calibration strings. Preview reads its own fresh calibration.
+message ActiveSensor {
+  Lens device = 1;
+}
+
 message Links {}
 
 enum PhotoMode {

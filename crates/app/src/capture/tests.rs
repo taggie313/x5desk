@@ -560,11 +560,80 @@ fn real_camera() {
             crate::png::write(&d.join(format!("real-{k}.png")), tw, th, &px).unwrap();
         }
     }
+    let lenses = std::env::var("X6_LENSES");
+    if x6 && matches!(lenses.as_deref(), Ok("1" | "video")) {
+        let video = lenses.as_deref() == Ok("video");
+        use pb::Lens::{Both, Front, Rear};
+        assert_eq!(c.st.o.lens(), Rear);
+        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        let check_mode = |c: &mut Capture, mode: &str| {
+            c.select_mode(mode.into());
+            until(c, 30., |c| {
+                let Some(feed) = &c.feed else { return false };
+                let mut f = feed.lock().unwrap();
+                f.show(&v, [tw, th], false);
+                c.st.mode.as_deref() == Some(mode)
+                    && c.st.live
+                    && f.stats.shown >= 30
+                    && f.err().is_none()
+            });
+            eprintln!(
+                "verified {mode} {:?}",
+                c.st.params.as_ref().map(|p| (p.width, p.height))
+            );
+        };
+        if video {
+            check_mode(&mut c, "VIDEO_NORMAL");
+        }
+        for lens in [Front, Both, Rear, Both, Front, Rear] {
+            c.select_sensor(lens);
+            let start = Instant::now();
+            loop {
+                c.tick();
+                if let Some(f) = &c.feed {
+                    let mut f = f.lock().unwrap();
+                    f.show(&v, [tw, th], false);
+                    if c.st.o.lens() == lens
+                        && c.st.live
+                        && f.stats.shown >= 30
+                        && f.err().is_none()
+                    {
+                        eprintln!(
+                            "verified {lens:?} {} frames {:?}",
+                            f.stats.shown,
+                            c.st.params.as_ref().map(|p| (p.width, p.height))
+                        );
+                        break;
+                    }
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(30),
+                    "preview failed for {lens:?}, got {:?} live {} {:?}",
+                    c.st.o.lens(),
+                    c.st.live,
+                    c.st.note
+                );
+                thread::sleep(Duration::from_millis(15));
+            }
+            assert_eq!(c.flat(), lens != Both);
+            assert_eq!(
+                c.st.mode.as_deref(),
+                Some(if video {
+                    "VIDEO_NORMAL"
+                } else {
+                    "PHOTO_SINGLE"
+                })
+            );
+        }
+        if video {
+            check_mode(&mut c, "PHOTO_SINGLE");
+        }
+    }
     if x6 && std::env::var("X6_SWITCH").as_deref() == Ok("1") {
         assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
         let mut ok = true;
         for mode in ["VIDEO_NORMAL", "PHOTO_SINGLE"] {
-            c.w.tx.send(Cmd::Mode(mode.into())).unwrap();
+            c.select_mode(mode.into());
             until(&mut c, 10.0, |c| c.st.mode.as_deref() == Some(mode));
             let start = Instant::now();
             let before = c.feed.as_ref().unwrap().lock().unwrap().stats.shown;

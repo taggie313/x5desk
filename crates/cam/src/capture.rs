@@ -30,6 +30,7 @@ pub enum Cmd {
     Cam(u32, Option<Camera>),
     Live(bool),
     Mode(String),
+    Lens(u32, pb::Lens),
     /// a setting of the current mode (`/CONF` key and value): only a value its list allows now
     Set(String, String),
     /// Session, reviewed settings and saved values.
@@ -106,6 +107,8 @@ pub struct St {
     /// CLOCK_MONOTONIC ns − camera ns, and the round trip it was measured with, ms
     pub off: Option<(i64, f64)>,
     pub live: bool,
+    /// Completed sensor selection attempts in this camera session.
+    pub lens_revision: u64,
     pub note: Option<(String, bool)>,
     /// notifications seen, the last one
     pub notes: u64,
@@ -419,6 +422,14 @@ impl W {
                 sent
             }),
             Cmd::Mode(m) => self.mode(&cam, &m),
+            Cmd::Lens(sid, target) => {
+                let result = self.lens(&cam, sid, target);
+                self.st.lens_revision = self.st.lens_revision.wrapping_add(1);
+                if let Ok(Out::No(why)) = &result {
+                    self.note(why.clone(), true)
+                }
+                result
+            }
             Cmd::Set(k, v) => self.set(&cam, &k, &v),
             Cmd::Preset(sid, before, values) => self.preset(&cam, sid, before, values),
             Cmd::Shoot => self.shoot(&cam),
@@ -471,6 +482,81 @@ impl W {
             self.note(n.clone(), true);
             Out::No(n)
         }))
+    }
+
+    /// Sensor selection is independent of the ordinary settings write.
+    /// Switching between sphere and single-lens streams requires a new decoder.
+    fn lens(&mut self, c: &Camera, sid: u32, target: pb::Lens) -> link::Result<Out> {
+        use pb::Lens::{Both, Front, Rear};
+        if !c.is_x6() || sid != self.sid || self.st.live || !matches!(target, Front | Rear | Both) {
+            return Ok(Out::No("Lens change unavailable in this session".into()));
+        }
+        let mode = self.st.mode.clone().unwrap_or_default();
+        if !matches!(mode.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL") {
+            return Ok(Out::No(
+                "Select Photo or Video before changing lenses".into(),
+            ));
+        }
+        let previous = self.st.o.lens;
+        self.load();
+        if self.st.o.lens != previous
+            || !conf::x6_active(&self.st.o, &mode)
+            || self.st.vals != self.st.mode
+            || c.active_sensor().wait()?.device != previous
+        {
+            return Ok(Out::No("Check the current X6 lens and mode".into()));
+        }
+        if previous == target as i32 {
+            return Ok(Out::Sent(None));
+        }
+        // The preview pipeline can still be draining after STOP_PREVIEW.
+        if self.st.cal.is_some() {
+            thread::sleep(Duration::from_millis(650));
+        }
+        for step in 0..2 {
+            if let Some(no) = self.idle(c, "lens change")? {
+                return Ok(no);
+            }
+            self.st.cal = None;
+            self.st.params = None;
+            let sent = c.set_active_sensor(target).wait();
+            let acknowledged = sent.is_ok();
+            if !matches!(sent, Ok(()) | Err(link::Error::Timeout)) {
+                self.load();
+                sent?;
+            }
+            let mut confirmed = false;
+            for attempt in 0..3 {
+                thread::sleep(Duration::from_millis(950));
+                self.load();
+                let s = &self.st;
+                if s.cap == 0
+                    && s.vals.as_deref() == Some(&mode)
+                    && conf::x6_active(&s.o, &mode)
+                    && c.active_sensor().wait().is_ok_and(|a| a.device == s.o.lens)
+                {
+                    if s.o.lens() == target {
+                        self.note(format!("X6 lens: {target:?}"), false);
+                        return Ok(Out::Sent(None));
+                    }
+                    // Leaving 360 can restore the previous single sensor.
+                    // A second selection is allowed only after a fresh, idle
+                    // read of both indicators. Wait out unchanged readings.
+                    if step == 0
+                        && ((previous == Both as i32 && matches!(s.o.lens(), Front | Rear))
+                            || (attempt == 2 && s.o.lens == previous && acknowledged))
+                    {
+                        confirmed = true;
+                        break;
+                    }
+                }
+            }
+            if !confirmed {
+                break;
+            }
+        }
+        let why = "X6 did not confirm the requested lens. Check the current lens and mode.";
+        Ok(Out::No(why.into()))
     }
 
     /// Switches to mode `m`, not while the camera captures (its stop would then take the new mode's way); the mode's
@@ -654,7 +740,26 @@ impl W {
         }
         self.sync(c)?;
         // the camera announces the stream's size and crop in 8234 right after
-        c.live_start().wait()?;
+        // After a sensor change a delayed preview acknowledgement can leave
+        // the stream running. Stop that stream before one fresh start.
+        match c.live_start().wait() {
+            // Video can reject the first preview start with 500 during the
+            // sensor transition. Only repeat preview, never the lens change.
+            Err(link::Error::Status(500, _))
+                if c.is_x6() && (self.st.lens_revision > 0 || !self.st.both) =>
+            {
+                thread::sleep(Duration::from_millis(1800));
+                c.live_start().wait()?;
+            }
+            Err(link::Error::Timeout)
+                if c.is_x6() && (self.st.lens_revision > 0 || !self.st.both) =>
+            {
+                c.live_stop().wait()?;
+                thread::sleep(Duration::from_millis(500));
+                c.live_start().wait()?;
+            }
+            r => r?,
+        }
         self.st.live = true;
         self.send();
         Ok(())

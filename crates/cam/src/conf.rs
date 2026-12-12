@@ -383,8 +383,7 @@ pub const X6_SWITCHED: [&str; 11] = [
 /// Single photos additionally require PureShot.
 pub const X6_SHOT: [&str; 11] = X6_SWITCHED;
 
-/// Single-lens modes observed on X6 v1.4.165 with Rear selected on camera.
-/// InstaFrame reports Front, switching back restores Rear.
+/// X6 v1.4.165 single-lens modes. InstaFrame uses Front exclusively.
 pub const X6_SINGLE: [&str; 6] = [
     "PHOTO_SINGLE",
     "VIDEO_NORMAL",
@@ -394,6 +393,7 @@ pub const X6_SINGLE: [&str; 6] = [
     "VIDEO_GIMBAL",
 ];
 
+/// Default lens for the mode when starting with Rear or Both.
 pub fn x6_lens(both: bool, m: &str) -> Option<pb::Lens> {
     if both {
         return X6_SHOT.contains(&m).then_some(pb::Lens::Both);
@@ -406,7 +406,13 @@ pub fn x6_lens(both: bool, m: &str) -> Option<pb::Lens> {
 }
 
 pub fn x6_active(o: &pb::Settings, m: &str) -> bool {
-    x6_lens(o.lens() == pb::Lens::Both, m) == Some(o.lens())
+    let supported = match o.lens() {
+        pb::Lens::Front => X6_SINGLE.contains(&m),
+        pb::Lens::Rear => X6_SINGLE.contains(&m) && m != "VIDEO_GIMBAL",
+        pb::Lens::Both => X6_SHOT.contains(&m),
+        _ => false,
+    };
+    supported
         && known(o)
         && current_for(o, true).as_deref() == Some(m)
         && if photo(m) {

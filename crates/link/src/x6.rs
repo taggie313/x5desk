@@ -66,6 +66,8 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
     match method {
         READ_EXTRA | READ_FAVORITES | READ_PARAMS | LIST_FILES | LIST_ENTRIES | READ_SETTINGS
         | CAPTURE_STATUS | START_PREVIEW | STOP_PREVIEW => true,
+        GET_ACTIVE_SENSOR => body.is_empty(),
+        SET_ACTIVE_SENSOR => matches!(body, [8, 1..=3]),
         LOCATE_FILE => body == [8, 3],
         MARK => {
             use prost::Message;
@@ -234,8 +236,17 @@ fn control_subset() {
     assert!(supported(WRITE_SETTINGS, &[8, 40, 18, 0]));
     assert!(!supported(WRITE_SETTINGS, &[8, 41, 18, 0, 24, 1]));
     assert!(!supported(WRITE_SETTINGS, &[8, 12, 18, 0]));
+    assert!(supported(GET_ACTIVE_SENSOR, &[]));
+    assert!(!supported(GET_ACTIVE_SENSOR, &[8, 1]));
+    for bytes in [&[][..], &[8, 0], &[8, 4], &[8, 1, 16, 1], &[16, 2]] {
+        assert!(!supported(SET_ACTIVE_SENSOR, bytes));
+    }
     // These were acknowledged on v1.4.165 but did not change the active lens or mode.
     for lens in 1..=3 {
+        let q = pb::ActiveSensor {
+            device: lens as i32,
+        };
+        assert!(supported(SET_ACTIVE_SENSOR, &q.encode_to_vec()));
         assert!(!supported(WRITE_SETTINGS, &[8, 82, 18, 3, 144, 5, lens]));
     }
     assert!(crate::Mode::Video(pb::VideoMode::VideoSuper).supported_on_x6());

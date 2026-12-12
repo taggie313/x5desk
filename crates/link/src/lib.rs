@@ -57,6 +57,8 @@ pub mod code {
     pub const START_LAPSE: u16 = 22;
     pub const STOP_LAPSE: u16 = 23;
     pub const MARK: u16 = 60;
+    pub const SET_ACTIVE_SENSOR: u16 = 65;
+    pub const GET_ACTIVE_SENSOR: u16 = 66;
     pub const LOCATE_FILE: u16 = 83;
     pub const SET_FAVORITES: u16 = 176;
     pub const READ_FAVORITES: u16 = 201;
@@ -618,6 +620,20 @@ impl Camera {
                 .settings
                 .unwrap_or_default())
         })
+    }
+
+    /// The selected optical sensor. Setting 82 is also readable but its
+    /// ordinary settings write has no effect on X6.
+    pub fn active_sensor(&self) -> Pending<pb::ActiveSensor> {
+        self.send(code::GET_ACTIVE_SENSOR, Vec::new(), T, dec)
+    }
+
+    /// Acknowledgement alone does not verify the resulting lens.
+    pub fn set_active_sensor(&self, device: pb::Lens) -> Pending<()> {
+        let q = pb::ActiveSensor {
+            device: device as i32,
+        };
+        self.send(code::SET_ACTIVE_SENSOR, q.encode_to_vec(), T, unit)
     }
 
     pub fn set_settings(

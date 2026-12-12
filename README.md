@@ -65,11 +65,10 @@ lower-resolution proxy. You can also open an `.insv` directly.
 
 Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Calibrated dual-fisheye photos open as interactive panoramas.
 
-For **360° preview and recording**, select dual-lens 360 mode before connecting the X6 over USB.
 Choose **Control with Android** on the camera. Use the desktop controls from here.
 
 1. In x5desk, open **Camera** and click **Connect**.
-2. Click **Start live preview** for the stitched view. Drag to look around.
+2. In **Photo** or standard **Video**, choose **360°** under **Lens**. Click **Start live preview** and drag to look around.
 3. Select **Video** to record. Use **Highlight** during recording. Click the shutter again to stop.
 4. Select **Photo** for PureShot or PureShot RAW. AEB automatically selects RAW.
    Wait for the new file to appear in the Library. The photo acknowledgment can precede the file.
@@ -85,12 +84,14 @@ See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands a
 
 ### X6 single-lens capture
 
-Select the **rear lens** on the X6 before connecting in **Control with Android**.
-Check the lens and mode in Camera after connecting. The camera can return to Photo.
-**Start live preview** shows the single-lens feed at its original aspect ratio.
-Choose Photo, Video, PureVideo, FreeFrame, Loop Recording or InstaFrame.
-InstaFrame uses the front lens. The other five modes were tested with the rear lens.
-To change between single-lens and 360° capture, disconnect and select the lens on the camera.
+In **Camera**, select **Photo** or standard **Video** and use **Lens** to choose
+**Front lens** (screen side), **Rear lens**, or **360°** while connected.
+Finish recording and wait for the camera to save before switching. Live preview
+restarts automatically to match the new lens. The switch can take a few seconds.
+
+Both single lenses support Photo, Video, PureVideo, FreeFrame and Loop Recording.
+InstaFrame uses the front lens. To change lenses in a specialty mode, return to
+Photo or standard Video first.
 
 Photo supports HDR on or off for both PureShot and PureShot RAW, plus the timer.
 Photo and standard Video offer exposure compensation and an ISO limit.

@@ -173,7 +173,7 @@ shooting and restores normal video or single photo after each switch. The X5 var
 ## Not known yet
 
 - Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
-- Other parameter changes, front-lens modes outside InstaFrame and separate internal storage selection over USB.
+- Other parameter changes and separate internal storage selection over USB.
 
 ## The probe
 
@@ -192,20 +192,38 @@ Single Photo supports PureShot and PureShot RAW.
 
 ## Single-lens checks on v1.4.165, configuration 37, 2026-12-12
 
-With the rear lens selected before USB connection, the first snapshot reported
-Rear / Single Photo. Setting 82 acknowledged requests for Front and Rear in 360
-mode but the lens remained Both. With Rear selected, requesting Front in standard Video
-and Single Photo also left the lens unchanged. FreeFrame also acknowledged without switching
-in 360 Video. The desktop leaves lens writes blocked and checks the lens and
-mode after each switch. InstaFrame reports Front and returning to Photo restores Rear.
+### Active sensor selection
+
+The X6 switches lenses in Control with Android over USB. The vendor documents
+[SetActiveSensor](https://insta360develop.github.io/Insta360-Developer_Docs/en/x/desktop/camera/#switch-the-active-lens-setactivesensor)
+and Android's [CameraCapture.lensType](https://insta360develop.github.io/Insta360-Developer_Docs/en/x/android/camera-api/).
+The command numbers and field layout were identified from
+[lib-one-proto 0.1.4](https://pypi.org/project/lib-one-proto/0.1.4/) and verified on hardware.
+
+- Method 65 selects the sensor. Protobuf field 1 is 1 for Front (screen side),
+  2 for Rear or 3 for Both. Method 66 takes an empty body and returns the sensor in field 1.
+- Setting 82 provides a second readback. Ordinary writes to 82 acknowledged
+  without switching, including combined writes with Video mode, during preview
+  and while recording. Leave these writes blocked.
+- In idle Single Photo and standard Video, selecting a single lens from Both can
+  first restore the last single lens. Confirm both indicators, the shooting mode
+  and idle status before selecting the target again. Never toggle blindly.
+- Stop preview before switching. A new decoder and fresh calibration are needed
+  across single-lens and panoramic streams. The first preview start may return
+  status 500 immediately after switching in Video. Retry preview once after a delay.
+  A switch during recording is unsupported.
+
+Front and Rear saved files in the five common single-lens modes. InstaFrame
+reported Front. Nine Front setting changes were read back and restored on the
+same camera. The table includes the resolutions observed in the original rear run.
 
 | Mode | Lens reported | File observed | Verified adjustable settings |
 | --- | --- | --- | --- |
-| Single Photo | Rear | 6528 × 6528 JPEG, RAW adds DNG | Timer, PureShot or PureShot RAW, HDR off/on, EV, ISO limit |
-| Video | Rear | 3840 × 2160 MP4 | 24/25/30/50/60 fps, EV, ISO limit |
-| PureVideo | Rear | 3840 × 2160 MP4 | White balance |
-| Loop Recording | Rear | 3840 × 2160 MP4 | — |
-| FreeFrame | Rear | 3840 × 3840 MP4 | — |
+| Single Photo | Front, Rear | 6528 × 6528 JPEG, RAW adds DNG | Timer, PureShot or PureShot RAW, HDR off/on, EV, ISO limit |
+| Video | Front, Rear | 3840 × 2160 MP4 | 24/25/30/50/60 fps, EV, ISO limit |
+| PureVideo | Front, Rear | 3840 × 2160 MP4 | White balance |
+| Loop Recording | Front, Rear | 3840 × 2160 MP4 | — |
+| FreeFrame | Front, Rear | 3840 × 3840 MP4 | — |
 | InstaFrame | Front | 3840 × 2160 MP4 | — |
 
 Rear Single Photo preview reported 1280 × 1280 at 23 fps. Its v6 calibration
@@ -238,8 +256,13 @@ X6_CONTROL_CHECK=PHOTO_SINGLE,PHOTO_INTERVAL,PHOTO_STARLAPSE,VIDEO_NORMAL,VIDEO_
 ```
 
 For single-lens tests start in rear Single Photo with PureShot and HDR off.
+The lens test changes sensors six times while verifying fresh preview frames.
+Use `X6_LENSES=video` instead of `1` to repeat in standard Video and return to Photo.
+The Front control test switches to Front for the settings checks and returns to Rear.
 
 ```sh
+X6_PREVIEW=1 X6_LENSES=1 X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
+X6_FRONT=1 X6_CONTROL_CHECK=PHOTO_SINGLE,VIDEO_NORMAL,VIDEO_PURE tools/camera-test -p cam --lib real_x6_controls -- --nocapture
 X6_REAR=1 X6_SHUTTERS=PHOTO_SINGLE,VIDEO_NORMAL,VIDEO_SUPER,VIDEO_GIMBAL,VIDEO_PURE,VIDEO_LOOPRECORDING tools/camera-test -p cam --lib real_x6_shutters -- --nocapture
 X6_REAR=1 X6_CONTROL_CHECK=PHOTO_SINGLE,VIDEO_NORMAL,VIDEO_PURE tools/camera-test -p cam --lib real_x6_controls -- --nocapture
 ```

@@ -121,6 +121,7 @@ pub struct Capture {
     pub real: bool,
     /// the user wants the preview; the self-timer's shutter time
     want: bool,
+    switching: bool,
     timer: Option<Instant>,
     sequence: sequence::Sequence,
     stats: bool,
@@ -170,6 +171,7 @@ impl Capture {
             web_in: h.webcam.clone().unwrap_or(webcam::Input::Uvc(2880, 1440)),
             real: true,
             want: h.on,
+            switching: false,
             timer: None,
             sequence: Default::default(),
             stats: h.stats.is_some(),
@@ -233,6 +235,7 @@ impl Capture {
         if sid != self.sid {
             self.timer = None;
             self.sequence = Default::default();
+            self.switching = false;
             // a new session: a preview of the old one starts again on it
             (self.sid, self.feed, self.st) = (sid, None, St::default());
             self.tap.lock().unwrap().frames = None;
@@ -259,13 +262,16 @@ impl Capture {
                 }
                 f.off = s.off.map(|o| o.0);
             }
+            if s.lens_revision != self.st.lens_revision {
+                self.switching = false;
+            }
             if self.st.mode != s.mode {
                 self.timer = None;
             }
             self.st = s;
         }
         let on = cam.is_some() && self.st.on;
-        let want = self.want && self.src == Src::Preview;
+        let want = self.want && !self.switching && self.src == Src::Preview;
         match (&self.feed, want && on) {
             (None, true) => {
                 let (tx, rx) = mpsc::sync_channel(64);
@@ -388,7 +394,7 @@ impl Capture {
         };
         let want = h.mode.clone().unwrap_or_else(|| cur.clone());
         if self.went == 0 && want != cur {
-            let _ = self.w.tx.send(Cmd::Mode(want));
+            self.select_mode(want);
             self.went = 1;
         } else if want == cur && h.rec && self.went < 2 && !running(s.cap) {
             if let Some(c) = press(conf::shot(&cur), false) {
@@ -830,7 +836,31 @@ impl Capture {
         v
     }
 
-    /// The panel's shooting face: MODE, the shutter, SETTINGS.
+    fn reset_preview(&mut self) {
+        // A single-lens stream and a 360 stream have different dimensions.
+        // Recreate the decoder. The worker processes stop, selection and
+        // the following tick's Live(true) in order.
+        if self.feed.is_some() {
+            self.tap.lock().unwrap().frames = None;
+            self.feed = None;
+            let _ = self.w.tx.send(Cmd::Live(false));
+        }
+    }
+
+    fn select_mode(&mut self, mode: String) {
+        // Single-lens Photo and Video can have different decoder sizes.
+        if self.st.x6 && !self.st.both && self.st.mode.as_ref() != Some(&mode) {
+            self.reset_preview();
+        }
+        let _ = self.w.tx.send(Cmd::Mode(mode));
+    }
+
+    fn select_sensor(&mut self, target: pb::Lens) {
+        self.reset_preview();
+        self.switching = self.w.tx.send(Cmd::Lens(self.sid, target)).is_ok();
+    }
+
+    /// The panel's shooting face: lens, mode, shutter and settings.
     pub fn shoot(&mut self, ui: &mut Ui) {
         let s = self.st.clone();
         let say = |ui: &mut Ui, w: &str| {
@@ -845,36 +875,40 @@ impl Capture {
         if !s.on {
             return say(ui, "Reading the camera's modes and settings…");
         }
-        if s.x6 && !s.both {
-            let lens = match s.o.lens() {
-                pb::Lens::Front => "Front lens",
-                pb::Lens::Rear => "Rear lens",
-                _ => return say(ui, "The X6 did not report a known lens."),
-            };
-            caps(ui, lens);
-            if !s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m)) {
-                return viewer::section(ui, true, |ui| {
-                    viewer::text(
-                        ui,
-                        "For capture controls, select the rear lens or 360 mode before connecting.",
-                        12.,
-                        QUIET,
-                    );
-                    if let Some(md) = s
-                        .conf
-                        .as_ref()
-                        .and_then(|c| c.block(false)?.mode(s.mode.as_deref()?))
-                    {
-                        quality::panel(ui, &s, md);
-                    }
+        if self.switching {
+            return say(ui, "Switching lenses…");
+        }
+        if s.x6 {
+            use pb::Lens::{Both, Front, Rear};
+            let common = matches!(s.mode.as_deref(), Some("PHOTO_SINGLE" | "VIDEO_NORMAL"));
+            let enabled = common
+                && (!self.want || self.src != Src::Preview || s.live)
+                && s.cap == 0
+                && self.timer.is_none()
+                && !self.sequence.active()
+                && s.mode == s.vals
+                && s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m));
+            viewer::section(ui, true, |ui| {
+                caps(ui, "Lens");
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (target, label) in
+                            [(Both, "360°"), (Front, "Front lens"), (Rear, "Rear lens")]
+                        {
+                            let selected = s.o.lens() == target;
+                            if ui.selectable_label(selected, t(label)).clicked() && !selected {
+                                self.select_sensor(target)
+                            }
+                        }
+                    });
                 });
+                if !common {
+                    viewer::text(ui, "Choose Photo or Video to switch lenses.", 12., QUIET);
+                }
+            });
+            if !matches!(s.o.lens(), Both | Rear | Front) {
+                return say(ui, "The X6 did not report a known lens.");
             }
-            viewer::text(
-                ui,
-                "InstaFrame uses the front lens. Other modes use the rear lens.",
-                12.,
-                QUIET,
-            );
         }
         let Some(cf) = &s.conf else {
             return say(
@@ -970,7 +1004,7 @@ impl Capture {
                         .clicked()
                         && !on
                     {
-                        let _ = self.w.tx.send(Cmd::Mode(x.to_string()));
+                        self.select_mode(x.to_string());
                     }
                 }
             }
@@ -1114,7 +1148,7 @@ impl Capture {
 
     /// The modes in a list (grouped photo, video, live; "untested" on those whose switch has not run on an X5): `rest`
     /// behind More modes, or in a low window (`all`) every mode, the current one (`m`) its label.
-    fn modes(&self, ui: &mut Ui, groups: &Cards, m: &str, rest: &[&str], all: bool) {
+    fn modes(&mut self, ui: &mut Ui, groups: &Cards, m: &str, rest: &[&str], all: bool) {
         let cur = (groups.iter().flat_map(|g| &g.1)).find(|c| c.0 == m);
         let (t, new) = match all {
             true => (
@@ -1143,7 +1177,7 @@ impl Capture {
                                 j.append(crate::l10n::t(" untested"), 0.0, f);
                             }
                             if ui.selectable_label(x.as_str() == m, j).clicked() && x != m {
-                                let _ = self.w.tx.send(Cmd::Mode(x.clone()));
+                                self.select_mode(x.clone());
                             }
                         }
                     }
