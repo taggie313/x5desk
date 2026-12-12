@@ -407,7 +407,7 @@ fn real_camera() {
         || {},
     );
     let t0 = Instant::now();
-    w.tx.send(Cc::Connect { clock: true }).unwrap();
+    w.tx.send(Cc::Connect { clock: false }).unwrap();
     let h = Hook {
         on: true,
         ..Default::default()
@@ -1028,7 +1028,7 @@ fn ours_only() {
 }
 
 /// The mode cards from a `/CONF` (cam's simulated X5's): its 360 block's modes grouped photo, video, live in its order,
-/// by the camera app's names, every one marked untested but the two whose switch ran on an X5 (`real_writes`).
+/// by the camera app's names, marking only hardware-verified 360 switches as tested.
 #[test]
 fn modes_marked() {
     let cf = conf::Conf::parse(71, cam::sim::CONF.as_bytes()).unwrap();
@@ -1042,10 +1042,16 @@ fn modes_marked() {
             ("Photo", vec![("Photo", true), ("PHOTO_HDR", false)]),
             (
                 "Video",
-                vec![("Video", true), ("PureVideo", false), ("Timelapse", false)]
+                vec![("Video", true), ("PureVideo", true), ("Timelapse", true)]
             ),
             ("Live", vec![("360° Live", false)]),
         ]
+    );
+    assert!(
+        cards(cf.block(false).unwrap())
+            .iter()
+            .flat_map(|(_, cards)| cards)
+            .all(|c| !c.2)
     );
     assert!(
         cards(cf.block(false).unwrap())

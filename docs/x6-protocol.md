@@ -135,7 +135,7 @@ The last test starts and stops preview. With the camera idle in dual-lens single
 `X6_PHOTO=1 cargo test -p link --lib real_x6_photo -- --nocapture` requires 360 Single Photo,
 PureShot and Auto white balance. It changes white balance to 5000 K, restores Auto and **takes a photo**.
 `XDESK_MODES=X6 cargo test -p cam --lib real_mode_roundtrip -- --nocapture` changes modes without
-shooting and restores normal video or single photo after each switch. Use X5 as the value for an X5.
+shooting and restores normal video or single photo after each switch. The X5 variant checks twelve 360 modes and also accepts PureVideo as its starting mode.
 
 ## Not known yet
 

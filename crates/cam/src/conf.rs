@@ -367,7 +367,21 @@ pub const CHECKED: [(&str, &str); 11] = [
 ];
 
 /// The modes a switch to ran on an X5 (360) and read back.
-pub const SWITCHED: [&str; 2] = ["PHOTO_SINGLE", "VIDEO_NORMAL"];
+/// X5 firmware v1.13.21, /CONF 71. Shutter verification is tracked separately.
+pub const SWITCHED: [&str; 12] = [
+    "PHOTO_SINGLE",
+    "VIDEO_NORMAL",
+    "PHOTO_STARLAPSE",
+    "PHOTO_BURST",
+    "VIDEO_GIMBAL",
+    "VIDEO_BULLETTIME",
+    "VIDEO_LOOPRECORDING",
+    "VIDEO_DASHCAM",
+    "VIDEO_PURE",
+    "PHOTO_INTERVAL",
+    "VIDEO_TIMELAPSE",
+    "VIDEO_TIMESHIFT",
+];
 
 /// The modes whose shutter ran on an X5 (360): the photo, the normal recording (with highlight marks). By mode name:
 /// [`shot`] gives unknown modes the normal recording too.
@@ -1002,6 +1016,12 @@ fn real_mode_roundtrip() {
     let Ok(model) = std::env::var("XDESK_MODES") else {
         return;
     };
+    if model == "X5" {
+        let start = std::time::Instant::now();
+        while link::scan() != link::Plug::App && start.elapsed().as_secs() < 150 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     let opening = match model.as_str() {
         "X5" => link::Camera::usb(),
         "X6" => link::Camera::x6_usb(),
@@ -1018,10 +1038,15 @@ fn real_mode_roundtrip() {
     assert_eq!(original.lens, pb::Lens::Both as i32);
     assert!(known(&original));
     let initial = current(&original).unwrap();
-    assert!(matches!(initial.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL"));
+    eprintln!("initial {initial} firmware {}", original.firmware);
+    assert!(
+        matches!(initial.as_str(), "PHOTO_SINGLE" | "VIDEO_NORMAL")
+            || (model == "X5" && initial == "VIDEO_PURE")
+    );
     let (v, b) = c.conf().wait().unwrap();
     let cf = Conf::parse(v, &b).unwrap();
     let block = cf.block(true).unwrap();
+    assert!(block.mode(&initial).is_some());
     eprintln!(
         "{model} {} /CONF {v} {initial} {:?} {:?}",
         original.firmware, block.photo, block.video
@@ -1037,7 +1062,15 @@ fn real_mode_roundtrip() {
         }
         current(&o).ok_or(link::Error::Desync)
     };
-    for m in ["PHOTO_INTERVAL", "VIDEO_TIMELAPSE", "VIDEO_TIMESHIFT"] {
+    let modes: &[&str] = if model == "X5" {
+        &SWITCHED
+    } else {
+        &["PHOTO_INTERVAL", "VIDEO_TIMELAPSE", "VIDEO_TIMESHIFT"]
+    };
+    for &m in modes {
+        if m == initial {
+            continue;
+        }
         if block.mode(m).is_none() {
             continue;
         }

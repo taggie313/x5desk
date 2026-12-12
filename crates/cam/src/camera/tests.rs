@@ -1098,7 +1098,7 @@ fn real_x5_handoff() {
         .expect("need a short clip or proxy");
     let dst = d.join("check.insv");
     q.lock().unwrap().add(uri, dst.clone());
-    until(&q, &|p| p.0 == St::Running && p.1 > 0);
+    until(&q, &|p| p.0 == St::Running && p.2 > 0 && p.1 >= p.2 / 4);
     let (tx, rx) = mpsc::sync_channel(64);
     tap.lock().unwrap().frames = Some(tx);
     wait(&w, 5., |u| match u {

@@ -1533,7 +1533,7 @@ fn cards(b: &conf::Block) -> Cards {
                 (
                     m.clone(),
                     t(conf::label(m)).to_owned(),
-                    SWITCHED.contains(&m.as_str()),
+                    b.name == "Sphere06C" && SWITCHED.contains(&m.as_str()),
                 )
             });
             (h, c.collect())

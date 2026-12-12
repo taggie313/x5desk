@@ -170,7 +170,7 @@ async fn capture() {
             .unwrap()
     };
     assert_eq!(mode("VIDEO_NORMAL")["tested"], true);
-    assert_eq!(mode("VIDEO_PURE")["tested"], false);
+    assert_eq!(mode("VIDEO_PURE")["tested"], true);
     assert_eq!(mode("VIDEO_LIVING_MODE_PANO")["kind"], "live");
     let wb = setting(&st, "white_balance");
     assert_eq!((&wb["value"], &wb["shown"]), (&json!("0"), &json!("Auto")));
@@ -230,8 +230,12 @@ async fn capture() {
     let w = ok(&c, "job_wait", json!({ "job": j["job"], "wait_s": 20 })).await;
     assert_eq!(w["state"], "done", "{w}");
 
+    // Switching to PureVideo was verified independently of its shutter.
+    ok(&c, "capture_mode", json!({"mode":"VIDEO_PURE"})).await;
+    let e = err(&c, "capture_record", json!({"action":"start"})).await;
+    assert!(e.contains("untested"), "{e}");
     // modes: untested, live and unknown ones refused, a label switches
-    let e = err(&c, "capture_mode", json!({ "mode": "VIDEO_PURE" })).await;
+    let e = err(&c, "capture_mode", json!({ "mode": "PHOTO_HDR" })).await;
     assert!(e.contains("untested"), "{e}");
     let e = err(
         &c,
@@ -447,7 +451,7 @@ async fn capture() {
     h.shutdown().await;
 }
 
-/// With the `untested` tier: an untested mode switched to, its setting written, a recording in it; a timelapse whose
+/// With the `untested` tier: a verified switch, an untested setting written, a recording in it; a timelapse whose
 /// stop names no file; favourites set and cleared.
 #[tokio::test(flavor = "multi_thread")]
 async fn untested() {
@@ -800,7 +804,7 @@ async fn refused_start() {
         assert_eq!(st["started_by_this_host"], false, "{st}");
     }
     let n = connect_as(&h, "read,local,camera").await;
-    let e = err(&n, "capture_mode", json!({ "mode": "VIDEO_PURE" })).await;
+    let e = err(&n, "capture_mode", json!({ "mode": "PHOTO_HDR" })).await;
     assert!(
         e.contains("--tiers leaves out") && !e.contains("enable"),
         "{e}"
@@ -974,7 +978,7 @@ async fn proxied_narrowing() {
     };
     let (e, t) = narrowed(
         "capture_mode",
-        json!({ "mode": "VIDEO_PURE" }),
+        json!({ "mode": "PHOTO_HDR" }),
         "read,local,camera",
     )
     .await;
@@ -983,7 +987,7 @@ async fn proxied_narrowing() {
     assert!(e && t.contains("--tiers leaves out"), "{t}");
     let (e, t) = narrowed(
         "capture_mode",
-        json!({ "mode": "VIDEO_PURE" }),
+        json!({ "mode": "PHOTO_HDR" }),
         "read,camera,untested",
     )
     .await;

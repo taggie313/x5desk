@@ -1211,9 +1211,17 @@ cuts on the music's beats), seam flow on exports and paused frames (RAFT-small),
 Tests on the real X5 send only request types the camera is known to take (unknown codes once rebooted it); never
 format the SD card.
 
-- [ ] **Verify USB preview/download handoff on hardware.** 2026-12-11: desktop USB preview now holds
+- [x] **360 mode switches on X5.** 2026-12-11, v1.13.21, /CONF 71. All four photo and eight video
+  modes read back, returning to PureVideo after each. The desktop and MCP use `conf::SWITCHED`.
+  `conf::SHOT` still covers only Single Photo and normal video. To repeat the switches, run
+  `XDESK_MODES=X5 cargo test -p cam --lib real_mode_roundtrip -- --nocapture` with an idle X5
+  starting in 360 PureVideo, normal video or Single Photo. The test waits up to 150 s for Android App.
+
+- [x] **Verify USB preview/download handoff on hardware.** 2026-12-11: desktop USB preview now holds
   camera downloads and resumes them after preview. The simulator test `camera::tests::preview_hold` checks
-  no new opens while held and a byte-identical resumed file. Check the handoff on an X5 under load.
+  no new opens while held and a byte-identical resumed file. Verified twice on X5 v1.13.21. The second run
+  paused at 22,765,568 bytes, received 90 video frames in 3 s and resumed to 89,313,617 bytes
+  identical to a fresh read. The cause of the original disconnect remains unconfirmed.
   Wi-Fi and mounted-card imports are unchanged. With an idle X5 in Android App mode, run
   `X5_HANDOFF=1 cargo test -p cam --lib real_x5_handoff -- --nocapture`. This needs a short existing
   clip (32–180 MB) or a 15–90 s clip with a proxy. It downloads to temporary storage, runs three
