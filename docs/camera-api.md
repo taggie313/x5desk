@@ -1,0 +1,42 @@
+# Camera USB API • implementation guide
+
+Scope as of 2026-12-12. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. The X4 and phone transports remain unverified. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
+
+## From cable to a read-only session
+
+1. Select Control with Android. X5 and X6 can both use 2e1a:0002. Check product name, vendor interface 0, bulk OUT 01 and IN 81. Queue reads before sending. Keep one owner for USB, heartbeat, reassembly and pending calls.
+2. Send empty type 5 immediately and every second. On X5 wait for the V1 sync marker. X6 uses UCD2 immediately. Treat 30 seconds without sync or traffic as a failed session. Never infer readiness from a successful USB write.
+3. Send method 8 with unpacked keys 48 and 30. Require status 200, the matching transaction and expected model. Check firmware. Then read method 15 and require a present status. Only state 0 is idle. Read 8 for keys 40, 41 and 82 and compare with 66.
+4. Locate configuration with 83 kind 3 and fetch /CONF. Choose Sphere01F or Fisheyes01F on this X6. Resolve support_attrs and dependencies against the active mode. Empty overrides win over defaults. Disable unknown combinations. Read the current profile with 10 before enabling edits.
+5. On disconnect abandon pending calls and timers. Start with a fresh transaction ID and repeat discovery. A timeout after a shutter or lens command has an uncertain outcome. Reconcile with status, settings and file inventory before deciding what to do next.
+
+## Framing
+
+Integers below are little-endian. Accumulate partial USB transfers and split concatenated packets. Bound lengths before allocation. Reject malformed headers and bad checks. Keep transaction IDs independent of packet counters.
+
+- X5 V1 has u32 total bytes including padding, u8 type and u16 padding length. Append one pad byte if unpadded length is a multiple of 512. Sync hex 1100000006000073794e63654e64696e53. Busy hex 08000000b0000001.
+- X6 uses ASCII UCD2, version 1, header size 12, type and rolling counter (one byte each), u32 payload size, payload and u32 check. No V1 padding or sync. Cap payload at 16 MiB as in this implementation. Start at 0xffffffff. XOR each header and payload byte into the low byte, then perform 32 MSB-first shifts, XORing 0x04c11db7 on each outgoing one bit. Keep 32 bits and append directly.
+- Type 4 payload starts with u16 method (reply uses status), u8 content (2 protobuf or 1 raw), u32 flags and two reserved zero bytes. Bit 31 marks the end, bit 30 identifies notifications, low 30 bits identify the transaction. Reassemble by direction and ID and use the final code. Handle notices asynchronously. Ignore stale replies. On non-200 preserve status and decode Error if possible.
+- In camera-api.json each example is a standalone codec test at request ID 1 and packet counter 1. Never replay as a sequence. The identity pair is checked against a captured exchange. Other packets are generated from the local schema. Use the supplied .proto files or descriptor set for wire types, field presence, packed options and defaults.
+
+## Control and evidence
+
+A 200 acknowledges the request. Require echoed keys and fresh readback to claim a setting changed. Require advancing capture state and a new original to claim recording. Decode the original or inspect trailer metadata to claim an image effect. Check persistence separately after reconnect.
+
+- Setting 40 selects Photo and 41 Video with method 7. Profile IDs for methods 9 and 10, submode IDs, and capture command enums are separate domains. For standard Video use video_mode 0, profile 7, RecordMode 1. A zero scalar may be omitted. Include the key and enclosing message. Missing keys are unknown.
+- Lens writes to 82 can acknowledge without changing the sensor. Use 65 then 66 and setting 82. Front is 1, rear 2 and panoramic 3. Stop idle preview and rebuild the decoder across projection changes. During single-lens recording only use allowed recording_switch_lens entries. Send once and verify both indicators and uninterrupted capture time.
+- Parameter 35 depends on lens. Single 4K30 Normal is 2, panoramic Normal 1 and I-Log 2. Dolby is 5 on tested profiles. Recheck 100 (exposure control), 21 (video exposure), 81 (angle), 70 (horizon) and 42 (low-light stabilization) after rate changes. For remaining time decode VideoTimesReply over the same bytes as ReadParamsReply, matching field 99 entries by volume. Field 41 can be stale.
+- Standard Video uses methods 4 and 5 with mode in fields 1 and 2 respectively. Slow Motion also uses Normal after switching mode. Loop uses profile 17 and record mode 6. Field 29 controls retention. Timelapse, Interval and Starlapse use 22 and 23 with lapse modes 1, 2 and 5. Method 18 changes spacing in ms. See the desktop stop experiments for native duration failures.
+- No X6 clock sync, deletion, formatting or favorite writes. Command 32 did not restart this camera despite acknowledgement. Keep speculative vendor definitions separate from the supported command set.
+
+## Streams and media
+
+Type 1 carries u8 kind and u64 millisecond timestamp before data. Video 0x20 uses Annex B (X6 HEVC, X5 H.264). Get the actual size from 8234 and wait for a keyframe. IMU 0x30 records contain i64 time and six f64 values (56 bytes). Exposure is 0x40. Treat unclassified data as opaque. Keep decoder pressure away from the USB reader. Measure local display latency with a monotonic clock.
+
+Stop preview for X6 imports. Serialize transfers. Type 7 has u32 stream ID, u16 flags, u64 window then bytes. Open with 0x2d and 10 MiB window, wait for the peer before continuing with 0x0d. Send 0x08 updates after 2 MiB with cumulative bytes plus 10 MiB. Close with 0x02. Send HTTP/1.1 GET for the returned camera path with Host 127.0.0.1, Connection close and Range bytes=start-. For resume require 206 and a matching Content-Range before appending. Verify length and source identity. Volume 0 follows the camera, 2 is internal and 3 SD. Empty internal storage does not prove internal downloads work.
+
+## Rebuild
+
+Run `python3 tools/camera-api.py OUTPUT_DIR` in the development checkout with Python 3.9+ and protoc. Open camera-api.html offline. Search for READ_SETTINGS, Param.35, RecordMode or a notification number. The separate protocol comparison includes unverified reference definitions. The recordings report and dated protocol notes document what was actually tested.
+
+Required Notice: Copyright 2026 Andreas Monitzer (https://github.com/anlumo/x5desk)
