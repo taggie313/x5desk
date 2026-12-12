@@ -31,6 +31,9 @@ pub enum Cmd {
     Live(bool),
     Mode(String),
     Lens(u32, pb::Lens),
+    /// Session, capture state and explicit single-lens destination. Never
+    /// reinterpret a late recording request as an idle lens switch.
+    RecordingLens(u32, i32, pb::Lens),
     /// a setting of the current mode (`/CONF` key and value): only a value its list allows now
     Set(String, String),
     /// Session, reviewed settings and saved values.
@@ -128,6 +131,42 @@ fn same_loop(before: &pb::CaptureStatus, after: &pb::CaptureStatus) -> bool {
 }
 
 impl St {
+    /// A switch within the current clip requires support for this exact
+    /// mode and resolution. Never use the default list for unknown inputs.
+    pub fn recording_lens(&self) -> Option<pb::Lens> {
+        use pb::{
+            CaptureState as C,
+            Lens::{Front, Rear},
+        };
+        let m = self.mode.as_deref()?;
+        if !self.x6 || self.both || self.vals != self.mode || !conf::x6_active(&self.o, m) {
+            return None;
+        }
+        let state = match m {
+            "VIDEO_NORMAL" => C::Recording,
+            "VIDEO_PURE" => C::PureRecording,
+            "VIDEO_LOOPRECORDING" => C::LoopRecording,
+            _ => return None,
+        };
+        if self.cap != state as i32 {
+            return None;
+        }
+        let md = self.conf.as_ref()?.block(false)?.mode(m)?;
+        let key = md.keys.iter().find(|k| k.name == "recording_switch_lens")?;
+        let cur = |k: &str| self.cur(md, k);
+        if cur("record_resolution").as_deref() != Some("3840_2160_30")
+            || key.dep.iter().any(|k| cur(k).is_none())
+            || !key.allowed(&cur).iter().any(|v| v == "true")
+        {
+            return None;
+        }
+        match self.o.lens() {
+            Rear => Some(Front),
+            Front => Some(Rear),
+            _ => None,
+        }
+    }
+
     /// The current value of setting `k` of mode `m` as `/CONF` spells it, if the camera reported it.
     pub fn cur(&self, m: &conf::Mode, k: &str) -> Option<String> {
         let photo = self.mode.as_deref().is_some_and(conf::photo);
@@ -422,8 +461,21 @@ impl W {
                 sent
             }),
             Cmd::Mode(m) => self.mode(&cam, &m),
-            Cmd::Lens(sid, target) => {
-                let result = self.lens(&cam, sid, target);
+            Cmd::Lens(sid, target) | Cmd::RecordingLens(sid, _, target) => {
+                let result = if let Cmd::RecordingLens(_, state, _) = c {
+                    let since = self.st.since;
+                    let result = self.recording_lens(&cam, sid, state, target);
+                    if result.is_err() {
+                        self.load()
+                    }
+                    if matches!(result, Ok(Out::Sent(_))) {
+                        // Keep sub-second highlight timing through the profile refresh.
+                        self.st.since = since;
+                    }
+                    result
+                } else {
+                    self.lens(&cam, sid, target)
+                };
                 self.st.lens_revision = self.st.lens_revision.wrapping_add(1);
                 if let Ok(Out::No(why)) = &result {
                     self.note(why.clone(), true)
@@ -482,6 +534,67 @@ impl W {
             self.note(n.clone(), true);
             Out::No(n)
         }))
+    }
+
+    /// Preserve the preview and the recording. Send exactly one selection,
+    /// then check both lens indicators and the advancing capture clock.
+    fn recording_lens(
+        &mut self,
+        c: &Camera,
+        sid: u32,
+        state: i32,
+        target: pb::Lens,
+    ) -> link::Result<Out> {
+        let valid = |s: &St| s.cap == state && s.recording_lens() == Some(target);
+        let refuse = || Out::No("Check the current X6 recording mode and lens.".into());
+        if !c.is_x6() || self.sid != sid || !valid(&self.st) {
+            return Ok(refuse());
+        }
+        let original = self.st.o.lens;
+        self.load();
+        if !valid(&self.st) || c.active_sensor().wait()?.device != original {
+            return Ok(refuse());
+        }
+        let before = c.capture_status().wait()?;
+        if before.state != state {
+            self.load();
+            return Ok(refuse());
+        }
+        let sent = c.set_active_sensor(target).wait();
+        if !matches!(sent, Ok(()) | Err(link::Error::Timeout)) {
+            sent?;
+        }
+        for _ in 0..3 {
+            thread::sleep(Duration::from_millis(250));
+            let o = c
+                .settings(&[
+                    pb::Setting::Lens,
+                    pb::Setting::VideoMode,
+                    pb::Setting::PhotoMode,
+                ])
+                .wait()?;
+            let now = c.capture_status().wait()?;
+            if now.state != state
+                || now.elapsed < before.elapsed
+                || !self
+                    .st
+                    .mode
+                    .as_deref()
+                    .is_some_and(|m| conf::x6_active(&o, m))
+            {
+                break;
+            }
+            self.cap(now.state, now.elapsed as u64);
+            if o.lens() == target && c.active_sensor().wait()?.device == o.lens {
+                self.st.o.lens = o.lens;
+                self.note(format!("Recording with the {target:?} lens"), false);
+                return Ok(Out::Sent(None));
+            }
+        }
+        self.load();
+        Ok(Out::No(
+            "X6 did not confirm the lens change during recording.".into(),
+        ))
     }
 
     /// Sensor selection is independent of the ordinary settings write.
@@ -967,12 +1080,23 @@ impl W {
         if c.is_x6() {
             use pb::Setting::*;
             let o = c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait()?;
-            if o.lens != self.st.o.lens || !conf::x6_active(&o, &m) {
+            // A lens change may have succeeded despite a lost reply. Allow
+            // Stop on the other single lens in the same recording mode.
+            let flipped = !on
+                && running(self.st.cap)
+                && matches!(
+                    m.as_str(),
+                    "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING"
+                )
+                && matches!(self.st.o.lens(), pb::Lens::Front | pb::Lens::Rear)
+                && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear);
+            if (o.lens != self.st.o.lens && !flipped) || !conf::x6_active(&o, &m) {
                 self.load();
                 let why = "Check the selected lens and capture mode on the X6";
                 self.note(why, true);
                 return Ok(Out::No(why.into()));
             }
+            self.st.o.lens = o.lens;
             self.st.o.battery = o.battery;
         }
         let shot = conf::shot(&m);

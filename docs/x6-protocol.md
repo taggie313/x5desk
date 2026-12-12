@@ -208,10 +208,34 @@ The command numbers and field layout were identified from
 - In idle Single Photo and standard Video, selecting a single lens from Both can
   first restore the last single lens. Confirm both indicators, the shooting mode
   and idle status before selecting the target again. Never toggle blindly.
-- Stop preview before switching. A new decoder and fresh calibration are needed
+- Stop preview before switching while idle. A new decoder and fresh calibration are needed
   across single-lens and panoramic streams. The first preview start may return
   status 500 immediately after switching in Video. Retry preview once after a delay.
-  A switch during recording is unsupported.
+
+#### Front and rear during recording
+
+On X6 v1.4.165, check the single-lens profile's `recording_switch_lens` list
+in `/CONF` 37 for the current resolution. X5Desk enables the verified subset
+of 3840 × 2160 at 30 fps in Video, PureVideo and Loop Recording. Keep preview
+and recording running. Send method 65 once, even if the reply times out.
+Verify both lens indicators, unchanged capture mode and state, and a
+nondecreasing elapsed time. Never retry the switch by stopping the clip.
+
+For each mode a rear → front → rear test with preview produced one main MP4
+plus a proxy. Full decoding showed two distinct viewpoint cuts. Video timestamp
+spacing peaked at 66.73 ms (normally 33.37 ms). Audio timestamps remained
+21.33 ms apart. Standard Video also passed with preview off. These short tests
+did not cross a loop segment boundary.
+
+To repeat the app test, start in idle rear Single Photo with the video profile
+already set to 4K30. This writes a clip to the card. Substitute `VIDEO_PURE`
+or `VIDEO_LOOPRECORDING` for `VIDEO_NORMAL` to test the other modes.
+
+```sh
+X6_PREVIEW=1 X6_RECORD_LENS=VIDEO_NORMAL X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
+```
+
+#### Single-lens capture coverage
 
 Front and Rear saved files in the five common single-lens modes. InstaFrame
 reported Front. Nine Front setting changes were read back and restored on the

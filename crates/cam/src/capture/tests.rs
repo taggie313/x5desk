@@ -1117,3 +1117,50 @@ fn x6_reversible_resolutions_and_hdr() {
     };
     assert_eq!(st.choices(&md, &md.keys[0]), ["OFF", "ON"]);
 }
+
+#[test]
+fn x6_recording_lens_requires_matching_profile_and_permission() {
+    use pb::{CaptureState as C, Lens::*};
+    let profile = |permission: &str| {
+        let json=r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_30","3840_2160_60"]}},"recording_switch_lens":{"depend_on":["record_resolution"],"list":{"default":["true"],"3840_2160_30":["ALLOW"]}}}}}"#.replace("ALLOW",permission);
+        Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
+    };
+    let mut s = St {
+        x6: true,
+        both: false,
+        mode: Some("VIDEO_NORMAL".into()),
+        vals: Some("VIDEO_NORMAL".into()),
+        cap: C::Recording as i32,
+        conf: profile("true"),
+        ..Default::default()
+    };
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.video_mode = pb::VideoMode::VideoNormal as i32;
+    s.o.lens = Rear as i32;
+    s.po.resolution = 24;
+    assert_eq!(s.recording_lens(), Some(Front));
+    s.o.lens = Front as i32;
+    assert_eq!(s.recording_lens(), Some(Rear));
+    for l in [Both as i32, 999] {
+        s.o.lens = l;
+        assert_eq!(s.recording_lens(), None);
+    }
+    s.o.lens = Rear as i32;
+    for state in [C::Idle, C::PureRecording, C::LoopRecording] {
+        s.cap = state as i32;
+        assert_eq!(s.recording_lens(), None);
+    }
+    s.cap = C::Recording as i32;
+    for res in [23, 999] {
+        s.po.resolution = res;
+        assert_eq!(s.recording_lens(), None);
+    }
+    s.po.resolution = 24;
+    s.vals = None;
+    assert_eq!(s.recording_lens(), None);
+    s.vals = s.mode.clone();
+    s.conf = profile("false");
+    assert_eq!(s.recording_lens(), None);
+    s.conf = None;
+    assert_eq!(s.recording_lens(), None);
+}

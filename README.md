@@ -86,11 +86,16 @@ See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands a
 
 In **Camera**, select **Photo** or standard **Video** and use **Lens** to choose
 **Front lens** (screen side), **Rear lens**, or **360°** while connected.
-Finish recording and wait for the camera to save before switching. Live preview
-restarts automatically to match the new lens. The switch can take a few seconds.
+When idle, preview restarts automatically to match the new lens. This can take
+a few seconds.
+
+During **single-lens 4K30** (3840 × 2160) Video, PureVideo or Loop Recording,
+use **Front lens** or **Rear lens** to change viewpoints within the same clip.
+Preview stays on. Expect a hard cut and a possible one-frame pause. For 360°
+or other resolutions, finish recording and wait for the camera to save first.
 
 Both single lenses support Photo, Video, PureVideo, FreeFrame and Loop Recording.
-InstaFrame uses the front lens. To change lenses in a specialty mode, return to
+InstaFrame uses the front lens. To change lenses while idle in a specialty mode, return to
 Photo or standard Video first.
 
 Photo supports HDR on or off for both PureShot and PureShot RAW, plus the timer.

@@ -271,7 +271,8 @@ impl Capture {
             self.st = s;
         }
         let on = cam.is_some() && self.st.on;
-        let want = self.want && !self.switching && self.src == Src::Preview;
+        let want =
+            self.want && (!self.switching || self.feed.is_some()) && self.src == Src::Preview;
         match (&self.feed, want && on) {
             (None, true) => {
                 let (tx, rx) = mpsc::sync_channel(64);
@@ -856,6 +857,19 @@ impl Capture {
     }
 
     fn select_sensor(&mut self, target: pb::Lens) {
+        if self.switching {
+            return;
+        }
+        if self.st.cap != 0 {
+            if self.st.recording_lens() == Some(target) {
+                self.switching = self
+                    .w
+                    .tx
+                    .send(Cmd::RecordingLens(self.sid, self.st.cap, target))
+                    .is_ok();
+            }
+            return;
+        }
         self.reset_preview();
         self.switching = self.w.tx.send(Cmd::Lens(self.sid, target)).is_ok();
     }
@@ -875,19 +889,22 @@ impl Capture {
         if !s.on {
             return say(ui, "Reading the camera's modes and settings…");
         }
-        if self.switching {
+        if self.switching && !running(s.cap) {
             return say(ui, "Switching lenses…");
         }
         if s.x6 {
             use pb::Lens::{Both, Front, Rear};
             let common = matches!(s.mode.as_deref(), Some("PHOTO_SINGLE" | "VIDEO_NORMAL"));
-            let enabled = common
-                && (!self.want || self.src != Src::Preview || s.live)
-                && s.cap == 0
-                && self.timer.is_none()
-                && !self.sequence.active()
-                && s.mode == s.vals
-                && s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m));
+            let during = s.recording_lens();
+            let enabled = !self.switching
+                && (during.is_some()
+                    || common
+                        && (!self.want || self.src != Src::Preview || s.live)
+                        && s.cap == 0
+                        && self.timer.is_none()
+                        && !self.sequence.active()
+                        && s.mode == s.vals
+                        && s.mode.as_deref().is_some_and(|m| conf::x6_active(&s.o, m)));
             viewer::section(ui, true, |ui| {
                 caps(ui, "Lens");
                 ui.add_enabled_ui(enabled, |ui| {
@@ -895,6 +912,9 @@ impl Capture {
                         for (target, label) in
                             [(Both, "360°"), (Front, "Front lens"), (Rear, "Rear lens")]
                         {
+                            if during.is_some() && target == Both {
+                                continue;
+                            }
                             let selected = s.o.lens() == target;
                             if ui.selectable_label(selected, t(label)).clicked() && !selected {
                                 self.select_sensor(target)
@@ -902,7 +922,23 @@ impl Capture {
                         }
                     });
                 });
-                if !common {
+                if self.switching {
+                    viewer::text(ui, "Switching lenses…", 12., QUIET);
+                } else if during.is_some() {
+                    viewer::text(
+                        ui,
+                        "Switch between Front and Rear in this clip.",
+                        12.,
+                        QUIET,
+                    );
+                } else if running(s.cap) {
+                    viewer::text(
+                        ui,
+                        "Stop recording to change lenses for this mode or resolution.",
+                        12.,
+                        QUIET,
+                    );
+                } else if !common {
                     viewer::text(ui, "Choose Photo or Video to switch lenses.", 12., QUIET);
                 }
             });
@@ -1767,6 +1803,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
                         | "sharpness_level"
                         | "dark_eis_enable"
                         | "filter_mode"
+                        | "recording_switch_lens"
                 )
         })
         .map(|k| (k.name.clone(), k.allowed(&cur).join(", ")))

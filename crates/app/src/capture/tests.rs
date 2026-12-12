@@ -560,28 +560,119 @@ fn real_camera() {
             crate::png::write(&d.join(format!("real-{k}.png")), tw, th, &px).unwrap();
         }
     }
+    let check_mode = |c: &mut Capture, mode: &str| {
+        c.select_mode(mode.into());
+        until(c, 30., |c| {
+            let Some(feed) = &c.feed else { return false };
+            let mut f = feed.lock().unwrap();
+            f.show(&v, [tw, th], false);
+            c.st.mode.as_deref() == Some(mode)
+                && c.st.live
+                && f.stats.shown >= 30
+                && f.err().is_none()
+        });
+        eprintln!(
+            "verified {mode} {:?}",
+            c.st.params.as_ref().map(|p| (p.width, p.height))
+        );
+    };
+    if x6 && let Ok(mode) = std::env::var("X6_RECORD_LENS") {
+        use pb::Lens::{Front, Rear};
+        assert!(matches!(
+            mode.as_str(),
+            "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING"
+        ));
+        let cam = c.tap.lock().unwrap().cam.clone().unwrap();
+        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        assert_eq!(c.st.o.lens(), Rear);
+        assert!(
+            c.st.cap == 0
+                && c.st
+                    .o
+                    .storage
+                    .as_ref()
+                    .is_some_and(|s| s.free > 1_000_000_000)
+        );
+        assert!(c.st.o.battery.as_ref().is_some_and(|b| b.level >= 20));
+        check_mode(&mut c, &mode);
+        let feed = c.feed.clone().unwrap();
+        let conf::Shot::Rec(rec) = conf::shot(&mode) else {
+            panic!()
+        };
+        c.w.tx.send(Cmd::Start).unwrap();
+        let mut verified = 0;
+        for target in [Front, Rear] {
+            let start = Instant::now();
+            let mut switched = None;
+            while start.elapsed() < Duration::from_secs(10) {
+                c.tick();
+                if !c.feed.as_ref().is_some_and(|f| Arc::ptr_eq(f, &feed)) {
+                    break;
+                }
+                let mut f = feed.lock().unwrap();
+                f.show(&v, [tw, th], false);
+                if f.err().is_some() {
+                    break;
+                }
+                if let Some(before) = switched {
+                    if !c.switching
+                        && c.st.o.lens() == target
+                        && c.st.recording_lens().is_some()
+                        && f.stats.shown > before + 45
+                    {
+                        verified += 1;
+                        break;
+                    }
+                } else if start.elapsed() > Duration::from_secs(3)
+                    && c.st.recording_lens() == Some(target)
+                {
+                    switched = Some(f.stats.shown);
+                    c.select_sensor(target);
+                }
+                drop(f);
+                thread::sleep(Duration::from_millis(15));
+            }
+            eprintln!(
+                "target {target:?} got {:?} state {} res {} {:?}",
+                c.st.o.lens(),
+                c.st.cap,
+                c.st.po.resolution,
+                c.st.note
+            );
+            if switched.is_none() || c.st.o.lens() != target {
+                break;
+            }
+        }
+        c.w.tx.send(Cmd::Stop).unwrap();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(12) {
+            c.tick();
+            if c.st.cap == 0
+                && c.st
+                    .note
+                    .as_ref()
+                    .is_some_and(|(n, _)| n.starts_with("recorded "))
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let note = c.st.note.clone();
+        eprintln!("stop {note:?}");
+        if cam.capture_status().wait().unwrap().state != 0 && c.st.mode.as_ref() == Some(&mode) {
+            eprintln!("fallback stop {:?}", cam.stop_capture(rec).wait());
+        }
+        assert_eq!(cam.capture_status().wait().unwrap().state, 0);
+        check_mode(&mut c, "PHOTO_SINGLE");
+        assert_eq!(verified, 2);
+        assert!(note.is_some_and(|(n, _)| n.starts_with("recorded ")));
+    }
     let lenses = std::env::var("X6_LENSES");
     if x6 && matches!(lenses.as_deref(), Ok("1" | "video")) {
         let video = lenses.as_deref() == Ok("video");
         use pb::Lens::{Both, Front, Rear};
         assert_eq!(c.st.o.lens(), Rear);
         assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
-        let check_mode = |c: &mut Capture, mode: &str| {
-            c.select_mode(mode.into());
-            until(c, 30., |c| {
-                let Some(feed) = &c.feed else { return false };
-                let mut f = feed.lock().unwrap();
-                f.show(&v, [tw, th], false);
-                c.st.mode.as_deref() == Some(mode)
-                    && c.st.live
-                    && f.stats.shown >= 30
-                    && f.err().is_none()
-            });
-            eprintln!(
-                "verified {mode} {:?}",
-                c.st.params.as_ref().map(|p| (p.width, p.height))
-            );
-        };
         if video {
             check_mode(&mut c, "VIDEO_NORMAL");
         }
@@ -663,7 +754,14 @@ fn real_camera() {
     // stop: the preview goes, STOP_PREVIEW is answered
     let t1 = Instant::now();
     c.want = false;
-    until(&mut c, 5.0, |c| c.feed.is_none() && !c.st.live);
+    // After saving a clip, shutdown can queue behind a status poll.
+    // Allow the link's 10 s preview command deadline plus queue time.
+    let timeout = if x6 && std::env::var_os("X6_RECORD_LENS").is_some() {
+        15.
+    } else {
+        5.
+    };
+    until(&mut c, timeout, |c| c.feed.is_none() && !c.st.live);
     println!(
         "preview stopped in {:.0} ms",
         t1.elapsed().as_secs_f64() * 1e3
