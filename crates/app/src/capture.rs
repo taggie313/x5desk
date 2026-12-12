@@ -1109,11 +1109,11 @@ impl Capture {
                 && (s.vals.as_ref() != Some(&m)
                     || s.po.timer != 0
                     || s.po.photo_hdr != 0
-                    || s.po.format != 3)
+                    || !matches!(s.po.format, 3 | 4))
             {
                 viewer::text(
                     ui,
-                    "Select PureShot with HDR and the camera timer off.",
+                    "Use PureShot or PureShot RAW with HDR and the camera timer off.",
                     13.,
                     SECOND,
                 );
@@ -1124,7 +1124,7 @@ impl Capture {
                     13.0,
                     SECOND,
                 );
-            } else if s.x6
+            } else if s.sensor_controls()
                 && m == "PHOTO_SINGLE"
                 && s.vals.as_ref() == Some(&m)
                 && s.both
@@ -1294,6 +1294,9 @@ impl Capture {
                     11.,
                     QUIET,
                 );
+            }
+            if let Some(info) = photo_output(&s) {
+                viewer::text(ui, info, 12., SECOND);
             }
             for r in &main {
                 self.setting(ui, r);
@@ -1981,6 +1984,40 @@ struct Row {
     ok: bool,
 }
 
+/// Show measured dimensions, since X5 advertises the sensor size even
+/// when its JPEG is cropped. RAW was tested only at 1:1 on a single lens.
+fn photo_output(s: &St) -> Option<&'static str> {
+    if !s.x5_usb
+        || s.mode.as_deref() != Some("PHOTO_SINGLE")
+        || s.vals != s.mode
+        || !conf::active(&s.o, "PHOTO_SINGLE", false)
+    {
+        return None;
+    }
+    if s.both {
+        if s.po.photo_resolution != 11 {
+            return None;
+        }
+        return match (s.po.photo_hdr, s.po.format, s.po.brackets) {
+            (2, 4, 3) => Some("3 INSP + 3 DNG · ±0.3 EV"),
+            (2, 4, 5) => Some("5 INSP + 5 DNG · ±0.6 EV"),
+            (2, 4, 7) => Some("7 INSP + 7 DNG · ±0.9 EV"),
+            _ => None,
+        };
+    }
+    if !s.param_keys.contains(&(pb::Param::Aspect as i32)) || s.po.photo_resolution != 10 {
+        return None;
+    }
+    match (s.po.format, s.po.aspect) {
+        (3, 0) => Some("JPEG · 4096 × 2304"),
+        (3, 1) => Some("JPEG · 4096 × 4096"),
+        (3, 2) => Some("JPEG · 2304 × 4096"),
+        (3, 5) => Some("JPEG · 5056 × 2144"),
+        (4, 1) => Some("JPEG · 4096 × 4096 + DNG · 5984 × 5984"),
+        _ => None,
+    }
+}
+
 /// A mode's settings: the panel's rows and More settings', the self-timer, the `/CONF` keys this app doesn't know with
 /// their values.
 type Rows = ([Vec<Row>; 2], Option<Row>, Vec<(String, String)>);
@@ -2013,6 +2050,12 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
         };
         let ok = if s.x6 {
             conf::x6_control(s.both, m, k)
+        } else if s.x5_usb && m == "PHOTO_SINGLE" {
+            if s.both {
+                CHECKED.contains(&(m, k)) || matches!(k, "raw_capture_type" | "aeb_capture_num")
+            } else {
+                matches!(k, "raw_capture_type" | "photo_size_id")
+            }
         } else if s.x5_usb && k == "record_duration" {
             s.loop_duration_available()
         } else if s.x5_usb && !s.both {

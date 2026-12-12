@@ -1661,7 +1661,11 @@ impl W {
             return Ok(Out::No(format!("{m}: no settings this app can write")));
         };
         // another mode's values would go out with it (the exposure options go whole): read once more first
-        let verify_x5 = s.x5_usb && (!s.both || sl == conf::Slot::Dur);
+        let verify_x5 = s.x5_usb
+            && (!s.both
+                || sl == conf::Slot::Dur
+                || m == "PHOTO_SINGLE"
+                    && matches!(sl, conf::Slot::Raw | conf::Slot::PhotoHdr | conf::Slot::Aeb));
         if s.x6 || verify_x5 || s.vals.as_ref() != Some(&m) {
             self.load();
         }
@@ -1788,7 +1792,7 @@ impl W {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
-        if c.is_x6() || self.st.x5_usb && !self.st.both {
+        if c.is_x6() || self.st.x5_usb && (!self.st.both || m == "PHOTO_SINGLE") {
             use pb::Setting::*;
             let o = c.settings(&[PhotoMode, VideoMode, Lens, Battery]).wait()?;
             if m != "PHOTO_SINGLE"
@@ -1808,9 +1812,8 @@ impl W {
             if s.o.lens != o.lens
                 || (!s.x6
                     && (!s.x5_usb
-                        || s.po.format != 3
-                        || s.po.photo_hdr != 0
-                        || s.po.timer != 0
+                        || !s.both && (s.po.photo_hdr != 0 || s.po.timer != 0)
+                        || s.po.photo_hdr == 2 && !matches!(s.po.brackets, 3 | 5 | 7)
                         || c.active_sensor().wait()?.device != o.lens))
                 || !conf::active(&s.o, &m, s.x6)
                 || (!s.both && !matches!(s.po.photo_hdr, 0 | 1))

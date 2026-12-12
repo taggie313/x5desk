@@ -483,6 +483,94 @@ fn real_x5_profiles() {
     assert!(ok)
 }
 
+/// Start from 360 PureVideo. This saves three RAW pairs on the card.
+#[test]
+fn real_x5_raw_pairs() {
+    if std::env::var("X5_RAW_PAIRS").as_deref() != Ok("1") {
+        return;
+    }
+    use pb::Lens::*;
+    use std::collections::BTreeSet;
+    let (c, mut w, _events) = session();
+    let list = || -> link::Result<BTreeSet<String>> {
+        let mut paths = BTreeSet::new();
+        for kind in [pb::Media::VideoPhoto, pb::Media::Raw] {
+            paths.extend(c.files(kind, pb::Volume::Camera).wait()?);
+        }
+        Ok(paths)
+    };
+    let mut ok = true;
+    for lens in [Rear, Front, Both] {
+        if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into()))
+            || !sent(&mut w, Cmd::Lens(1, lens))
+            || !sent(&mut w, Cmd::Mode("PHOTO_SINGLE".into()))
+        {
+            ok = false;
+            break;
+        }
+        w.load();
+        let p = w.st.po;
+        if p.format != 3
+            || p.photo_hdr != 0
+            || (lens != Both && p.timer != 0)
+            || w.st.o.lens() != lens
+        {
+            ok = false;
+            break;
+        }
+        let result = (|| -> link::Result<bool> {
+            let before = list()?;
+            if !change(&mut w, "raw_capture_type", "PURESHOT_RAW") || !sent(&mut w, Cmd::Shoot) {
+                return Ok(false);
+            }
+            for _ in 0..24 {
+                thread::sleep(Duration::from_millis(1200));
+                if c.capture_status().wait()?.state != 0 {
+                    continue;
+                }
+                let after = list()?;
+                if !before.is_subset(&after) {
+                    return Ok(false);
+                }
+                let new = after
+                    .difference(&before)
+                    .map(std::path::Path::new)
+                    .collect::<Vec<_>>();
+                if new.len() != 2 {
+                    continue;
+                }
+                let has = |ext: &str| {
+                    new.iter()
+                        .any(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)))
+                };
+                if has("dng")
+                    && has(if lens == Both { "insp" } else { "jpg" })
+                    && new[0].file_stem() == new[1].file_stem()
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })();
+        w.load();
+        let restored = w.st.cap == 0
+            && w.st.o.lens() == lens
+            && (w.st.po.format == p.format || change(&mut w, "raw_capture_type", "PURESHOT"))
+            && w.st.po.format == p.format
+            && w.st.po.photo_hdr == p.photo_hdr
+            && w.st.po.timer == p.timer
+            && w.st.po.aspect == p.aspect;
+        eprintln!("RAW pair {lens:?} {result:?}, restored {restored}");
+        if !matches!(result, Ok(true)) || !restored {
+            ok = false;
+            break;
+        }
+    }
+    assert!(restore(&mut w, &c), "check mode");
+    c.close().wait().unwrap();
+    assert!(ok);
+}
+
 #[test]
 fn extra_cuts_only_at_the_tested_rate() {
     use pb::{CaptureState as C, Lens::*, VideoMode as V};

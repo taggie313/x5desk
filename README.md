@@ -61,8 +61,9 @@ without changing camera settings. Only one client can use the USB interface at a
 
 With in-camera stitching off, select **360°**, **Front** or **Rear** in standard
 Video or Single Photo. Single-lens capture also supports FreeFrame, PureVideo,
-Me Mode and Loop Recording. For single-lens photos use PureShot with HDR
-and the timer off.
+Me Mode and Loop Recording. Single Photo supports PureShot or PureShot RAW.
+Keep HDR and the camera timer off for single-lens photos. In 360° mode,
+AEB saves 3, 5 or 7 INSP/DNG pairs.
 
 In standard Video, wait at least three camera seconds before switching Front
 and Rear during a clip. Tested in landscape and portrait at 4K and 2.7K 24/25/30/50/60 fps
