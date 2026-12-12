@@ -289,6 +289,10 @@ fn guide(p: Page) -> Guide {
                      cache); ≈ marks one that looks like another.",
                 ),
                 (
+                    "360° photos",
+                    "Open an original .insp to look around. The Viewer stitches supported dual-fisheye photos using their lens calibration. Drag to turn and scroll to zoom. Export a 360 JPEG for a panorama or save the current view as a flat JPEG. The original stays unchanged.",
+                ),
+                (
                     "AEB photos",
                     "An AEB shot, one moment at several exposures, is one item marked AEB · n brackets: its details \
                      show bracket 1, the EV 0 one, and Files lists every bracket. Download or Import copies them \

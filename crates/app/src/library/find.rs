@@ -396,8 +396,8 @@ fn clip(g: &Arc<Gpu>, cx: &stitch::Ctx, p: &Path) -> Result<Vec<f32>, String> {
 }
 
 /// A photo's pictures: its equirect as the camera stitched it (or our 360 grab), scaled down by the whole factor that
-/// leaves it at least `W` wide, as a recording's frames are stitched; a photo the app can't stitch (an `.insp` taken
-/// with the camera's stitching off) by its trailer's thumbnail, as the album shows it.
+/// leaves it at least `W` wide, as a recording's frames are stitched; a dual-fisheye photo
+/// by its trailer's stitched thumbnail, as the album shows it.
 fn photo(g: &Arc<Gpu>, p: &Path) -> Result<Vec<f32>, String> {
     let (px, w, h) = crate::photo::load(p)?;
     let (w, h, px) = match crate::photo::flat(p, w, h) {

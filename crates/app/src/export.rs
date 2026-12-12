@@ -218,8 +218,8 @@ pub const PRESETS: [(&str, &str, bool, [u32; 2], Codec, bool, f32); 7] = [
     ("flat4k",    "Flat 4K HEVC",               false, [3840, 2160], Codec::H265, false, 50.0),
     ("vert1080",  "Vertical 1080 × 1920 H.264", false, [1080, 1920], Codec::H264, false, 20.0),
 ];
-/// 360 widths (photos also at the camera's 11904) and flat sizes.
-const PANO: [u32; 4] = [3840, 5760, 7680, 11904];
+/// 360 widths (photos also at 11904 and 15520) and flat sizes.
+const PANO: [u32; 5] = [3840, 5760, 7680, 11904, 15520];
 const FLAT: [[u32; 2]; 6] = [
     [1280, 720],
     [1920, 1080],
@@ -1468,14 +1468,23 @@ impl Keep {
     /// (GPano for 360).
     fn photo(&mut self, g: &Arc<Gpu>, cx: &Ctx, t: &Task) -> Result<export::Progress, String> {
         let (s, x) = (&t.spec, &t.set);
-        let (px, w0, h0) = photo::load(&s.files[0])?;
-        if let Some(e) = photo::flat(&s.files[0], w0, h0) {
+        let (src, note) = photo::texture(g, cx, &s.files[0])?;
+        if let Some(e) = note {
             return Err(e);
         }
-        let src = photo::upload(g, &px, w0, h0)?;
-        drop(px);
         let pano = cx.pano(&src.create_view(&Default::default()));
         let [w, h] = x.size();
+        let limits = g.device.limits();
+        let bytes = (4 * u64::from(w))
+            .next_multiple_of(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
+            * u64::from(h);
+        if w.max(h) > limits.max_texture_dimension_2d || bytes > limits.max_buffer_size {
+            return Err(tr!(
+                "This GPU cannot export a {w} × {h} photo. Choose a smaller size.",
+                w,
+                h
+            ));
+        }
         let f = wgpu::TextureFormat::Rgba8Unorm;
         use wgpu::TextureUsages as U;
         let tex = |w, h, usage| {

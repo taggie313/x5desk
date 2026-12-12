@@ -49,7 +49,16 @@ seams). At screenshot resolution (about 2400 px across the sphere) the far-field
 guards on and off; objects a few centimetres from the lens break at the seam, as on any dual-lens camera. Not checked:
 the seams at full resolution with flow seams off, where a missing guard correction would show.
 
-The photo opens as unstitched dual fisheye: the app does not stitch photos from any camera yet.
+The category 2 photo now opens as a 15,520 × 7,760 panorama. The template stitch samples
+the JPEG's decoded RGB directly, with lens 0 on the left, color matching and two-band seam
+blending. The 7,760 crop extends eight pixels beyond each edge of the 7,744 calibration square.
+The mean acceleration, mapped through `stab::AXES`, supplies the vertical when within 0.1 g of
+gravity. The starting heading follows the video viewer's lens convention.
+
+On the original X6 sample the 2,048 × 1,024 GPano export differed from the camera's embedded
+2,560 × 1,280 preview by 8.34/255 mean absolute luma after a 32° longitude adjustment.
+This tests the overall orientation and lens order. Nearby objects may still show parallax at
+the seam. The test also decoded a full-size GPano export and a 960 × 540 flat view.
 
 ## Repeat the X6 checks
 
@@ -57,6 +66,7 @@ Set `X6_SAMPLES` to a folder containing the original 8K50 `.insv` files and thei
 Use clips with detail for feature matching. The album check also accepts the sample `.insp` photo.
 
 ```sh
+X5DESK_INSP=/path/to/original.insp cargo test -p app --bin x5desk real_insp -- --nocapture
 cargo test -p cam x6_album
 cargo test -p app x6_ -- --nocapture
 cargo test -p link usb_modes

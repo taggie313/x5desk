@@ -587,7 +587,7 @@ code uses them.
   library search (`library/find.rs`, made on the search box's or the tag filter's first use) embeds, on a worker of its
   own, one item at a time, a query before the next: the recordings of the browser's local sources (the x5desk folder,
   Exports, Recent; a few sync frames each, decoded and stitched level, unchanged), their photos (the equirect scaled by
-  a whole factor to at least 2048 px wide, `photo::shrink`; an `.insp` the app can't stitch by its trailer's thumbnail)
+  a whole factor to at least 2048 px wide, `photo::shrink`; a dual-fisheye `.insp` by its trailer's thumbnail)
   and the album's items with no file here (camera or card) by the 320 × 160 thumbnail the camera worker fetched for the
   browser: from the thumbnail cache, else as `Cam::sink` hands it over, no requests of its own; a downloaded item's file
   takes over once embedded; an AEB shot once, by its first bracket. Through crate track's TinyCLIP on the app's models
@@ -875,7 +875,7 @@ code uses them.
   folders; `none`), the never downloaded named; `downloaded_only` keeps those not verified; a key this host deleted
   answers as already deleted.
 - GPU tools (`server::render`). `catalog` (read): what the other two accept, from the app's tables (presets, the video
-  sizes: 360 widths without the photos' 11904 and the flat sizes, codecs, rates and ranges, frame rates, looks with
+  sizes: 360 video widths and the flat sizes, codecs, rates and ranges, frame rates, looks with
   their names and aliases, the editor's adjustments, stabilisation modes, the flat projections and the Viewer's lens
   presets (`lenses`: id, name, `about`, zoom range, default view, the projection each Dewarp setting comes to;
   `view.lens` + `dewarp` map through `player::Eye`, a contradicting `view.projection` refused), the still's preset-free

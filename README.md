@@ -48,7 +48,7 @@ Choose **U-disk** on the X6, then select its internal storage or SD card in the 
 with a DCIM folder appears separately. Keep the original file names so the player can pair a recording with its
 lower-resolution proxy. You can also open an `.insv` directly.
 
-Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Photos open as dual fisheye.
+Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Calibrated dual-fisheye photos open as interactive panoramas.
 
 For **live preview and recording**, put the X6 in dual-lens 360 mode before connecting it over USB.
 Choose **Control with Android** on the camera. Use the desktop controls from here.
@@ -64,6 +64,17 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 Interval, Timelapse and TimeShift support mode selection only. Other settings are read-only.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
+
+## 360° photos
+
+Open an original `.insp` in the Viewer. For a supported side-by-side photo, x5desk uses the
+file's lens calibration and crop to stitch the panorama on the GPU. It levels the horizon when
+the motion data gives a usable gravity reading. Drag to look around and scroll to zoom.
+
+Export **360** for a panoramic JPEG with GPano metadata, or export the current view for a
+flat JPEG. Photo sizes go up to 15,520 × 7,760 on GPUs that support it. The original stays
+unchanged. Files with missing calibration or unsupported lens layouts stay flat.
+Tested with an original X6 photo. Verification on an X5 original is still pending.
 
 ## Preview exposure tools
 

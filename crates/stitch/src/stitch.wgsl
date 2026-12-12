@@ -122,6 +122,10 @@ fn lerp4(g: vec4f, f: vec2f) -> f32 { return mix(mix(g.w, g.z, f.x), mix(g.x, g.
 // full-range BT.709 (X5: yuvj420p, bt709, chroma sited left) at lens px q of lens rect n.r
 fn yuv(y: texture_2d<f32>, u: texture_2d<f32>, s: sampler, n: Lens, q: vec2f) -> vec3f {
     let r = n.r;
+    if n.k.z > 0.0 {
+        let px = vec2f(r.xy) + clamp(q, vec2f(0.5), vec2f(r.zw) - 0.5);
+        return textureSampleLevel(y, s, px / vec2f(textureDimensions(y)), 0.0).rgb;
+    }
     let a = foot(y, r.xy, r.zw, q);
     let l = n.k.x * lerp4(textureGather(0, y, s, a.xy), a.zw);
     // left siting: chroma sample i sits on luma column 2i, half a luma texel left of a centred one
@@ -148,6 +152,9 @@ fn soft(k: u32, q: vec3f) -> vec4f {
     let v = mix(mix(lo[o], lo[o + 1u], f.x), mix(lo[o + n.x], lo[o + n.x + 1u], f.x), f.y);
     if v.w < 0.05 { return vec4f(0.0); }
     let s = select(r0.k, r1.k, k == 1u);
+    if s.z > 0.0 {
+        return vec4f(clamp(col[2u * k].xyz * (v.xyz / v.w) + col[2u * k + 1u].xyz, vec3f(0.0), vec3f(1.0)), 1.0);
+    }
     let l = s.x * v.x / v.w;
     let c = s.x * v.yz / v.w - s.y;
     let e = clamp(vec3f(l + 1.5748 * c.y, l - 0.187324 * c.x - 0.468124 * c.y, l + 1.8556 * c.x), vec3f(0.0), vec3f(1.0));
@@ -359,6 +366,11 @@ fn low(@builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg: vec3
 
 // lens k's plane values at the 2 × 2 luma texels from p (even): mean Y, their Cb Cr, 1
 fn quad(k: u32, p: vec2u) -> vec4f {
+    // At the centre of four RGBA texels the linear sampler returns their mean.
+    if r0.k.z > 0.0 {
+        let uv = vec2f(p + 1u) / vec2f(textureDimensions(y0));
+        return vec4f(textureSampleLevel(y0, s0, uv, 0.0).rgb, 1.0);
+    }
     if k == 0u {
         let y = textureGather(0, y0, s0, vec2f(p + 1u) / vec2f(textureDimensions(y0)));
         return vec4f(dot(y, vec4f(0.25)), textureLoad(u0, p / 2u, 0).rg, 1.0);

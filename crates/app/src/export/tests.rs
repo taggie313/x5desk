@@ -3008,3 +3008,81 @@ fn privacy_level() {
     );
     assert!(h.2[0] > 0, "no face found: nothing compared");
 }
+
+/// Real dual-fisheye still with an embedded NV12 panorama. Compare the exported
+/// JPEG to the camera after a longitude shift (the heading is arbitrary).
+#[test]
+fn real_insp() {
+    let Some(p) = std::env::var_os("X5DESK_INSP").map(PathBuf::from) else {
+        return;
+    };
+    let t = media::insv::Trailer::open(&p).unwrap();
+    assert_eq!(t.meta.category, 2);
+    let mut b = vec![];
+    t.get(media::insv::THUMBNAIL, &mut b).unwrap();
+    let (tw, th, thumb) = link::nv12(&b).unwrap();
+    assert_eq!(tw, 2 * th);
+    let (_l, g, cx) = gpu();
+    let spec = {
+        let mut view = photo::Photo::open(&g, &cx, &p, &eframe::egui::Context::default(), None);
+        let start = std::time::Instant::now();
+        while view.dims().is_none() {
+            view.tick();
+            assert!(view.err.is_none(), "{:?}", view.err);
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        eprintln!("viewer {:?}", view.dims());
+        assert_eq!(view.dims(), Some(t.meta.resolution));
+        view.spec()
+    };
+    let dir = crate::clip::tests::Tmp::new("insp");
+    let mut k = Keep::default();
+    let mut render = |pano, w, h, name: &str| {
+        let set = Set {
+            pano,
+            w,
+            h,
+            preset: None,
+            ..Set::default()
+        };
+        let job = task(spec.clone(), set, dir.0.join(name), [0.0; 2], false);
+        k.photo(&g, &cx, &job).unwrap();
+        let bytes = std::fs::read(&job.it.path).unwrap();
+        assert_eq!(bytes.windows(5).any(|x| x == b"GPano"), pano);
+        let (px, ow, oh) = photo::load(&job.it.path).unwrap();
+        assert_eq!((ow, oh), (w, h));
+        px
+    };
+    let pixels = render(true, 2048, 1024, "sphere.jpg");
+    let err = |shift: usize| {
+        let mut sum = 0.;
+        for y in (0..1024).step_by(8) {
+            for x in (0..2048).step_by(8) {
+                let i = 4 * (y * 2048 + ((x + shift) % 2048));
+                let l = 0.2126 * pixels[i] as f32
+                    + 0.7152 * pixels[i + 1] as f32
+                    + 0.0722 * pixels[i + 2] as f32;
+                sum += (l - thumb[y * th as usize / 1024 * tw as usize + x * tw as usize / 2048]
+                    as f32)
+                    .abs();
+            }
+        }
+        sum / 32768.
+    };
+    let (shift, mae) = (0..2048)
+        .step_by(2)
+        .map(|i| (i, err(i)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    eprintln!(
+        "camera comparison: yaw offset {:.2} degrees, mean absolute luma error {mae:.2}/255",
+        shift as f32 * 360. / 2048.
+    );
+    assert!(mae < 20. && mae < 0.6 * err(shift + 1024));
+    if t.meta.resolution == [15520, 7760] {
+        drop(render(true, 15520, 7760, "full.jpg"));
+    }
+    let flat = render(false, 960, 540, "view.jpg");
+    assert!(flat.chunks_exact(4).any(|p| p[1] > 32));
+}

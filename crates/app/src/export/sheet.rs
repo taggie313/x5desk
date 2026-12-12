@@ -1645,7 +1645,7 @@ fn pano(ui: &mut Ui, x: &mut Set, photo: bool) {
     }
 }
 
-/// The output's size: 360 widths (a photo's up to the camera's 11904) or flat sizes.
+/// The output's size: 360 widths (photos up to 15520) or flat sizes.
 fn size(ui: &mut Ui, x: &mut Set, photo: bool) {
     let [w, h] = x.size();
     egui::ComboBox::from_id_salt("size")

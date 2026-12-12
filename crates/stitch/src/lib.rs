@@ -382,6 +382,15 @@ impl Ctx {
         self.rect(&views(nv12), [0, 0, nv12.width(), nv12.height()])
     }
 
+    /// Side-by-side RGBA still, left lens first. For the template stitch (no flow).
+    pub fn photo(&self, view: &wgpu::TextureView) -> [Src; 2] {
+        let t = view.texture();
+        assert_eq!(t.format(), wgpu::TextureFormat::Rgba8Unorm);
+        let h = t.height();
+        assert!(t.width() == 2 * h && h.is_multiple_of(2));
+        [0, h].map(|x| self.sub(view, view, [x, 0, h, h], false))
+    }
+
     /// The lens picture at `r` = (x, y, w, h) luma pixels (all even) of an NV12 or P010 picture's luma and chroma
     /// views (full range, BT.709, as the X5 records), e.g. a decoder output slot's (`video::Ring::planes`):
     /// its display window (`Decoder::view`; the texture may be larger than the picture), or half of it for both
@@ -420,7 +429,12 @@ impl Ctx {
         use wgpu::BindingResource as R;
         let mut u = [0u8; 32];
         u[..16].copy_from_slice(bytemuck::bytes_of(&r));
-        u[16..].copy_from_slice(bytemuck::bytes_of(&scale(deep)));
+        // RGBA stills use the same lens geometry and both texture slots refer to the photo.
+        let mut k = scale(deep);
+        if y.texture().format() == wgpu::TextureFormat::Rgba8Unorm {
+            k[2] = 1.0;
+        }
+        u[16..].copy_from_slice(bytemuck::bytes_of(&k));
         let b = init(&self.dev, &u, wgpu::BufferUsages::UNIFORM);
         Src(bind(
             &self.dev,

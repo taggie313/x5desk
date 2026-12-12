@@ -1,7 +1,5 @@
-//! Photos: with its stitching on the X5 stitches its photos itself into equirect JPEGs (`.jpg`; 11904 × 5952). A thread
-//! decodes the file (crate media, zune-jpeg) to RGBA, the picture goes up as one texture, and the viewer draws it
-//! through crate stitch's preview from an equirect in every view mode. Any other picture shows as it is: an `.insp`
-//! taken with the stitching off (two fisheyes side by side; their stitching is not here yet), a flat frame grab.
+//! Photos: calibrated dual fisheyes are stitched once on the GPU. In-camera panoramas
+//! use the same viewer directly. Other pictures are displayed flat.
 
 use crate::l10n::t;
 use crate::{
@@ -57,15 +55,22 @@ pub fn shrink(px: &[u8], w: u32, h: u32, k: u32) -> (u32, u32, Vec<u8>) {
     (ow, oh, o)
 }
 
-/// Why the picture (`w` × `h`) is not an equirect, if it is not. The Insta360 trailer's file category decides (6
+/// Check the original pixels before stitching. The Insta360 trailer's file category decides (6
 /// equirect; an `.insp` taken with the camera's stitching off is a dual fisheye, 2, possibly 2:1 too); without one (our
 /// grabs) a 2:1 picture is an equirect.
 pub fn flat(p: &Path, w: u32, h: u32) -> Option<String> {
     match media::insv::Trailer::open(p).map_or(0, |t| t.meta.category) {
         6 => None,
+        0 if p
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("insp")) =>
+        {
+            Some(t("Missing Insta360 photo metadata").into())
+        }
         0 if w == 2 * h => None,
         0 => Some(tr!("{w} × {h} is not a 360 photo (2:1)", w, h)),
-        2 | 5 => Some(t("an unstitched dual-fisheye photo (the camera's stitching was off): photo stitching is not supported yet").into()),
+        2 => Some(t("dual-fisheye photo requires a supported layout and lens calibration").into()),
+        5 => Some(t("Unsupported half-fisheye layout").into()),
         c => Some(tr!("not a 360 photo (Insta360 file category {c})", c)),
     }
 }
@@ -126,8 +131,71 @@ impl Drop for Pic {
     }
 }
 
-/// the picture, why it is not an equirect
-type Loaded = Result<((Vec<u8>, u32, u32), Option<String>), String>;
+/// Shared by the asynchronous viewer and JPEG export.
+type Loaded = Result<(wgpu::Texture, Option<String>), String>;
+
+pub fn texture(g: &Gpu, cx: &Ctx, p: &Path) -> Loaded {
+    let (px, w, h) = load(p)?;
+    let _gate = crate::GATE.read();
+    let src = upload(g, &px, w, h)?;
+    drop(px);
+    if w == 2 * h
+        && h.is_multiple_of(4)
+        && h >= 8
+        && let Ok(t) = media::insv::Trailer::open(p)
+        && t.meta.category == 2
+        && let Ok(cal) = stitch::Calib::parse(&t.meta.calib)
+    {
+        let out = stitch_photo(g, cx, &src, &t, &cal)?;
+        return Ok((out, None));
+    }
+    Ok((src, flat(p, w, h)))
+}
+
+fn stitch_photo(
+    g: &Gpu,
+    cx: &Ctx,
+    src: &wgpu::Texture,
+    t: &media::insv::Trailer,
+    cal: &stitch::Calib,
+) -> Result<wgpu::Texture, String> {
+    let m = &t.meta;
+    let side = src.height();
+    let frame = stitch::Frame {
+        w: side,
+        h: side,
+        crop: m.crop,
+        shift: m.shift,
+    };
+    let opts = stitch::Opts {
+        blend: m.blend.unwrap_or(6.0),
+        colour: Some(1.0),
+        ..Default::default()
+    };
+    let st = stitch::Stitcher::new(cx, cal, frame, src.width(), side, opts)?;
+    // Keep the same forward lens as video. Level a still only when the
+    // mean acceleration is consistent with gravity, in camera body axes.
+    let mut pose = stitch::Pose::euler(0., 0., 180.);
+    if let Ok(imu) = t.imu()
+        && !imu.is_empty()
+    {
+        let up = imu
+            .iter()
+            .map(|i| glam::Vec3::from_array(i.acc))
+            .sum::<glam::Vec3>()
+            / imu.len() as f32;
+        let up = stab::AXES.as_mat3() * up;
+        if (0.9..=1.1).contains(&up.length()) {
+            pose.q = glam::Quat::from_rotation_arc(glam::Vec3::Z, up.normalize()) * pose.q;
+        }
+    }
+    st.pose(&pose);
+    let lenses = cx.photo(&src.create_view(&Default::default()));
+    let mut enc = g.device.create_command_encoder(&Default::default());
+    st.encode(&mut enc, [&lenses[0], &lenses[1]]);
+    g.queue.submit([enc.finish()]);
+    Ok(st.out)
+}
 
 pub struct Photo {
     g: Arc<Gpu>,
@@ -151,10 +219,13 @@ impl Photo {
     pub fn open(g: &Arc<Gpu>, cx: &Ctx, p: &Path, ctx: &egui::Context, eye: Option<Eye>) -> Photo {
         let (tx, rx) = mpsc::channel();
         let (q, c) = (p.to_path_buf(), ctx.clone());
+        let (gpu, ctx) = (g.clone(), cx.clone());
         thread::Builder::new()
             .name("photo".into())
             .spawn(move || {
-                let _ = tx.send(load(&q).map(|(px, w, h)| ((px, w, h), flat(&q, w, h))));
+                let _ = tx.send(crate::export::scoped(&gpu.device, || {
+                    texture(&gpu, &ctx, &q)
+                }));
                 c.request_repaint();
             })
             .expect("photo thread");
@@ -176,13 +247,13 @@ impl Photo {
         }
     }
 
-    /// The decoded picture goes up when it is in.
+    /// Install the texture once the worker finishes decoding and any stitch.
     pub fn tick(&mut self) {
         let Some(r) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) else {
             return;
         };
         self.rx = None;
-        match r.and_then(|((px, w, h), n)| Ok((upload(&self.g, &px, w, h)?, n))) {
+        match r {
             Ok((tex, n)) => {
                 self.note = n;
                 let pano = self.cx.pano(&tex.create_view(&Default::default()));
