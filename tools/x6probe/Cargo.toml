@@ -1,0 +1,11 @@
+# Standalone USB probe for the Insta360 X6's app mode; not part of the x5desk workspace.
+[package]
+name = "x6probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+nusb = "0.2"
+
+[workspace]
