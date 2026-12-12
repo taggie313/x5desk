@@ -555,11 +555,16 @@ impl Webcam {
         rs: &RenderState,
         size: [u32; 2],
         dirty: bool,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<(egui::TextureId, wgpu::TextureView, [f32; 4])> {
         let resized = Tgt::fit(&mut self.tgt, &self.g, rs, size);
         let t = self.tgt.as_ref().unwrap().view.clone();
         self.show(&t, size, dirty || resized);
-        self.tgt.as_ref().map(|t| t.id)
+        let viewport = if self.pano() == Some(false) {
+            self.fit(size.map(|v| v as f32))
+        } else {
+            [0., 0., size[0] as f32, size[1] as f32]
+        };
+        self.tgt.as_ref().map(|t| (t.id, t.view.clone(), viewport))
     }
 
     /// The viewer without egui: takes the picture due (unless the outputs run), draws it into `t` (`size`) when it is

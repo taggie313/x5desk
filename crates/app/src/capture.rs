@@ -8,6 +8,7 @@
 //! and normal video highlight marks. The screen marks the rest "untested". The header, the not-connected state and the
 //! camera's details are the Camera screen's (`camera.rs`), which draws these pieces.
 
+mod exposure;
 use crate::{
     camera::{self, Taps},
     conf::{self, CHECKED, SWITCHED, Shot, Slot, show},
@@ -117,6 +118,7 @@ pub struct Capture {
     want: bool,
     timer: Option<Instant>,
     stats: bool,
+    exposure: exposure::Exposure,
     /// More settings open
     more: bool,
     /// the panel's height from the shutter to the mode's More settings line (its last main settings row without one),
@@ -163,6 +165,7 @@ impl Capture {
             want: h.on,
             timer: None,
             stats: h.stats.is_some(),
+            exposure: Default::default(),
             more: h.more,
             below: 400.0,
             hook,
@@ -445,6 +448,7 @@ impl Capture {
             (r, !flat && e.steer(ui, &resp, r, v))
         });
         let Some((r, dirty)) = tex else {
+            self.exposure.clear();
             return self.off(ui, rect);
         };
         let size = [r.width(), r.height()].map(|x| ((x * ppp).round() as u32).max(1));
@@ -479,9 +483,15 @@ impl Capture {
                 (id, stats.then(|| w.report()), w.err().or(w.note()), ready)
             }
         };
-        if let Some(id) = id {
+        if let Some((id, source, viewport)) = id {
+            let id = self
+                .exposure
+                .picture(&self.g, rs, &source, size, viewport, ppp)
+                .unwrap_or(id);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(id, r, uv, Color32::WHITE);
+        } else {
+            self.exposure.clear();
         }
         lines.extend(err);
         self.ctx.request_repaint_after(Duration::from_millis(250));
@@ -559,6 +569,7 @@ impl Capture {
             p.hline((c.x - 80.0)..=(c.x + 80.0), c.y, (1.0, k));
             p.vline(c.x, (c.y - 7.0)..=(c.y + 7.0), (1.0, k));
         }
+        self.exposure.paint(ui, rect, x, y);
         self.controls(ui, rect, e, flat);
     }
 
@@ -610,10 +621,11 @@ impl Capture {
         ui.painter().rect_filled(r, 8.0, SCRIM);
         let m = ui
             .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-                viewer::more(ui, "The picture's statistics; stop it")
+                viewer::more(ui, "Exposure tools, statistics and preview controls")
             })
             .inner;
         egui::Popup::menu(&m).show(|ui| {
+            self.exposure.menu(ui);
             if viewer::row(
                 ui,
                 "Statistics",

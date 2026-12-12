@@ -1650,7 +1650,7 @@ fn real_ilog() {
 }
 
 /// A RenderState on `g` for one frame of a screen without a window.
-fn render(g: &Gpu) -> RenderState {
+pub(super) fn render(g: &Gpu) -> RenderState {
     let f = wgpu::TextureFormat::Bgra8Unorm;
     RenderState {
         adapter: g.adapter.clone(),
@@ -1712,6 +1712,8 @@ fn webcam_looks() {
             Taps::default(),
             Some(hk),
         );
+        c.exposure.histogram = true;
+        c.exposure.zebra = true;
         // the screen's frames draw the viewer, which takes the pictures
         let t0 = Instant::now();
         while c

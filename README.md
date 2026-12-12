@@ -65,6 +65,13 @@ Interval, Timelapse and TimeShift support mode selection only. Other settings ar
 Camera file deletion, favourite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
+## Preview exposure tools
+
+Open the **…** menu at the bottom right of Camera preview. **Histogram** measures brightness across
+the visible picture, with percentages for deep shadows (≤5%) and bright highlights (≥95%). **Zebras**
+mark highlights in red at a selectable 90%, 95% or 100%. Enable **Shadow stripes** to mark shadows
+at or below 5% in blue. These are display levels. The overlays stay out of recordings and stream output.
+
 ## What it does
 
 - **Library and player.** One browser of the recordings and photos in your x5desk folder, exports and recent files, on
