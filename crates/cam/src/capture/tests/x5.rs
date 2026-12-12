@@ -179,15 +179,23 @@ fn restore(w: &mut W, c: &Camera) -> bool {
 
 #[test]
 fn real_x5_live_cut() {
-    if std::env::var("X5_LIVE_CUT").as_deref() != Ok("1") {
+    let Ok(value) = std::env::var("X5_LIVE_CUT") else {
         return;
-    }
+    };
+    let (mode, expected) = match value.as_str() {
+        "1" => ("VIDEO_NORMAL", pb::CaptureState::Recording),
+        "pure" => ("VIDEO_PURE", pb::CaptureState::PureRecording),
+        "loop" => ("VIDEO_LOOPRECORDING", pb::CaptureState::LoopRecording),
+        "super" => ("VIDEO_SUPER", pb::CaptureState::SuperRecording),
+        _ => panic!("unknown X5_LIVE_CUT mode"),
+    };
     use pb::Lens::*;
     let (c, mut w, events) = session();
     let mut attempted = false;
     let mut ok = (|| {
         if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into()))
             || !sent(&mut w, Cmd::Lens(1, Rear))
+            || mode != "VIDEO_NORMAL" && !sent(&mut w, Cmd::Mode(mode.into()))
             || w.st.po.resolution != 24
         {
             return false;
@@ -201,7 +209,7 @@ fn real_x5_live_cut() {
             return false;
         }
         for l in [Front, Rear] {
-            thread::sleep(Duration::from_secs(6));
+            thread::sleep(Duration::from_secs(8));
             w.status();
             let state = w.st.cap;
             eprintln!(
@@ -227,7 +235,7 @@ fn real_x5_live_cut() {
     if attempted
         && c.capture_status()
             .wait()
-            .is_ok_and(|s| s.state == pb::CaptureState::Recording as i32)
+            .is_ok_and(|s| s.state == expected as i32)
     {
         if let Out::Sent(Some(uri)) = w.act(Cmd::Stop) {
             eprintln!("clip worker {uri}");
@@ -473,4 +481,52 @@ fn real_x5_profiles() {
     assert!(restore(&mut w, &c), "check camera mode");
     c.close().wait().unwrap();
     assert!(ok)
+}
+
+#[test]
+fn extra_cuts_only_at_the_tested_rate() {
+    use pb::{CaptureState as C, Lens::*, VideoMode as V};
+    for (m, v, cap) in [
+        ("VIDEO_PURE", V::VideoPure, C::PureRecording),
+        ("VIDEO_SUPER", V::VideoSuper, C::SuperRecording),
+        (
+            "VIDEO_LOOPRECORDING",
+            V::VideoLooprecording,
+            C::LoopRecording,
+        ),
+    ] {
+        let config = r#"{"Fisheyes06C":{"video_sub_mode":["MODE"],"MODE":{
+            "record_resolution":{"list":{"default":["3840_2160_30","3840_2160_25"]}}FLAG
+        }}}"#
+            .replace("MODE", m);
+        let cfg = |flag: &str| {
+            Some(Arc::new(
+                Conf::parse(71, config.replace("FLAG", flag).as_bytes()).unwrap(),
+            ))
+        };
+        let mut s = St {
+            mode: Some(m.into()),
+            vals: Some(m.into()),
+            x5_usb: true,
+            cap: cap as i32,
+            param_keys: vec![pb::Param::Resolution as i32],
+            since: Some(Instant::now() - Duration::from_secs(5)),
+            conf: cfg(""),
+            ..Default::default()
+        };
+        s.o.lens = Rear as i32;
+        s.o.video_mode = v as i32;
+        s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+        s.po.resolution = 24;
+        assert_eq!(s.recording_lens(), Some(Front), "{m}");
+        s.po.resolution = 48;
+        assert_eq!(s.recording_lens(), None);
+        s.po.resolution = 24;
+        s.conf = cfg(r#","recording_switch_lens":{"list":{"default":["false"]}}"#);
+        assert_eq!(s.recording_lens(), None);
+        s.x5_usb = false;
+        s.x6 = true;
+        s.conf = cfg("");
+        assert_eq!(s.recording_lens(), None);
+    }
 }

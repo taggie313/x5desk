@@ -66,7 +66,8 @@ and the timer off.
 
 In standard Video, wait at least three camera seconds before switching Front
 and Rear during a clip. Tested in landscape and portrait at 4K and 2.7K 24/25/30/50/60 fps
-and at 1080p 24/25/30/50/60/100/120 fps. Check framing after portrait mode. Returning to
+and at 1080p 24/25/30/50/60/100/120 fps. PureVideo, Loop Recording and
+FreeFrame also support switching at landscape 4K30. Check framing after portrait mode. Returning to
 landscape can leave Ultrawide selected.
 
 Loop duration, 360° lapse intervals, desktop timed stops and 360° photo

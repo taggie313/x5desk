@@ -510,8 +510,7 @@ impl St {
             return None;
         }
         if self.x5_usb
-            && (m != "VIDEO_NORMAL"
-                || !self.param_keys.contains(&(pb::Param::Resolution as i32))
+            && (!self.param_keys.contains(&(pb::Param::Resolution as i32))
                 || self
                     .since
                     .is_none_or(|t| t.elapsed() < Duration::from_secs(3)))
@@ -522,19 +521,32 @@ impl St {
             "VIDEO_NORMAL" => C::Recording,
             "VIDEO_PURE" => C::PureRecording,
             "VIDEO_LOOPRECORDING" => C::LoopRecording,
+            "VIDEO_SUPER" if self.x5_usb => C::SuperRecording,
             _ => return None,
         };
         if self.cap != state as i32 {
             return None;
         }
         let md = self.conf.as_ref()?.block(false)?.mode(m)?;
-        let key = md.keys.iter().find(|k| k.name == "recording_switch_lens")?;
         let cur = |k: &str| self.cur(md, k);
-        if !cur("record_resolution").is_some_and(|v| self.single_rate(m, &v, true))
-            || key.dep.iter().any(|k| cur(k).is_none())
-            || !key.allowed(&cur).iter().any(|v| v == "true")
-        {
+        let rate = cur("record_resolution")?;
+        // X5 configuration 71 omits the key in three modes where saved
+        // clips prove the transition at 4K30. Never override explicit false.
+        let extra = self.x5_usb
+            && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER")
+            && rate == "3840_2160_30";
+        if !extra && !self.single_rate(m, &rate, true) {
             return None;
+        }
+        match md.keys.iter().find(|k| k.name == "recording_switch_lens") {
+            Some(key)
+                if key.dep.iter().any(|k| cur(k).is_none())
+                    || !key.allowed(&cur).iter().any(|v| v == "true") =>
+            {
+                return None;
+            }
+            None if !extra => return None,
+            _ => {}
         }
         match self.o.lens() {
             Rear => Some(Front),
