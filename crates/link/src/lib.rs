@@ -384,7 +384,14 @@ impl Drop for Inner {
 }
 
 #[derive(Clone)]
-pub struct Camera(Arc<Inner>, bool);
+pub struct Camera(Arc<Inner>, Transport);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Transport {
+    Other,
+    X5Usb,
+    X6Usb,
+}
 
 const T: Duration = Duration::from_secs(10);
 const LONG: Duration = Duration::from_secs(30);
@@ -479,7 +486,7 @@ fn start<L: Link>(
         .spawn(move || io::run(open, t, ch, etx, uuid, rtx))
     {
         Ok(_) => Opening {
-            c: Some((Camera(Arc::new(Inner(tx)), false), erx)),
+            c: Some((Camera(Arc::new(Inner(tx)), Transport::Other), erx)),
             ready,
         },
         Err(e) => Err(e.into()).into(),
@@ -489,7 +496,11 @@ fn start<L: Link>(
 impl Camera {
     /// Opens the first camera in USB app mode and syncs (no authorization on USB).
     pub fn usb() -> Opening {
-        start(usb::Usb::open, None)
+        let mut opening = start(usb::Usb::open, None);
+        if let Some((camera, _)) = &mut opening.c {
+            camera.1 = Transport::X5Usb;
+        }
+        opening
     }
 
     /// Diagnostic only. Bind to the selected device even if another camera is connected.
@@ -502,13 +513,17 @@ impl Camera {
     pub fn x6_usb() -> Opening {
         let mut opening = start(usb::Usb::open_x6, None);
         if let Some((camera, _)) = &mut opening.c {
-            camera.1 = true;
+            camera.1 = Transport::X6Usb;
         }
         opening
     }
 
     pub fn is_x6(&self) -> bool {
-        self.1
+        self.1 == Transport::X6Usb
+    }
+
+    pub fn is_x5_usb(&self) -> bool {
+        self.1 == Transport::X5Usb
     }
 
     /// Connects to the camera's access point (`192.168.42.1`), syncs and runs AUTHORIZE with the
