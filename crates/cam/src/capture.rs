@@ -558,14 +558,16 @@ impl St {
     /// The current value of setting `k` of mode `m` as `/CONF` spells it, if the camera reported it.
     pub fn cur(&self, m: &conf::Mode, k: &str) -> Option<String> {
         let photo = self.mode.as_deref().is_some_and(conf::photo);
+        // 4K30 panoramic is wire value zero, also the protobuf default.
+        if self.sensor_controls()
+            && m.name == "VIDEO_NORMAL"
+            && k == "record_resolution"
+            && self.po.resolution == 0
+            && !self.param_keys.contains(&(pb::Param::Resolution as i32))
+        {
+            return None;
+        }
         if self.x6 && m.name == "VIDEO_NORMAL" {
-            // 4K30 panoramic is wire value zero, also the protobuf default.
-            if k == "record_resolution"
-                && self.po.resolution == 0
-                && !self.param_keys.contains(&(pb::Param::Resolution as i32))
-            {
-                return None;
-            }
             use VideoOption::*;
             match k {
                 "iq_3a_mode" => {
@@ -1664,6 +1666,7 @@ impl W {
         let verify_x5 = s.x5_usb
             && (!s.both
                 || sl == conf::Slot::Dur
+                || m == "VIDEO_NORMAL" && sl == conf::Slot::Res
                 || m == "PHOTO_SINGLE"
                     && matches!(sl, conf::Slot::Raw | conf::Slot::PhotoHdr | conf::Slot::Aeb));
         if s.x6 || verify_x5 || s.vals.as_ref() != Some(&m) {
@@ -1692,6 +1695,11 @@ impl W {
                 "Check the X5 mode and lens before changing settings".into(),
             ));
         }
+        let previous_tone = (
+            s.po.p3,
+            s.po.video_exposure.map(|e| e.program),
+            s.po.lens_exposure,
+        );
         let al = s.allowed(k);
         if !al.iter().any(|x| x == v) {
             let al = if al.is_empty() {
@@ -1778,6 +1786,21 @@ impl W {
                     && s.po.format != pb::Format::PureshotRaw as i32
                 {
                     return self.set(c, "raw_capture_type", "PURESHOT_RAW");
+                }
+                if verify_x5
+                    && s.both
+                    && sl == conf::Slot::Res
+                    && previous_tone
+                        != (
+                            s.po.p3,
+                            s.po.video_exposure.map(|e| e.program),
+                            s.po.lens_exposure,
+                        )
+                {
+                    self.note(
+                        "Rate confirmed. Check exposure and AdaptiveTone before recording.",
+                        false,
+                    );
                 }
                 return Ok(Out::Sent(None));
             }

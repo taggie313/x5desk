@@ -618,3 +618,87 @@ fn extra_cuts_only_at_the_tested_rate() {
         assert_eq!(s.recording_lens(), None);
     }
 }
+
+#[test]
+fn x5_zero_resolution_must_be_explicit() {
+    let cf = Conf::parse(
+        71,
+        br#"{"Sphere06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
+        "record_resolution":{"list":{"default":["3840_1920_30","7680_3840_30"]}}
+    }}}"#,
+    )
+    .unwrap();
+    let m = cf.block(true).unwrap().mode("VIDEO_NORMAL").unwrap();
+    let mut s = St {
+        x5_usb: true,
+        both: true,
+        mode: Some("VIDEO_NORMAL".into()),
+        ..Default::default()
+    };
+    assert!(s.cur(m, "record_resolution").is_none());
+    s.param_keys.push(pb::Param::Resolution as i32);
+    assert_eq!(
+        s.cur(m, "record_resolution").as_deref(),
+        Some("3840_1920_30")
+    );
+}
+
+/// Select every 360° standard Video profile without recording.
+/// Start from 8K30 with AdaptiveTone in standard Video, then enter PureVideo.
+#[test]
+fn real_x5_panorama_rates() {
+    if std::env::var("X5_PANORAMA_RATES").as_deref() != Ok("1") {
+        return;
+    }
+    let (c, mut w, _events) = session();
+    let ok = (|| {
+        if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into())) {
+            return false;
+        }
+        w.load();
+        let start = w.st.po;
+        let key = "record_resolution";
+        let rates = w.st.allowed(key);
+        if start.resolution != 167 || start.p3 != 1 || !start.hdr || start.log || rates.len() != 20
+        {
+            return false;
+        }
+        let mut good = true;
+        for v in &rates {
+            if !change(&mut w, key, v) {
+                good = false;
+                break;
+            }
+            eprintln!(
+                "resolution {}, AdaptiveTone {} program {:?}",
+                w.st.po.resolution,
+                w.st.po.p3,
+                w.st.po.video_exposure.map(|e| e.program())
+            );
+        }
+        let back = change(&mut w, key, "7680_3840_30");
+        let end = w.st.po;
+        let restored = back
+            && start.resolution == end.resolution
+            && (
+                start.p3,
+                start.hdr,
+                start.log,
+                start.video_exposure,
+                start.lens_exposure,
+                start.white_balance,
+            ) == (
+                end.p3,
+                end.hdr,
+                end.log,
+                end.video_exposure,
+                end.lens_exposure,
+                end.white_balance,
+            );
+        eprintln!("panorama profile restored {restored}");
+        good && restored
+    })();
+    assert!(restore(&mut w, &c), "check camera mode");
+    c.close().wait().unwrap();
+    assert!(ok);
+}
