@@ -513,6 +513,10 @@ fn guide(p: Page) -> Guide {
                     "In the preview’s three-dot menu, Histogram shows the brightness of the current view from dark to light. The numbers show how much of that view is at or below 5% and at or above 95%. Zebras mark highlights in red at 90%, 95% or 100%. Shadow stripes mark areas at or below 5% in blue. These tools measure the displayed preview. They do not change the camera settings, recordings or stream.",
                 ),
                 (
+                    "Capture presets",
+                    "Under Settings, choose A or B and save the current settings locally. Slots are separate for each model and 360 mode. X5 Single Photo and Video include verified settings. X6 Single Photo includes white balance only. Review the arrows before choosing Apply preset. If a change fails, earlier changes remain.",
+                ),
+                (
                     "Shooting",
                     "Pick a mode (Video, PureVideo, Photo and Timelapse first, up to two rows of cards as the window \
                      allows, the others under More modes), then press the shutter or the Space bar: it takes a photo \

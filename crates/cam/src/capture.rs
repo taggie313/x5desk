@@ -6,12 +6,14 @@
 //! one, no mode or setting change while the camera captures (each read from the camera first). Its reports carry the
 //! session they belong to; a command sent as [`Cmd::Ask`] gets its outcome in the report after it ([`St::out`]).
 
+mod preset;
 use crate::{
     camera,
     conf::{self, Conf, Shot, Write},
     mono,
 };
 use link::{Camera, Note, code, pb};
+pub use preset::{Preset, Values};
 use std::{
     sync::{
         Arc,
@@ -30,6 +32,8 @@ pub enum Cmd {
     Mode(String),
     /// a setting of the current mode (`/CONF` key and value): only a value its list allows now
     Set(String, String),
+    /// Session, reviewed settings and saved values.
+    Preset(u32, Preset, Values),
     /// the shutter of a photo mode
     Shoot,
     /// a recording or timelapse of the current mode started, stopped: not while the camera already does, or does
@@ -325,6 +329,7 @@ impl W {
             }),
             Cmd::Mode(m) => self.mode(&cam, &m),
             Cmd::Set(k, v) => self.set(&cam, &k, &v),
+            Cmd::Preset(sid, before, values) => self.preset(&cam, sid, before, values),
             Cmd::Shoot => self.shoot(&cam),
             Cmd::Start => self.rec(&cam, true),
             Cmd::Stop => self.rec(&cam, false),

@@ -9,6 +9,7 @@
 //! camera's details are the Camera screen's (`camera.rs`), which draws these pieces.
 
 mod exposure;
+mod presets;
 use crate::{
     camera::{self, Taps},
     conf::{self, CHECKED, SWITCHED, Shot, Slot, show},
@@ -100,6 +101,7 @@ pub enum Src {
 }
 
 pub struct Capture {
+    presets: presets::Slots,
     g: Arc<Gpu>,
     cx: Ctx,
     ctx: egui::Context,
@@ -168,6 +170,13 @@ impl Capture {
             exposure: Default::default(),
             more: h.more,
             below: 400.0,
+            presets: presets::Slots::new(
+                if hook.is_none() && std::env::var_os("X5DESK_TEST").is_none() {
+                    crate::settings::file().map(|f| f.with_file_name("capture-presets.json"))
+                } else {
+                    None
+                },
+            ),
             hook,
             went: 0,
             done: false,
@@ -965,6 +974,11 @@ impl Capture {
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
+            if let Some(now) = s.preset()
+                && let Some(values) = self.presets.ui(ui, &now)
+            {
+                let _ = self.w.tx.send(Cmd::Preset(self.sid, now, values));
+            }
             for r in &main {
                 self.setting(ui, r);
             }

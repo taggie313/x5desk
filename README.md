@@ -62,7 +62,7 @@ Choose **Control with Android** on the camera. Use the desktop controls from her
 6. Click **Disconnect** before unplugging.
 
 Interval, Timelapse and TimeShift support mode selection only. Other settings are read-only.
-Camera file deletion, favourite changes and clock sync are disabled on the X6.
+Camera file deletion, favorite changes and clock sync are disabled on the X6.
 See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
 ## Preview exposure tools
@@ -71,6 +71,15 @@ Open the **…** menu at the bottom right of Camera preview. **Histogram** measu
 the visible picture, with percentages for deep shadows (≤5%) and bright highlights (≥95%). **Zebras**
 mark highlights in red at a selectable 90%, 95% or 100%. Enable **Shadow stripes** to mark shadows
 at or below 5% in blue. These are display levels. The overlays stay out of recordings and stream output.
+
+## Capture presets
+
+In **Camera → Settings → Capture presets**, pick A or B and save the current settings on this computer.
+Each camera model and 360 shooting mode has its own slots. X5 Single Photo and Video include only
+settings previously verified on the camera. X6 Single Photo currently includes white balance alone.
+The panel lists the values in the slot and shows changes with arrows. **Apply preset** checks the
+camera again and confirms each change by reading it back. If a change fails, earlier changes remain.
+Connecting a camera never applies a preset automatically.
 
 ## What it does
 
