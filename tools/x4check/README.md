@@ -3,6 +3,29 @@
 The first run tests whether X5Desk can talk to your camera over USB. The X4 has
 not yet been verified on hardware. A report from a failed connection is useful.
 
+## Windows 10/11 on Intel or AMD x64
+
+1. Use Extract All to unpack the whole ZIP into a writable folder.
+   Close camera apps. Connect one idle X4 with a USB data cable.
+   Choose Control with Android if available. Wait for Windows to detect it.
+2. Double-click Run X4 Check.cmd. Read the sharing notice. Press R for
+   the read-only run. Allow up to a few minutes. Keep the camera connected.
+3. Review the new USB-*.json and X4-report-*.jsonl files in Reports in
+   Notepad. Send both to Josh privately along with the camera firmware
+   and exact USB menu wording. A partial report or just one file helps.
+   If nothing appears, tell Josh the error and what the camera displayed.
+4. Optional after a successful read, run again with P for preview or F
+   followed by Y for a single photo as described below. To share a sample,
+   copy just the new original from the card separately after the run.
+   A 360 photo may show everyone around you and embed device, time or GPS data.
+
+The Windows launcher adds a separate USB report using Windows PowerShell.
+It includes matching devices' names, driver service, status and instance IDs
+which may include serial numbers. D collects just that report. No automatic
+uploads. If the app cannot open the camera, its control interface may lack
+WinUSB. No driver changes or administrator access are requested. This is an
+unsigned test build. If Windows blocks it, stop and tell Josh the message.
+
 ## Apple silicon Mac
 
 1. Unzip the whole kit into a writable folder. Keep the launcher and x4check together.
@@ -25,7 +48,7 @@ not yet been verified on hardware. A report from a failed connection is useful.
 
 - **P** starts and stops a brief preview. It counts video and gyro packets.
   No images are saved. A packet count does not confirm a decodable picture.
-- **PHOTO** requests one real photo. Only do this if you want a new file.
+- **PHOTO** on Mac or **F** then **Y** on Windows requests one real photo. Only do this if you want a new file.
   Select 360° Single Photo, PureShot, no timer and HDR off before connecting.
   Have a charged battery and over 1 GB free. Point the camera at something
   nonprivate. The test skips capture if it cannot confirm the prerequisites.
@@ -34,7 +57,7 @@ not yet been verified on hardware. A report from a failed connection is useful.
 The tool never requests a mode change, recording, deletion, format, clock sync
 or firmware update. It makes no upload. Reports contain USB IDs, system type,
 firmware, camera modes, numeric settings, file counts and test outcomes.
-The tool omits serial numbers, Wi-Fi details, file paths, media and raw configuration.
+The JSONL report omits serial numbers, Wi-Fi details, file paths, media and raw configuration.
 A failed check may reflect a cable, USB mode, driver or protocol difference.
 
 ## Source build

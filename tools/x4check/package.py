@@ -1,4 +1,4 @@
-"""Build an Apple silicon kit plus the source needed to compile the tester."""
+"""Build an Apple silicon or Windows x64 kit plus the source needed to compile the tester."""
 from pathlib import Path
 from subprocess import check_call,check_output
 from tempfile import TemporaryDirectory
@@ -10,9 +10,11 @@ root=here.parents[1]
 out=Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 os.chdir(here)
-if (platform.system(),platform.machine())!=('Darwin','arm64'):
+windows = '--windows' in sys.argv[2:]
+target = ['--target', 'x86_64-pc-windows-gnu'] if windows else []
+if not windows and (platform.system(),platform.machine())!=('Darwin','arm64'):
     raise SystemExit("Build on Apple silicon macOS")
-check_call(['cargo','build','--release','--locked'],env={**os.environ,'RUSTFLAGS':f'--remap-path-prefix={Path.home()}=/local'})
+check_call(['cargo','build','--release','--locked', *target],env={**os.environ,'RUSTFLAGS':f'--remap-path-prefix={Path.home()}=/local'})
 
 def pack(folder):
     with zipfile.ZipFile(out/(folder.name+".zip"),"w",zipfile.ZIP_DEFLATED) as z:
@@ -21,18 +23,24 @@ def pack(folder):
                 z.write(p,p.relative_to(folder.parent))
 
 with TemporaryDirectory() as tmp:
-    kit=Path(tmp)/"X4-Check-Mac"
+    kit=Path(tmp)/("X4-Check-Windows" if windows else "X4-Check-Mac")
     src=Path(tmp)/"X4-Check-Source"
     for folder in [kit,src]:
         folder.mkdir()
         copy2(root/'LICENSE',folder/'LICENSE.txt')
         copy2('README.md',folder/'Read Me.txt')
-    binary=kit/'x4check'
-    copy2('target/release/x4check',binary)
-    copy2('Run X4 Check.command',kit)
-    check_call(['codesign','--force','--sign','-',str(binary)])
-    check_call(['codesign','--verify','--strict',str(binary)])
-    packages=check_output(['cargo','tree','--locked','-e','normal','--prefix','none'],text=True)
+    if windows:
+        copy2('target/x86_64-pc-windows-gnu/release/x4check.exe',kit)
+        launcher = 'Run X4 Check.cmd'
+        (kit/launcher).write_bytes(Path(launcher).read_text().replace('\n','\r\n').encode('ascii'))
+        copy2(launcher,src/launcher)
+    else:
+        binary=kit/'x4check'
+        copy2('target/release/x4check',binary)
+        copy2('Run X4 Check.command',kit)
+        check_call(['codesign','--force','--sign','-',str(binary)])
+        check_call(['codesign','--verify','--strict',str(binary)])
+    packages=check_output(['cargo','tree','--locked','-e','normal','--prefix','none',*target],text=True)
     registry=Path(os.environ.get('CARGO_HOME',Path.home()/'.cargo'))/'registry/src'
     for name,version in sorted({tuple(line.split()[:2]) for line in packages.splitlines()}):
         if name in ['link','proto','x4check']:
