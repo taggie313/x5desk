@@ -901,3 +901,39 @@ fn x5_panorama_hdr_requires_a_reported_supported_rate() {
     s.x5_usb = false;
     assert_eq!(s.allowed(k), ["true", "false"]);
 }
+
+#[test]
+fn x5_supported_recording_profiles() {
+    let s = St {
+        x5_usb: true,
+        ..Default::default()
+    };
+    let video = [
+        49, 48, 24, 92, 23, 126, 125, 124, 123, 122, 51, 50, 39, 100, 38, 136, 135, 134, 133, 132,
+        53, 52, 29, 81, 40, 150, 28, 85, 71, 64, 82, 68, 151, 88,
+    ];
+    let pure = [
+        49, 48, 24, 126, 125, 124, 51, 50, 39, 136, 135, 134, 53, 52, 29, 85, 71, 64,
+    ];
+    let freeframe = [49, 48, 24, 126, 125, 124];
+    for (mode, rates) in [
+        ("VIDEO_NORMAL", video.as_slice()),
+        ("VIDEO_LOOPRECORDING", &video),
+        ("VIDEO_PURE", &pure),
+        ("VIDEO_SUPER", &freeframe),
+    ] {
+        for &id in rates {
+            let name = pb::Resolution::try_from(id)
+                .unwrap()
+                .as_str_name()
+                .strip_prefix("RESOLUTION_")
+                .unwrap();
+            assert!(s.single_rate(mode, name, true), "{mode} {name}");
+            assert_eq!(conf::val(conf::Slot::Res, name), Some(f64::from(id)));
+        }
+    }
+    assert!(s.single_rate("VIDEO_LOOPRECORDING", "1080_1920_120", true));
+    assert!(!s.single_rate("VIDEO_PURE", "1920_1080_60", true));
+    assert!(!s.single_rate("VIDEO_LOOPRECORDING", "2720_1530_120", true));
+    assert!(!s.single_rate("VIDEO_SELFIE", "3840_2160_30", true));
+}

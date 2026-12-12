@@ -451,18 +451,21 @@ impl St {
             let Some((size, fps)) = value.rsplit_once('_') else {
                 return false;
             };
-            let slow = matches!(fps, "24" | "25" | "30");
-            let standard = slow || matches!(fps, "50" | "60");
+            let low = matches!(fps, "24" | "25" | "30");
+            let regular = low || matches!(fps, "50" | "60");
+            let normal_or_loop = matches!(mode, "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING");
             return match size {
-                "3840_2160" | "2160_3840" => match mode {
-                    "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING" => standard,
-                    "VIDEO_PURE" | "VIDEO_SUPER" => slow,
-                    _ => false,
+                "3840_2160" | "2160_3840" | "2720_1530" | "1530_2720" | "1920_1080"
+                | "1080_1920" => match mode {
+                    "VIDEO_PURE" => low,
+                    "VIDEO_SUPER" => matches!(size, "3840_2160" | "2160_3840") && low,
+                    _ => {
+                        normal_or_loop
+                            && (regular
+                                || matches!(size, "1920_1080" | "1080_1920")
+                                    && matches!(fps, "100" | "120"))
+                    }
                 },
-                "2720_1530" | "1530_2720" => mode == "VIDEO_NORMAL" && standard,
-                "1920_1080" | "1080_1920" => {
-                    mode == "VIDEO_NORMAL" && (standard || matches!(fps, "100" | "120"))
-                }
                 _ => false,
             };
         }
