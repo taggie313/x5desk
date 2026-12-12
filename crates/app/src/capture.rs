@@ -1931,7 +1931,8 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             label,
             al,
             cur: c,
-            wired: conf::wired(sl) && (!s.x6 || ok && s.vals.as_deref() == Some(m)),
+            wired: (conf::wired(sl) || sl == Slot::Dur && s.loop_duration_available())
+                && (!s.x6 || ok && s.vals.as_deref() == Some(m)),
             ok,
         };
         match sl {

@@ -191,6 +191,16 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
+            if profile == pb::Profile::VideoLooprecording && key(P::Duration) {
+                return matches!(
+                    params.duration,
+                    0 | 60 | 180 | 300 | 600 | 900 | 1200 | 1500 | 1800
+                ) && params
+                    == pb::Params {
+                        duration: params.duration,
+                        ..Default::default()
+                    };
+            }
             if normal && key(P::Sharpness) {
                 return params.sharpness <= 2
                     && params
@@ -537,6 +547,31 @@ fn pro_write_boundaries() {
         };
         supported(crate::code::WRITE_PARAMS, &q.encode_to_vec())
     };
+    for duration in [0, 60, 180, 300, 600, 900, 1200, 1500, 1800] {
+        let v = V {
+            duration,
+            ..Default::default()
+        };
+        assert!(ok(F::VideoLooprecording, &[P::Duration], v));
+        assert!(!ok(F::VideoNormal, &[P::Duration], v));
+        assert!(!ok(F::VideoTimelapse, &[P::Duration], v));
+        assert!(!ok(
+            F::VideoLooprecording,
+            &[P::Duration],
+            V {
+                resolution: 24,
+                ..v
+            }
+        ));
+    }
+    assert!(!ok(
+        F::VideoLooprecording,
+        &[P::Duration],
+        V {
+            duration: 120,
+            ..Default::default()
+        }
+    ));
     let video = V {
         resolution: 402,
         ..Default::default()

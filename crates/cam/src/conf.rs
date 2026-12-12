@@ -423,6 +423,9 @@ pub fn x6_active(o: &pb::Settings, m: &str) -> bool {
 }
 
 pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
+    if k == "record_duration" {
+        return m == "VIDEO_LOOPRECORDING";
+    }
     if both {
         return x6_checked(m, k);
     }

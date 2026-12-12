@@ -1773,3 +1773,132 @@ fn real_x6_exposure_controls() {
     assert_eq!(w.st.o.lens(), Both);
     assert!(ok);
 }
+
+#[test]
+fn loop_duration_requires_valid_current_profile() {
+    use pb::{Lens::*, Param as P};
+    let mut s = St {
+        x6: true,
+        mode: Some("VIDEO_LOOPRECORDING".into()),
+        vals: Some("VIDEO_LOOPRECORDING".into()),
+        conf: Some(Arc::new(Conf {
+            version: 37,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.video_mode = pb::VideoMode::VideoLooprecording as i32;
+    s.o.lens = Rear as i32;
+    s.po.resolution = 24;
+    s.po.duration = 180;
+    s.param_keys = vec![P::Resolution as i32];
+    let key = conf::Key {
+        name: "record_duration".into(),
+        dep: vec![],
+        list: vec![(
+            "default".into(),
+            ["60", "120", "180", "300", "0"].map(str::to_owned).to_vec(),
+        )],
+    };
+    let m = conf::Mode {
+        name: "VIDEO_LOOPRECORDING".into(),
+        keys: vec![key],
+    };
+    let choices = |s: &St| s.choices(&m, &m.keys[0]);
+    assert!(choices(&s).is_empty());
+    s.param_keys.push(P::Duration as i32);
+    for (lens, res) in [(Rear, 24), (Front, 24), (Both, 167)] {
+        s.o.lens = lens as i32;
+        s.both = lens == Both;
+        s.po.resolution = res;
+        assert_eq!(choices(&s), ["60", "180", "300", "0"]);
+        s.cap = 18;
+        assert!(choices(&s).is_empty());
+        s.cap = 0;
+    }
+    s.po.duration = 120;
+    assert!(choices(&s).is_empty());
+    s.po.duration = 180;
+    s.po.resolution = 24;
+    assert!(choices(&s).is_empty());
+    for mode in ["VIDEO_TIMELAPSE", "PHOTO_INTERVAL", "VIDEO_NORMAL"] {
+        assert!(!conf::x6_control(true, mode, "record_duration"));
+    }
+}
+
+/// Start idle in 360 standard Video. Checks the current loop settings on all
+/// three lens selections. Does not record or change the loop resolution.
+#[test]
+fn real_x6_loop_duration() {
+    if std::env::var("X6_LOOP_DURATION").as_deref() != Ok("1") {
+        return;
+    }
+    use pb::Lens::{Both, Front, Rear};
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    assert_eq!(w.st.o.lens(), Both);
+
+    assert_eq!(w.st.mode.as_deref(), Some("VIDEO_NORMAL"));
+    let mut ok = true;
+    for lens in [Both, Rear, Front] {
+        if lens != Both && !matches!(w.act(Cmd::Lens(1, lens)), Out::Sent(_)) {
+            ok = false;
+            break;
+        }
+        if !matches!(w.act(Cmd::Mode("VIDEO_LOOPRECORDING".into())), Out::Sent(_)) {
+            ok = false;
+            break;
+        }
+        w.load();
+        let k = "record_duration";
+        let initial = w.st.po;
+        let choices = w.st.allowed(k);
+        if w.st.o.lens() != lens
+            || !["60", "180", "300"]
+                .iter()
+                .all(|v| choices.iter().any(|s| s == v))
+        {
+            ok = false;
+        } else {
+            for n in [60, 300, initial.duration] {
+                if w.st.po.duration == n {
+                    continue;
+                }
+                let result = w.act(Cmd::Set(k.into(), n.to_string()));
+                w.load();
+                eprintln!("{lens:?} {n} {result:?} read {}", w.st.po.duration);
+                ok &= matches!(result, Out::Sent(_)) && w.st.po.duration == n;
+            }
+            ok &= pb::Params {
+                time_left: initial.time_left,
+                ..w.st.po
+            } == initial;
+        }
+        ok &= matches!(w.act(Cmd::Mode("VIDEO_NORMAL".into())), Out::Sent(_));
+        if !ok {
+            break;
+        }
+    }
+    w.load();
+    if w.st.mode.as_deref() == Some("VIDEO_LOOPRECORDING") {
+        w.act(Cmd::Mode("VIDEO_NORMAL".into()));
+    }
+    if w.st.o.lens() != Both {
+        w.act(Cmd::Lens(1, Both));
+    }
+    w.load();
+    assert_eq!(w.st.mode.as_deref(), Some("VIDEO_NORMAL"));
+    assert_eq!(w.st.o.lens(), Both);
+    assert!(ok);
+}

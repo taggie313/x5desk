@@ -518,6 +518,25 @@ impl St {
         key.map_or(vec![], |x| self.choices(md, x))
     }
 
+    /// Parameter 29 is the loop retention setting. Its meaning in other
+    /// modes is unverified even though they may return the same key.
+    pub fn loop_duration_available(&self) -> bool {
+        use pb::{Lens::*, Param as P};
+        self.x6
+            && self.cap == 0
+            && self.mode.as_deref() == Some("VIDEO_LOOPRECORDING")
+            && self.mode == self.vals
+            && conf::x6_active(&self.o, "VIDEO_LOOPRECORDING")
+            && self.conf.as_ref().is_some_and(|c| c.version == 37)
+            && matches!(
+                (self.o.lens(), self.both, self.po.resolution),
+                (Both, true, 167) | (Front | Rear, false, 24)
+            )
+            && [P::Resolution, P::Duration]
+                .iter()
+                .all(|&p| self.param_keys.contains(&(p as i32)))
+    }
+
     /// Apply camera-specific write restrictions to the choices advertised by /CONF.
     pub fn choices(&self, md: &conf::Mode, key: &conf::Key) -> Vec<String> {
         if !self.x6 && self.both {
@@ -551,6 +570,19 @@ impl St {
             }
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
+                "record_duration" => {
+                    values.retain(|v| {
+                        matches!(
+                            v.as_str(),
+                            "0" | "60" | "180" | "300" | "600" | "900" | "1200" | "1500" | "1800"
+                        )
+                    });
+                    if !self.loop_duration_available()
+                        || !values.contains(&self.po.duration.to_string())
+                    {
+                        values.clear();
+                    }
+                }
                 "hdr_photo_mode" if !self.both => {
                     values.retain(|v| matches!(v.as_str(), "OFF" | "ON"))
                 }
@@ -1466,7 +1498,21 @@ impl W {
             self.note(n.clone(), true);
             return Ok(Out::No(n));
         }
-        let Some(w) = conf::write(sl, v, &s.po, fm, conf::photo(&m)) else {
+        let write = if sl == conf::Slot::Dur && s.loop_duration_available() {
+            v.parse().ok().map(|duration| {
+                Write::Photo(pb::WriteParams {
+                    keys: vec![pb::Param::Duration as i32],
+                    profile: fm as i32,
+                    params: Some(pb::Params {
+                        duration,
+                        ..Default::default()
+                    }),
+                })
+            })
+        } else {
+            conf::write(sl, v, &s.po, fm, conf::photo(&m))
+        };
+        let Some(w) = write else {
             let n = format!(
                 "{k} = {v}: this app cannot write it (no wire value known, or the camera did not report the \
                  mode's exposure)"
@@ -1507,6 +1553,7 @@ impl W {
                 && s.mode.as_ref() == Some(&m)
                 && s.vals == s.mode
                 && let Some(md) = s.conf.as_ref().and_then(|cf| cf.block(s.both)?.mode(&m))
+                && (sl != conf::Slot::Dur || s.loop_duration_available())
                 && s.cur(md, k).as_deref() == Some(v)
             {
                 if k == "hdr_photo_mode"

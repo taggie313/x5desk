@@ -571,3 +571,32 @@ Portrait 50/60 forces 57° Linear and returning to 4K30 can leave 88°.
 Review framing after a change. One reconnect after a series of color
 changes also returned Dolby and Pro despite the previous readback.
 Re-read the active lens before relying on cached state.
+
+### Loop retention and segment boundaries (2026-12-12)
+
+The X6 loop profile (17) uses field 29 for retention in seconds. All
+nine choices in configuration 37 round-tripped on rear and front 4K30
+and 360° 8K30. The app requires an idle, matching profile with both
+duration and resolution keys. The duration sets a rolling window.
+It does not schedule a stop.
+
+At rear 4K30 a 195 s capture with a 180 s loop yielded three 60.13 s MP4
+files and a final 16.28 s MP4. Six viewpoint cuts were visible when
+decoding the four files. The front view carried through all three file
+boundaries before the switch back to rear in each next file. The capture
+clock continued through the splits. The largest within-file video and
+audio timestamp steps were 66.74 ms and 21.34 ms respectively. This
+does not establish gapless playback between files.
+
+At the same rate a 195 s capture with a 60 s loop kept one full 60.06 s
+segment plus the final 16.65 s. The camera still listed every file
+present before the test. Retention at other durations and resolutions
+has only been tested by settings readback.
+
+Start idle in 360° standard Video. With Loop Recording previously set
+to the above rates, this test changes loop duration to 60 and 300
+seconds, restores it and returns to standard Video on each lens.
+
+```sh
+X6_LOOP_DURATION=1 tools/camera-test -p cam --lib real_x6_loop_duration -- --nocapture
+```
