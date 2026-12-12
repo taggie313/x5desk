@@ -282,11 +282,17 @@ fn media(n: &str) -> bool {
         && (4..=6).contains(&n.split('_').count())
 }
 
-/// The card's album: its media files as camera URIs (`/DCIM/…`, relative to `root`) grouped into items, with each
-/// item's metadata from the trailer of its first file (an AEB shot's: each bracket's, whose group joins them) and the
-/// card's favourites. Empty files are left out: an interrupted recording leaves a 0-byte main file beside a whole
-/// proxy, whose trailer then speaks for the item.
-pub fn list(root: &Path) -> io::Result<Vec<Item>> {
+/// The X6 can mount empty internal storage before a full SD card. Keep both selectable,
+/// but let only a volume with media take the Library automatically.
+impl Vol {
+    pub(crate) fn auto_show(&self) -> bool {
+        self.cam.as_deref() != Some("Insta360 X6")
+            || media_uris(&self.root, 1).is_ok_and(|u| !u.is_empty())
+    }
+}
+
+/// Stop after the first file for automatic source selection, before reading any trailers.
+fn media_uris(root: &Path, limit: usize) -> io::Result<Vec<String>> {
     let mut uris = vec![];
     let mut st = vec![root.join("DCIM")];
     fs::read_dir(&st[0])?;
@@ -307,10 +313,22 @@ pub fn list(root: &Path) -> io::Result<Vec<Item>> {
                     .iter()
                     .map(|c| c.to_string_lossy())
                     .collect();
-                uris.push(format!("/{}", r.join("/")))
+                uris.push(format!("/{}", r.join("/")));
+                if uris.len() == limit {
+                    return Ok(uris);
+                }
             }
         }
     }
+    Ok(uris)
+}
+
+/// The card's album: its media files as camera URIs (`/DCIM/…`, relative to `root`) grouped into items, with each
+/// item's metadata from the trailer of its first file (an AEB shot's: each bracket's, whose group joins them) and the
+/// card's favourites. Empty files are left out: an interrupted recording leaves a 0-byte main file beside a whole
+/// proxy, whose trailer then speaks for the item.
+pub fn list(root: &Path) -> io::Result<Vec<Item>> {
+    let mut uris = media_uris(root, usize::MAX)?;
     uris.sort();
     let ed = fs::read(root.join("DCIM/.editinfo_list.list"))
         .ok()

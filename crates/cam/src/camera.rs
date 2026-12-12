@@ -537,8 +537,8 @@ impl W {
                     (self.info.src.as_ref()).is_some_and(|r| !v.iter().any(|x| x.root == *r));
                 // a card that appears while no camera is connected and no other card shown: the album shows it
                 let new = (v.iter())
-                    .find(|x| !self.info.disk.contains(x))
                     .filter(|_| self.cam.is_none() && self.info.src.is_none())
+                    .find(|x| !self.info.disk.contains(x) && x.auto_show())
                     .map(|x| x.root.clone());
                 self.info.disk = v;
                 match (gone, new) {
