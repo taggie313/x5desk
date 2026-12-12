@@ -817,11 +817,14 @@ fn check_controls(selection: &str, x6: bool) {
                     match m {
                         "PHOTO_SINGLE" => &[
                             "photography_self_timer",
+                            "hdr_photo_mode",
                             "raw_capture_type",
                             "exposure_bias",
                             "video_iso_top_limit",
                         ],
-                        "VIDEO_NORMAL" => &["exposure_bias", "video_iso_top_limit"],
+                        "VIDEO_NORMAL" => {
+                            &["exposure_bias", "video_iso_top_limit", "record_resolution"]
+                        }
                         "VIDEO_PURE" => &["white_balance"],
                         _ => &[],
                     }
@@ -1028,16 +1031,77 @@ fn x6_single_lens_guards() {
     assert!(conf::x6_control(false, "VIDEO_PURE", "white_balance"));
     assert!(conf::x6_control(false, "PHOTO_SINGLE", "raw_capture_type"));
     for m in conf::X6_SINGLE {
-        for key in [
-            "exposure_program",
-            "record_resolution",
-            "iq_color_mode",
-            "sharpness_level",
-            "hdr_photo_mode",
-        ] {
+        for key in ["exposure_program", "iq_color_mode", "sharpness_level"] {
             assert!(!conf::x6_control(false, m, key));
         }
     }
     assert!(conf::x6_lens(false, "VIDEO_DASHCAM").is_none());
     assert!(conf::x6_lens(true, "VIDEO_SUPER").is_none());
+}
+
+#[test]
+fn x6_reversible_resolutions_and_hdr() {
+    let mut st = St {
+        x6: true,
+        both: false,
+        mode: Some("VIDEO_NORMAL".into()),
+        ..Default::default()
+    };
+    let key = conf::Key {
+        name: "record_resolution".into(),
+        dep: vec![],
+        list: vec![(
+            "default".into(),
+            [
+                "3840_2160_24",
+                "3840_2160_25",
+                "3840_2160_30",
+                "3840_2160_48",
+                "3840_2160_50",
+                "3840_2160_60",
+                "3840_2160_120",
+                "7680_3840_50",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        )],
+    };
+    let md = conf::Mode {
+        name: "VIDEO_NORMAL".into(),
+        keys: vec![key],
+    };
+    st.po.resolution = 402;
+    assert!(st.choices(&md, &md.keys[0]).is_empty());
+    for code in [23, 24, 48, 49, 92] {
+        st.po.resolution = code;
+        let choices = st.choices(&md, &md.keys[0]);
+        assert_eq!(
+            choices,
+            [
+                "3840_2160_24",
+                "3840_2160_25",
+                "3840_2160_30",
+                "3840_2160_50",
+                "3840_2160_60"
+            ]
+        );
+        assert!(choices.contains(&st.cur(&md, "record_resolution").unwrap()));
+    }
+    st.both = true;
+    assert_eq!(st.choices(&md, &md.keys[0]), ["7680_3840_50"]);
+    st.both = false;
+    st.mode = Some("PHOTO_SINGLE".into());
+    let key = conf::Key {
+        name: "hdr_photo_mode".into(),
+        dep: vec![],
+        list: vec![(
+            "default".into(),
+            ["OFF", "ON", "AEB"].map(str::to_owned).to_vec(),
+        )],
+    };
+    let md = conf::Mode {
+        name: "PHOTO_SINGLE".into(),
+        keys: vec![key],
+    };
+    assert_eq!(st.choices(&md, &md.keys[0]), ["OFF", "ON"]);
 }

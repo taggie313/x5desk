@@ -116,12 +116,14 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                         };
             }
             if normal && key(P::Resolution) {
-                return matches!(params.resolution, 165 | 166 | 167 | 402)
-                    && params
-                        == pb::Params {
-                            resolution: params.resolution,
-                            ..Default::default()
-                        };
+                return matches!(
+                    params.resolution,
+                    23 | 24 | 48 | 49 | 92 | 165 | 166 | 167 | 402
+                ) && params
+                    == pb::Params {
+                        resolution: params.resolution,
+                        ..Default::default()
+                    };
             }
             if single && key(P::PhotoResolution) {
                 return matches!(params.photo_resolution, 25 | 27)
@@ -392,6 +394,19 @@ fn pro_write_boundaries() {
         ..Default::default()
     };
     assert!(ok(F::VideoNormal, &[P::Resolution], video));
+    for resolution in [23, 24, 48, 49, 92] {
+        let value = V {
+            resolution,
+            ..video
+        };
+        assert!(ok(F::VideoNormal, &[P::Resolution], value));
+        assert!(!ok(F::VideoPure, &[P::Resolution], value));
+        assert!(!ok(
+            F::VideoNormal,
+            &[P::Resolution],
+            V { hdr: true, ..value }
+        ));
+    }
     assert!(!ok(F::VideoGimbal, &[P::Resolution], video));
     assert!(!ok(
         F::VideoNormal,

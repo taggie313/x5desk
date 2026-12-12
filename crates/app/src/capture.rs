@@ -1017,12 +1017,12 @@ impl Capture {
             } else if s.x6
                 && m == "PHOTO_SINGLE"
                 && (s.vals.as_ref() != Some(&m)
-                    || (!s.both && s.po.photo_hdr != 0)
+                    || (!s.both && !matches!(s.po.photo_hdr, 0 | 1))
                     || !matches!(s.po.format, 3 | 4))
             {
                 viewer::text(
                     ui,
-                    "Select PureShot or PureShot RAW on the X6. Turn off HDR for single-lens photos.",
+                    "Select PureShot or PureShot RAW on the X6.",
                     13.0,
                     SECOND,
                 );

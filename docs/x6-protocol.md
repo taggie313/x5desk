@@ -194,14 +194,15 @@ Single Photo supports PureShot and PureShot RAW.
 
 With the rear lens selected before USB connection, the first snapshot reported
 Rear / Single Photo. Setting 82 acknowledged requests for Front and Rear in 360
-mode but the lens remained Both. FreeFrame also acknowledged without switching
+mode but the lens remained Both. With Rear selected, requesting Front in standard Video
+and Single Photo also left the lens unchanged. FreeFrame also acknowledged without switching
 in 360 Video. The desktop leaves lens writes blocked and checks the lens and
 mode after each switch. InstaFrame reports Front and returning to Photo restores Rear.
 
 | Mode | Lens reported | File observed | Verified adjustable settings |
 | --- | --- | --- | --- |
-| Single Photo | Rear | 6528 × 6528 JPEG, RAW adds DNG | Timer, PureShot or PureShot RAW, EV, ISO limit |
-| Video | Rear | 3840 × 2160 MP4 | EV, ISO limit |
+| Single Photo | Rear | 6528 × 6528 JPEG, RAW adds DNG | Timer, PureShot or PureShot RAW, HDR off/on, EV, ISO limit |
+| Video | Rear | 3840 × 2160 MP4 | 24/25/30/50/60 fps, EV, ISO limit |
 | PureVideo | Rear | 3840 × 2160 MP4 | White balance |
 | Loop Recording | Rear | 3840 × 2160 MP4 | — |
 | FreeFrame | Rear | 3840 × 3840 MP4 | — |
@@ -211,7 +212,13 @@ Rear Single Photo preview reported 1280 × 1280 at 23 fps. Its v6 calibration
 is for one lens. Display the entire decoded frame directly. The live preview
 continued through a switch to Video and back to Photo.
 
-All five downloaded video samples were 10-bit at 30000/1001 fps. These are
+The initial five downloaded video samples were 10-bit at 30000/1001 fps.
+For rear standard Video, parameter 31 values 49, 48, 24, 92 and 23 map to
+3840 × 2160 at 24, 25, 30000/1001, 50 and 60000/1001 fps respectively.
+Downloaded files confirmed the rates. Changes are available only from those
+profiles so the original setting can be restored. Rear Photo parameter 77
+read back ON (1) with PureShot and PureShot RAW. Both saved 6528 × 6528 JPEGs,
+and the RAW capture also saved a DNG. The camera returned to PureShot with HDR off. These are
 observations of the selected profiles. A stop URI can precede idle by several seconds.
 During Loop Recording a status request timed out after stop, but the MP4 was complete.
 Poll status again before the next action. Photo and Video stayed in FULL_AUTO

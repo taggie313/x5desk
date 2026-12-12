@@ -92,8 +92,10 @@ Choose Photo, Video, PureVideo, FreeFrame, Loop Recording or InstaFrame.
 InstaFrame uses the front lens. The other five modes were tested with the rear lens.
 To change between single-lens and 360° capture, disconnect and select the lens on the camera.
 
-Photo supports PureShot and PureShot RAW with HDR off, plus the timer.
+Photo supports HDR on or off for both PureShot and PureShot RAW, plus the timer.
 Photo and standard Video offer exposure compensation and an ISO limit.
+For frame-rate control, start standard Video in landscape 4K at 24, 25, 30, 50 or 60 fps.
+The desktop can switch among those five rates. The 30 and 60 settings record at 29.97 and 59.94 fps.
 PureVideo offers white balance. **More settings and camera options** lists the
 image profiles and other choices the firmware advertises. These are read-only.
 

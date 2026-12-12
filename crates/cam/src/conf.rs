@@ -423,9 +423,16 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
     match m {
         "PHOTO_SINGLE" => matches!(
             k,
-            "photography_self_timer" | "raw_capture_type" | "exposure_bias" | "video_iso_top_limit"
+            "photography_self_timer"
+                | "raw_capture_type"
+                | "exposure_bias"
+                | "video_iso_top_limit"
+                | "hdr_photo_mode"
         ),
-        "VIDEO_NORMAL" => matches!(k, "exposure_bias" | "video_iso_top_limit"),
+        "VIDEO_NORMAL" => matches!(
+            k,
+            "exposure_bias" | "video_iso_top_limit" | "record_resolution"
+        ),
         "VIDEO_PURE" => k == "white_balance",
         _ => false,
     }

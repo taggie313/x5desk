@@ -175,6 +175,31 @@ impl St {
         if self.x6 && conf::x6_control(self.both, &md.name, &key.name) {
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
+                "hdr_photo_mode" if !self.both => {
+                    values.retain(|v| matches!(v.as_str(), "OFF" | "ON"))
+                }
+                "record_resolution" if !self.both => {
+                    // Allow reversible changes only when the original rate is also supported.
+                    let tested = |v: &str| {
+                        matches!(
+                            v,
+                            "3840_2160_24"
+                                | "3840_2160_25"
+                                | "3840_2160_30"
+                                | "3840_2160_50"
+                                | "3840_2160_60"
+                        )
+                    };
+                    if self
+                        .cur(md, "record_resolution")
+                        .as_deref()
+                        .is_some_and(tested)
+                    {
+                        values.retain(|v| tested(v))
+                    } else {
+                        values.clear()
+                    }
+                }
                 "record_resolution" => values.retain(|v| {
                     matches!(
                         v.as_str(),
@@ -773,7 +798,7 @@ impl W {
             let s = &self.st;
             if s.o.lens != o.lens
                 || !conf::x6_active(&s.o, &m)
-                || (!s.both && s.po.photo_hdr != 0)
+                || (!s.both && !matches!(s.po.photo_hdr, 0 | 1))
                 || s.mode.as_ref() != Some(&m)
                 || s.vals != s.mode
                 || !matches!(s.po.format, 3 | 4)
