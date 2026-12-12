@@ -539,6 +539,26 @@ pub struct Stats {
     pub stitch: Samples,
     pub arrive: Samples,
     pub g2g: Samples,
+    clock_mismatch: bool,
+}
+
+impl Stats {
+    /// Packet arrival bounds capture time. Some X6 sessions report a media
+    /// clock minutes behind frame timestamps even when packet timing is sound.
+    fn capture_latency(&mut self, now: u64, p: Pic, offset: i64) {
+        if p.ts == 0 {
+            return;
+        }
+        let capture = i128::from(p.ts) * 1_000_000 + i128::from(offset);
+        if capture < 0 || capture > i128::from(p.got) || p.got > now {
+            // Do not keep reporting the last good window through a clock jump.
+            self.g2g.n = 0;
+            self.clock_mismatch = true;
+            return;
+        }
+        self.clock_mismatch = false;
+        self.g2g.push((i128::from(now) - capture) as f32 * 1e-6);
+    }
 }
 
 pub struct Feed {
@@ -915,9 +935,8 @@ impl Feed {
                 let s = &mut self.stats;
                 s.shown += 1;
                 s.arrive.push((now - p.got) as f32 * 1e-6);
-                if let Some(o) = self.off.filter(|_| p.ts > 0) {
-                    s.g2g
-                        .push((now as i64 - (p.ts as i64 * 1_000_000 + o)) as f32 * 1e-6);
+                if let Some(o) = self.off {
+                    s.capture_latency(now, p, o);
                 }
                 self.shown = Some(p);
             }
@@ -982,6 +1001,8 @@ impl Feed {
             s.arrive.text(),
             if s.g2g.n > 0 {
                 s.g2g.text()
+            } else if s.clock_mismatch {
+                "(camera and frame clocks disagree)".into()
             } else {
                 "(no camera clock)".into()
             },
@@ -1075,6 +1096,30 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn preview_clock_jump() {
+        let mut stats = Stats::default();
+        let p = Pic {
+            f: 1,
+            ts: 1000,
+            got: 1_150_000_000,
+            dec: 1_151_000_000,
+        };
+        let now = 1_175_000_000;
+        stats.capture_latency(now, p, 0);
+        assert_eq!(stats.g2g.pct(), [175.; 3]);
+        for ts in [1160, 396000, u64::MAX] {
+            stats.capture_latency(now, Pic { ts, ..p }, 0);
+            assert_eq!(stats.g2g.n, 0);
+            assert!(stats.clock_mismatch);
+        }
+        stats.capture_latency(now, p, -1_500_000_000);
+        assert_eq!(stats.g2g.n, 0);
+        stats.capture_latency(now, p, 25_000_000);
+        assert_eq!(stats.g2g.pct(), [150.; 3]);
+        assert!(!stats.clock_mismatch);
+    }
 
     #[test]
     fn annexb() {

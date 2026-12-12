@@ -1313,9 +1313,9 @@ impl W {
     }
 
     /// The camera clock against this computer's: 5 `media_clock` round trips (ms since the camera booted, the stream's
-    /// clock), the fastest of these and of the earlier ones counts. Busy USB (a download, thumbnails) slows them.
+    /// clock). X6 clock shifts need a fresh estimate. Keep the fastest historical sample on X5.
     fn sync(&mut self, c: &Camera) -> link::Result<()> {
-        let mut best = self.st.off;
+        let mut best = if c.is_x6() { None } else { self.st.off };
         for _ in 0..5 {
             let t0 = mono();
             let m = c.settings(&[pb::Setting::MediaClock]).wait()?.media_clock;
