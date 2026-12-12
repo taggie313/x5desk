@@ -123,6 +123,7 @@ pub struct Capture {
     want: bool,
     switching: bool,
     timer: Option<Instant>,
+    stop_after: u32,
     sequence: sequence::Sequence,
     stats: bool,
     guides: guides::Guides,
@@ -173,6 +174,7 @@ impl Capture {
             want: h.on,
             switching: false,
             timer: None,
+            stop_after: 0,
             sequence: Default::default(),
             stats: h.stats.is_some(),
             guides: Default::default(),
@@ -234,6 +236,7 @@ impl Capture {
         };
         if sid != self.sid {
             self.timer = None;
+            self.stop_after = 0;
             self.sequence = Default::default();
             self.switching = false;
             // a new session: a preview of the old one starts again on it
@@ -266,6 +269,7 @@ impl Capture {
                 self.switching = false;
             }
             if self.st.mode != s.mode {
+                self.stop_after = 0;
                 self.timer = None;
             }
             self.st = s;
@@ -339,7 +343,7 @@ impl Capture {
             self.timer = None;
             // a self-timer runs in a photo mode that did not capture: its photo, or its interval or starlapse started
             if let Some(m) = self.st.mode.as_deref()
-                && let Some(c) = press(conf::shot(m), false)
+                && let Some(c) = self.shutter_command(conf::shot(m), false)
             {
                 let _ = self.w.tx.send(c);
             }
@@ -1451,6 +1455,17 @@ impl Capture {
         }
     }
 
+    fn shutter_command(&self, shot: Shot, run: bool) -> Option<Cmd> {
+        if !run
+            && self.stop_after != 0
+            && let Shot::Lapse(mode) = shot
+            && self.st.timed_mode() == Some(mode)
+        {
+            return Some(Cmd::StartTimed(self.sid, mode, self.stop_after));
+        }
+        press(shot, run)
+    }
+
     /// The shutter: its button and words, Highlight while recording in a mode that marks, the self-timer, the worker's
     /// last word, the battery too low to record. The Space bar presses it.
     fn shutter(&mut self, ui: &mut Ui, s: &St, m: &str, timer: Option<Row>, small: bool) {
@@ -1582,12 +1597,42 @@ impl Capture {
                 // the X5 leaves the self-timer to the client
                 (None, t, false) if t > 0 => Some(Instant::now() + Duration::from_secs(t as u64)),
                 _ => {
-                    if let Some(c) = press(shot, run) {
+                    if let Some(c) = self.shutter_command(shot, run) {
                         let _ = self.w.tx.send(c);
                     }
                     None
                 }
             };
+        }
+        if let Some(timer) = s.stop_timer {
+            let left = timer
+                .due
+                .saturating_duration_since(Instant::now())
+                .as_secs_f64()
+                .ceil() as u64;
+            viewer::text(
+                ui,
+                &format!("Desktop stop in {} · Keep USB connected", clock(left)),
+                12.,
+                SECOND,
+            );
+        } else if !run && s.timed_mode().is_some() {
+            ui.add_enabled_ui(self.timer.is_none(), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(crate::l10n::t("Desktop stop"));
+                    for &(secs, label) in cam::capture::StopTimer::CHOICES {
+                        ui.selectable_value(&mut self.stop_after, secs, crate::l10n::t(label));
+                    }
+                })
+            });
+            if self.stop_after != 0 {
+                viewer::text(
+                    ui,
+                    "Keep X5Desk open and USB connected until capture stops.",
+                    12.,
+                    SECOND,
+                );
+            }
         }
         if s.x6 && s.both && m == "PHOTO_SINGLE" {
             self.sequence.ui(ui, s, self.sid, self.timer.is_some());

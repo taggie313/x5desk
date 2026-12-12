@@ -81,6 +81,8 @@ Wait for the camera to finish saving before switching modes. Highlight is availa
 In **Slow Motion**, select 100, 120 or 200 fps at 3840 × 1920 and adjust white balance.
 Set the camera interval to 0.5, 1, 2 or 5 seconds in 8K30 Timelapse, or
 3, 5 or 10 seconds in Interval Photo. Start with one of the listed intervals.
+For 360° Timelapse or Interval Photo, **Desktop stop** can end a capture after 30 seconds to 30 minutes.
+Keep X5Desk open, the computer awake and USB connected. If interrupted, check the camera and stop it manually.
 **This camera** shows the internal storage and SD card separately. **List internal files**
 reads the internal inventory without changing the Library source. Use U-disk for internal imports.
 Camera file deletion, favorite changes and clock sync are disabled on the X6.

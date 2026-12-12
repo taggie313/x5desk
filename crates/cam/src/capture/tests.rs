@@ -1902,3 +1902,84 @@ fn real_x6_loop_duration() {
     assert_eq!(w.st.o.lens(), Both);
     assert!(ok);
 }
+
+/// Opt-in live checks. Start in idle standard 360 Video. One 30 s capture
+/// remains on the camera. A late stop fails the test even if cleanup works.
+#[test]
+fn real_x6_timed_capture() {
+    let Ok(mode) = std::env::var("X6_TIMED") else {
+        return;
+    };
+    let kind = match mode.as_str() {
+        "VIDEO_TIMELAPSE" => pb::LapseMode::Video,
+        "PHOTO_INTERVAL" => pb::LapseMode::Interval,
+        _ => panic!("unsupported timer test"),
+    };
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let w = Worker::spawn(|| {});
+    w.tx.send(Cmd::Cam(1, Some(c.clone()))).unwrap();
+    let st = next(&w);
+    assert_eq!(st.mode.as_deref(), Some("VIDEO_NORMAL"));
+    assert!(st.both && st.cap == 0);
+    assert!(st.o.battery.is_some_and(|b| b.level >= 35));
+    assert!(st.o.storage.is_some_and(|s| s.free > 50_000_000_000));
+    w.tx.send(Cmd::Mode(mode.clone())).unwrap();
+    let s = next(&w);
+    let mut ok = s.timed_mode() == Some(kind);
+    if ok {
+        let t = Instant::now();
+        w.tx.send(Cmd::StartTimed(1, kind, 30)).unwrap();
+        let mut seen = false;
+        let mut active = false;
+        let mut stopped = false;
+        while t.elapsed().as_secs() < 46 {
+            let Ok((_, s)) = w.rx.recv_timeout(Duration::from_millis(200)) else {
+                continue;
+            };
+            seen |= s.stop_timer.is_some();
+            active |= running(s.cap);
+            if seen && s.stop_timer.is_none() {
+                eprintln!("desktop stop at {:?} note {:?}", t.elapsed(), s.note);
+                stopped = t.elapsed().as_secs() >= 30 && s.note.is_some_and(|(_, err)| !err);
+                break;
+            }
+        }
+        ok &= seen && active && stopped;
+        // A saved URI may precede idle. Allow finalization before checking
+        // whether the worker missed its deadline and cleanup is necessary.
+        let mut idle = false;
+        for _ in 0..12 {
+            thread::sleep(Duration::from_millis(750));
+            if c.capture_status().wait().is_ok_and(|q| q.state == 0) {
+                idle = true;
+                break;
+            }
+        }
+        if !idle {
+            ok = false;
+            w.tx.send(Cmd::Stop).unwrap();
+        }
+    }
+    let start = Instant::now();
+    while start.elapsed().as_secs() < 25 {
+        if c.capture_status().wait().is_ok_and(|s| s.state == 0) {
+            break;
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    w.tx.send(Cmd::Mode("VIDEO_NORMAL".into())).unwrap();
+    let start = Instant::now();
+    while start.elapsed().as_secs() < 25 {
+        if let Ok((_, s)) = w.rx.recv_timeout(Duration::from_secs(1))
+            && s.mode.as_deref() == Some("VIDEO_NORMAL")
+            && s.both
+            && s.cap == 0
+            && s.stop_timer.is_none()
+        {
+            eprintln!("restored 360 standard Video");
+            assert!(ok);
+            return;
+        }
+    }
+    panic!("check active camera mode")
+}

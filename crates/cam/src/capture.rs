@@ -7,6 +7,7 @@
 //! session they belong to; a command sent as [`Cmd::Ask`] gets its outcome in the report after it ([`St::out`]).
 
 mod preset;
+mod timed;
 use crate::{
     camera,
     conf::{self, Conf, Shot, Write},
@@ -22,6 +23,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+pub use timed::StopTimer;
 
 const T: Duration = Duration::from_secs(10);
 
@@ -47,6 +49,8 @@ pub enum Cmd {
     /// a recording or timelapse of the current mode started, stopped: not while the camera already does, or does
     /// not; no start at 5 % battery or less unless charging
     Start,
+    /// Desktop timer for this session and lapse mode. Requires a live USB session.
+    StartTimed(u32, pb::LapseMode, u32),
     Stop,
     /// a highlight mark in the running recording
     Mark,
@@ -110,6 +114,7 @@ pub struct St {
     pub cap: i32,
     /// capturing since (this computer's clock); the camera's capture time then, s
     pub since: Option<Instant>,
+    pub stop_timer: Option<StopTimer>,
     pub temp: Option<pb::TempNote>,
     /// calibration string and the option it came from
     pub cal: Option<(String, &'static str)>,
@@ -764,7 +769,16 @@ impl W {
         // the status every T on its own clock: a camera sending notifications all along still gets polled
         let mut next = Instant::now() + T;
         loop {
-            match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            let now = Instant::now();
+            if let Some(timer) = self.st.stop_timer
+                && timer.due <= now
+            {
+                self.finish_timed(timer);
+                self.send();
+                continue;
+            }
+            let wake = self.st.stop_timer.map_or(next, |timer| next.min(timer.due));
+            match rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(c) => {
                     self.cmd(c);
@@ -773,6 +787,13 @@ impl W {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
+                    if self
+                        .st
+                        .stop_timer
+                        .is_some_and(|timer| timer.due <= Instant::now())
+                    {
+                        continue;
+                    }
                     self.status();
                     next = Instant::now()
                         + if self.st.x6 {
@@ -879,8 +900,9 @@ impl W {
             Cmd::Set(k, v) => self.set(&cam, &k, &v),
             Cmd::Preset(sid, before, values) => self.preset(&cam, sid, before, values),
             Cmd::Shoot => self.shoot(&cam),
-            Cmd::Start => self.rec(&cam, true),
-            Cmd::Stop => self.rec(&cam, false),
+            Cmd::Start => self.rec(&cam, true, None),
+            Cmd::StartTimed(sid, mode, secs) => self.start_timed(&cam, sid, mode, secs),
+            Cmd::Stop => self.rec(&cam, false, None),
             Cmd::Mark => {
                 let ms = self.st.since.map_or(0, |t| t.elapsed().as_millis() as u64);
                 cam.highlight(ms).wait().map(|_| {
@@ -1651,7 +1673,7 @@ impl W {
     /// Starts (`on`) or stops the current mode's recording or timelapse, after a look at the camera's capture state: a
     /// start while it captures, or a stop while it does not, sends nothing (a toggle would go the wrong way). No start
     /// at 5 % battery or less unless charging.
-    fn rec(&mut self, c: &Camera, on: bool) -> link::Result<Out> {
+    fn rec(&mut self, c: &Camera, on: bool, timer: Option<StopTimer>) -> link::Result<Out> {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
@@ -1688,6 +1710,11 @@ impl W {
             Err(no) => return Ok(no),
         };
         self.cap(x.state, x.elapsed as u64);
+        if let Some(timer) = timer
+            && !timer.matches(self.sid, &self.st, &x)
+        {
+            return Ok(Out::No("Camera capture changed".into()));
+        }
         let no = match (running(x.state), on) {
             _ if c.is_x6() && on && x.state != pb::CaptureState::Idle as i32 => {
                 Some("X6 is busy: nothing started")
@@ -1702,6 +1729,9 @@ impl W {
         if let Some(n) = no {
             self.note(n, true);
             return Ok(Out::No(n.into()));
+        }
+        if on {
+            self.st.stop_timer = None;
         }
         // a start the camera answered with an error did not begin (a timeout may have)
         let started = |r: link::Result<()>, me: &mut W| match r {
@@ -1732,6 +1762,7 @@ impl W {
             (Shot::Lapse(x), false) => c.stop_timelapse(x).wait()?,
             _ => return Ok(Out::No(format!("{m}: no recording or timelapse mode"))),
         };
+        self.st.stop_timer = None;
         // an interval's or starlapse's stop may name no file
         match v.uri.is_empty() {
             true => self.note(
@@ -1750,9 +1781,18 @@ impl W {
     fn cap(&mut self, state: i32, secs: u64) {
         let s = &mut self.st;
         let (was, now) = (running(s.cap), running(state));
+        if was && s.cap != state {
+            s.stop_timer = None;
+        }
         (s.cap, s.cap_at) = (state, Some(Instant::now()));
         if now && !was {
-            s.since = Some(Instant::now() - Duration::from_secs(secs));
+            // X6 interval photo field 2 can cycle between shots.
+            let elapsed = if s.x6 && state == pb::CaptureState::IntervalPhotos as i32 {
+                0
+            } else {
+                secs
+            };
+            s.since = Some(Instant::now() - Duration::from_secs(elapsed));
         } else if !now {
             s.since = None;
         }

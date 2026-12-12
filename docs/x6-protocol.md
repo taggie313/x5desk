@@ -600,3 +600,33 @@ seconds, restores it and returns to standard Video on each lens.
 ```sh
 X6_LOOP_DURATION=1 tools/camera-test -p cam --lib real_x6_loop_duration -- --nocapture
 ```
+
+### Desktop stop and preview endurance (2026-12-12)
+
+On X6 v1.4.165, 360° Timelapse at 8K30 with 500 ms spacing continued
+past 180 s in two independent runs. With profile field 29 set to 180
+we stopped manually at 196 s. With method 18 duration set to 180 we
+stopped manually at 195 s. Method 17 returned zero duration. Neither
+is a dependable deadline. Loop retention is a different feature.
+
+Desktop stop uses a monotonic deadline on the connected host. The worker
+checks session, active mode, capture state and age before sending stop.
+A discrepancy over six seconds disarms the stop. Interval Photos state 3
+reported field 2 cycling through 4, 0, 0, 1, 2, so use continuous host
+observation for that mode. After a disconnect or lost deadline check
+the camera manually. A 30 s target stopped Timelapse at 30.087 s and
+Interval Photo at 30.287 s. Both returned media paths and restored 360°
+standard Video. These are individual measurements, not timing guarantees.
+
+To repeat, start in idle panoramic standard Video. Each run creates media.
+
+```sh
+X6_TIMED=VIDEO_TIMELAPSE tools/camera-test -p cam --lib real_x6_timed_capture -- --nocapture
+X6_TIMED=PHOTO_INTERVAL tools/camera-test -p cam --lib real_x6_timed_capture -- --nocapture
+```
+
+A 20 min preview decoded 35,964 frames with zero USB losses and 199
+skipped displays. A 5 min run with guides and waveform decoded 8,994
+frames with zero USB losses and 196 skipped displays. Recent median
+packet-to-display latency was 54 ms in the second run. Camera and
+media clocks disagreed. Do not infer scene-to-display latency from them.
