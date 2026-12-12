@@ -199,6 +199,22 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
+            if normal && key(P::ExposureControl) {
+                return matches!(params.exposure_control, Some(1 | 2))
+                    && params
+                        == pb::Params {
+                            exposure_control: params.exposure_control,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::DarkEis) {
+                return params.dark_eis.is_some()
+                    && params
+                        == pb::Params {
+                            dark_eis: params.dark_eis,
+                            ..Default::default()
+                        };
+            }
             if normal && key(P::ColorMode) {
                 return matches!(params.color_mode, Some(1 | 2 | 5))
                     && params
@@ -535,6 +551,33 @@ fn pro_write_boundaries() {
         };
         assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
         assert!(!ok(F::VideoNormal, &[P::Resolution], v));
+    }
+    for exposure_control in [None, Some(0), Some(1), Some(2), Some(3)] {
+        let v = V {
+            exposure_control,
+            ..Default::default()
+        };
+        assert_eq!(
+            ok(F::VideoNormal, &[P::ExposureControl], v),
+            matches!(exposure_control, Some(1 | 2))
+        );
+        assert!(!ok(F::VideoPure, &[P::ExposureControl], v));
+        assert!(!ok(
+            F::VideoNormal,
+            &[P::ExposureControl],
+            V {
+                dark_eis: Some(false),
+                ..v
+            }
+        ));
+    }
+    for dark_eis in [None, Some(false), Some(true)] {
+        let v = V {
+            dark_eis,
+            ..Default::default()
+        };
+        assert_eq!(ok(F::VideoNormal, &[P::DarkEis], v), dark_eis.is_some());
+        assert!(!ok(F::PhotoSingle, &[P::DarkEis], v));
     }
     for color_mode in [None, Some(0), Some(3), Some(4), Some(6)] {
         assert!(!ok(

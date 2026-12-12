@@ -26,7 +26,15 @@ pub(super) fn panel(ui: &mut Ui, s: &St, md: &conf::Mode) {
         ("dark_eis_enable", "Low-light stabilization"),
         ("filter_mode", "Filter"),
     ] {
-        if name == "iq_color_mode" && s.video_option(cam::capture::VideoOption::Normal).is_some() {
+        use cam::capture::VideoOption::*;
+        let control = match name {
+            "iq_color_mode" => Some(Normal),
+            "iq_3a_mode" => Some(Pro(true)),
+            "dark_eis_enable" => Some(DarkEis(true)),
+            "sharpness_level" => Some(Sharpness(0)),
+            _ => None,
+        };
+        if control.is_some_and(|option| s.video_option(option).is_some()) {
             continue;
         }
         let Some(k) = md.keys.iter().find(|k| k.name == name) else {

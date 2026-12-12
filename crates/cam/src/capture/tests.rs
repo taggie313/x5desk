@@ -1045,7 +1045,10 @@ fn x6_single_lens_guards() {
     assert!(conf::x6_control(false, "PHOTO_SINGLE", "raw_capture_type"));
     for m in conf::X6_SINGLE {
         for key in ["exposure_program", "iq_color_mode", "sharpness_level"] {
-            assert!(!conf::x6_control(false, m, key));
+            assert_eq!(
+                conf::x6_control(false, m, key),
+                m == "VIDEO_NORMAL" && key == "exposure_program"
+            );
         }
     }
     assert!(conf::x6_lens(false, "VIDEO_DASHCAM").is_none());
@@ -1197,6 +1200,28 @@ fn x6_video_options_require_current_reported_fields() {
     ];
     assert_eq!(s.video_option(Zoom(10)), Some(Zoom(12)));
     assert_eq!(s.video_option(Zoom(11)), None);
+    s.po.exposure_control = Some(1);
+    s.po.dark_eis = Some(false);
+    s.po.video_exposure = Some(pb::params::Exposure {
+        program: 5,
+        ..Default::default()
+    });
+    assert_eq!(s.video_option(Pro(true)), None);
+    s.param_keys.extend([
+        P::VideoExposure as i32,
+        P::ExposureControl as i32,
+        P::DarkEis as i32,
+    ]);
+    assert_eq!(s.video_option(Pro(true)), Some(Pro(false)));
+    assert_eq!(s.video_option(DarkEis(true)), Some(DarkEis(false)));
+    s.po.exposure_control = Some(2);
+    assert_eq!(s.video_option(Pro(false)), None);
+    s.po.video_exposure.as_mut().unwrap().program = 3;
+    assert_eq!(s.video_option(Pro(false)), Some(Pro(true)));
+    assert_eq!(s.video_option(DarkEis(true)), None);
+    s.po.resolution = 23;
+    assert_eq!(s.video_option(Pro(false)), None);
+    s.po.resolution = 24;
     s.po.color_mode = Some(2);
     assert_eq!(s.video_option(DolbyVision), None);
     s.param_keys.push(P::ColorMode as i32);
@@ -1602,4 +1627,80 @@ fn real_x6_volume_times() {
         }
     }
     c.close().wait().unwrap();
+}
+
+#[test]
+fn real_x6_exposure_controls() {
+    if std::env::var("X6_PRO").as_deref() != Ok("1") {
+        return;
+    }
+    use VideoOption::*;
+    use pb::Lens::{Both, Front, Rear};
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    assert_eq!(w.st.o.lens(), Both);
+    let mut ok = true;
+    for lens in [Both, Rear, Front] {
+        if lens != Both && !matches!(w.act(Cmd::Lens(1, lens)), Out::Sent(_)) {
+            ok = false;
+            break;
+        }
+        w.load();
+        let pro = Pro(lens == Both);
+        let initial = w.st.po;
+        if w.st.o.lens() != lens
+            || w.st.video_option(pro) != Some(pro)
+            || w.st.video_option(DarkEis(true)) != Some(DarkEis(false))
+        {
+            eprintln!(
+                "{lens:?} unexpected starting profile {:?} {:?}",
+                w.st.po.exposure_control, w.st.po.dark_eis
+            );
+            ok = false;
+            break;
+        }
+        for target in [DarkEis(true), DarkEis(false), Pro(lens != Both), pro] {
+            let Some(before) = w.st.video_option(target) else {
+                ok = false;
+                continue;
+            };
+            if before == target {
+                continue;
+            }
+            let r = w.act(Cmd::VideoOption(1, lens, before, target));
+            w.load();
+            eprintln!("{lens:?} {target:?} {r:?} {:?}", w.st.po.video_exposure);
+            ok &= matches!(r, Out::Sent(_)) && w.st.video_option(target) == Some(target);
+            if let Pro(enabled) = target {
+                ok &=
+                    w.st.allowed("exposure_program")
+                        .iter()
+                        .any(|v| v == "MANUAL")
+                        == enabled;
+            }
+        }
+        ok &= pb::Params {
+            time_left: initial.time_left,
+            ..w.st.po
+        } == initial;
+        if !ok {
+            break;
+        }
+    }
+    if w.st.o.lens() != Both {
+        w.act(Cmd::Lens(1, Both));
+    }
+    w.load();
+    assert_eq!(w.st.o.lens(), Both);
+    assert!(ok);
 }

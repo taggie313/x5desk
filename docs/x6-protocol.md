@@ -493,3 +493,28 @@ on both volumes, run the following in standard Video.
 ```sh
 X6_VOLUME_TIMES=1 tools/camera-test -p cam --lib real_x6_volume_times -- --nocapture
 ```
+
+### Exposure controls and low-light stabilization (2026-12-12)
+
+On v1.4.165 standard Video, field 100 selects Normal (1, Full Auto)
+or Pro (2). Returning to Pro can recall the last exposure program. Read
+the program, ISO and shutter again after switching. A manual exposure
+also changed field 46 on both single lenses. Switching to Normal alone
+did not reset all the previous values. The test harness restored the
+original exposure while still in Pro, then Normal and the metering flag.
+
+On both single lenses at 4K30, the camera reported Auto, Manual (ISO 400,
+1/100 s), ISO priority (400), and shutter priority (1/100 s) through
+recording. Auto accepted 5200 K. The original clips showed changes in
+brightness for Manual. Field 42 toggled low-light stabilization and
+changed trailer field 124 from 2 to 1. Motion performance is untested.
+The 360° 8K50 checks covered field 42 and Normal/Pro readback.
+
+Start idle in 360° standard Video 8K50 Pro Auto with both single lenses
+set to standard Video 4K30 Normal Full Auto and low-light stabilization
+off everywhere. The opt-in worker test toggles both controls, checks
+the manual choices and restores the starting settings on each lens.
+
+```sh
+X6_PRO=1 tools/camera-test -p cam --lib real_x6_exposure_controls -- --nocapture
+```

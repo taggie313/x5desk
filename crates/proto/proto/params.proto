@@ -23,6 +23,7 @@ message Params {
   uint32 white_balance             = 39;
   PhotoResolution photo_resolution = 40;
   uint32 time_left                 = 41;
+  optional bool dark_eis = 42;
   uint32 burst_count               = 44;
   uint32 burst_secs                = 51;
   double zoom                      = 53;
@@ -33,6 +34,8 @@ message Params {
   bool log                         = 72;
   PhotoHdr photo_hdr               = 77;
   uint32 p3                        = 86;
+
+  optional uint32 exposure_control = 100; // 1 Normal, 2 Pro on X6.
 
   message Exposure {
     Program program = 1;
@@ -84,6 +87,8 @@ enum Param {
   PARAM_WHITE_BALANCE    = 39;
   PARAM_PHOTO_RESOLUTION = 40;
   PARAM_TIME_LEFT        = 41;
+  PARAM_DARK_EIS         = 42;
+  PARAM_EXPOSURE_CONTROL = 100;
   PARAM_BURST_COUNT      = 44;
   PARAM_BURST_SECS       = 51;
   PARAM_ZOOM             = 53;

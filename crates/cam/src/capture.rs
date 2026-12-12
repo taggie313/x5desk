@@ -153,6 +153,8 @@ fn x6_single_rate(mode: &str, value: &str) -> bool {
 /// Keep the HDR flag separate from the camera's IQ color profiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoOption {
+    Pro(bool),
+    DarkEis(bool),
     Sharpness(u32),
     Hdr(bool),
     Zoom(u8),
@@ -165,6 +167,20 @@ impl VideoOption {
     fn value(self, both: bool) -> (pb::Param, pb::Params) {
         use pb::{Param as P, Params as V};
         match self {
+            Self::Pro(on) => (
+                P::ExposureControl,
+                V {
+                    exposure_control: Some(if on { 2 } else { 1 }),
+                    ..V::default()
+                },
+            ),
+            Self::DarkEis(on) => (
+                P::DarkEis,
+                V {
+                    dark_eis: Some(on),
+                    ..V::default()
+                },
+            ),
             Self::Sharpness(n) => (
                 P::Sharpness,
                 V {
@@ -283,7 +299,19 @@ impl St {
             return None;
         }
         let p = &self.po;
+        let tested = matches!(
+            (self.o.lens(), self.both, p.resolution),
+            (pb::Lens::Both, true, 402) | (pb::Lens::Front | pb::Lens::Rear, false, 24)
+        ) && self.param_keys.contains(&(pb::Param::VideoExposure as i32));
         match (self.o.lens(), p.resolution, target) {
+            (_, _, Pro(_)) if tested => match (p.exposure_control, p.video_exposure?.program) {
+                (Some(1), 5) => Some(Pro(false)),
+                (Some(2), 0..=3) => Some(Pro(true)),
+                _ => None,
+            },
+            (_, _, DarkEis(_)) if tested && matches!(p.video_exposure?.program, 0 | 5) => {
+                p.dark_eis.map(DarkEis)
+            }
             (pb::Lens::Both, 402, Sharpness(0..=2))
                 if p.sharpness <= 2 && p.video_exposure.as_ref()?.program == 0 =>
             {
@@ -356,6 +384,33 @@ impl St {
     /// The current value of setting `k` of mode `m` as `/CONF` spells it, if the camera reported it.
     pub fn cur(&self, m: &conf::Mode, k: &str) -> Option<String> {
         let photo = self.mode.as_deref().is_some_and(conf::photo);
+        if self.x6 && m.name == "VIDEO_NORMAL" {
+            use VideoOption::*;
+            match k {
+                "iq_3a_mode" => {
+                    return Some(
+                        match self.video_option(Pro(true))? {
+                            Pro(false) => "NORMAL",
+                            Pro(true) => "PRO",
+                            _ => return None,
+                        }
+                        .into(),
+                    );
+                }
+                "iq_color_mode" => {
+                    return Some(
+                        match self.video_option(Normal)? {
+                            Normal => "NORMAL",
+                            ILog => "LOG",
+                            DolbyVision => "DOLBY",
+                            _ => return None,
+                        }
+                        .into(),
+                    );
+                }
+                _ => {}
+            }
+        }
         let sl = conf::slot(k)?;
         let x = conf::get(sl, &self.po, self.o.stitching, photo);
         if self.x6 && sl == conf::Slot::IsoTop && x == 0.0 && m.keys.iter().any(|q| q.name == k) {
@@ -401,6 +456,20 @@ impl St {
         }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
         if self.x6 && conf::x6_control(self.both, &md.name, &key.name) {
+            if md.name == "VIDEO_NORMAL"
+                && matches!(
+                    key.name.as_str(),
+                    "exposure_program"
+                        | "exposure_iso"
+                        | "exposure_shutter_speed"
+                        | "white_balance"
+                )
+                && ((!self.both
+                    && self.video_option(VideoOption::Pro(true)) != Some(VideoOption::Pro(true)))
+                    || self.po.exposure_control == Some(1))
+            {
+                return vec![];
+            }
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
                 "hdr_photo_mode" if !self.both => {
@@ -1000,6 +1069,8 @@ impl W {
                 pb::Param::Sharpness,
                 pb::Param::Hdr,
                 pb::Param::Zoom,
+                pb::Param::ExposureControl,
+                pb::Param::DarkEis,
                 pb::Param::ColorMode,
                 pb::Param::Horizon,
             ] {

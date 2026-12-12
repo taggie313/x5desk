@@ -1142,6 +1142,14 @@ impl Capture {
                     });
                 };
                 option(
+                    "Exposure controls",
+                    &[(Pro(false), "Normal"), (Pro(true), "Pro")],
+                );
+                option(
+                    "Low-light stabilization",
+                    &[(DarkEis(false), "Off"), (DarkEis(true), "On")],
+                );
+                option(
                     "Sharpness",
                     &[
                         (Sharpness(0), "0"),

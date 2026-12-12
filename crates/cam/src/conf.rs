@@ -437,7 +437,13 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
         ),
         "VIDEO_NORMAL" => matches!(
             k,
-            "exposure_bias" | "video_iso_top_limit" | "record_resolution"
+            "exposure_bias"
+                | "video_iso_top_limit"
+                | "record_resolution"
+                | "exposure_program"
+                | "exposure_iso"
+                | "exposure_shutter_speed"
+                | "white_balance"
         ),
         "VIDEO_PURE" => matches!(k, "white_balance" | "record_resolution"),
         "VIDEO_LOOPRECORDING" => k == "record_resolution",
