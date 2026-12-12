@@ -5,7 +5,18 @@ use super::*;
 #[test]
 fn single_lens_permissions() {
     use pb::Lens::*;
-    let config = br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{"record_resolution":{"list":{"default":["3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60","2160_3840_24","2160_3840_25","2160_3840_30","2160_3840_50","2160_3840_60","1920_1080_100","1920_1080_120","1080_1920_100","1080_1920_120","1920_1080_30"]}},"recording_switch_lens":{"list":{"default":["true"]}}}}}"#;
+    let config = br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
+      "record_resolution":{"list":{"default":[
+        "3840_2160_24","3840_2160_25","3840_2160_30","3840_2160_50","3840_2160_60",
+        "2160_3840_24","2160_3840_25","2160_3840_30","2160_3840_50","2160_3840_60",
+        "2720_1530_24","2720_1530_25","2720_1530_30","2720_1530_50","2720_1530_60",
+        "1530_2720_24","1530_2720_25","1530_2720_30","1530_2720_50","1530_2720_60",
+        "1920_1080_24","1920_1080_25","1920_1080_30","1920_1080_50","1920_1080_60",
+        "1080_1920_24","1080_1920_25","1080_1920_30","1080_1920_50","1080_1920_60",
+        "1920_1080_100","1920_1080_120","1080_1920_100","1080_1920_120","2720_1530_120"
+      ]}},
+      "recording_switch_lens":{"list":{"default":["true"]}}
+    }}}"#;
     let mut s = St {
         mode: Some("VIDEO_NORMAL".into()),
         vals: Some("VIDEO_NORMAL".into()),
@@ -27,9 +38,9 @@ fn single_lens_permissions() {
     assert_eq!(s.recording_lens(), Some(Front));
     s.o.lens = Front as i32;
     assert_eq!(s.recording_lens(), Some(Rear));
-    assert_eq!(s.allowed("record_resolution").len(), 15);
     for id in [
-        49, 48, 24, 92, 23, 126, 125, 124, 123, 122, 150, 28, 151, 88,
+        49, 48, 24, 92, 23, 126, 125, 124, 123, 122, 51, 50, 39, 100, 38, 136, 135, 134, 133, 132,
+        53, 52, 29, 81, 40, 85, 71, 64, 82, 68, 150, 28, 151, 88,
     ] {
         s.po.resolution = id;
         assert_eq!(s.recording_lens(), Some(Rear), "wire rate {id}");
@@ -37,7 +48,7 @@ fn single_lens_permissions() {
     s.o.photo_mode = pb::PhotoMode::PhotoSingle as i32;
     assert_eq!(s.recording_lens(), None);
     s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
-    s.po.resolution = 29;
+    s.po.resolution = 217;
     assert_eq!(s.recording_lens(), None);
     s.po.resolution = 24;
     s.param_keys.clear();

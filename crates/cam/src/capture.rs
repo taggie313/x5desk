@@ -443,24 +443,21 @@ impl St {
     fn single_rate(&self, mode: &str, value: &str, cut: bool) -> bool {
         use pb::Param as P;
         if self.x5_usb {
+            // The X5 uses the same rates for portrait and landscape.
+            // Keep these bounded even if a newer configuration adds rates.
+            let Some((size, fps)) = value.rsplit_once('_') else {
+                return false;
+            };
             return mode == "VIDEO_NORMAL"
-                && matches!(
-                    value,
-                    "3840_2160_24"
-                        | "3840_2160_25"
-                        | "3840_2160_30"
-                        | "3840_2160_50"
-                        | "3840_2160_60"
-                        | "2160_3840_24"
-                        | "2160_3840_25"
-                        | "2160_3840_30"
-                        | "2160_3840_50"
-                        | "2160_3840_60"
-                        | "1920_1080_100"
-                        | "1920_1080_120"
-                        | "1080_1920_100"
-                        | "1080_1920_120"
-                );
+                && match size {
+                    "3840_2160" | "2160_3840" | "2720_1530" | "1530_2720" => {
+                        matches!(fps, "24" | "25" | "30" | "50" | "60")
+                    }
+                    "1920_1080" | "1080_1920" => {
+                        matches!(fps, "24" | "25" | "30" | "50" | "60" | "100" | "120")
+                    }
+                    _ => false,
+                };
         }
         if x6_single_rate(mode, value) {
             return true;

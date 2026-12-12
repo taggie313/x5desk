@@ -1290,7 +1290,7 @@ impl Capture {
             if s.x5_usb && !s.both && m == "VIDEO_NORMAL" {
                 viewer::text(
                     ui,
-                    "In-clip switching works at 4K24–60 and 1080p100/120. Check framing after portrait mode.",
+                    "Switch lenses at 4K or 2.7K up to 60 fps and 1080p up to 120 fps. Check framing after portrait mode.",
                     11.,
                     QUIET,
                 );
