@@ -4,11 +4,11 @@ struct Settings {
     threshold: f32,
     stripe: f32,
     shadows: f32,
-    pad: f32,
+    waveform: f32,
 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> settings: Settings;
-@group(0) @binding(2) var<storage,read_write> bins: array<atomic<u32>,256>;
+@group(0) @binding(2) var<storage,read_write> bins: array<atomic<u32>>;
 @group(0) @binding(3) var overlay: texture_storage_2d<rgba8unorm, write>;
 
 fn luma(rgb: vec3f) -> f32 {
@@ -22,7 +22,10 @@ fn histogram(@builtin(global_invocation_id) id: vec3u) {
     let v = settings.viewport;
     let p = min(vec2u(v.xy+uv*v.zw),textureDimensions(picture)-1u);
     let y = luma(textureLoad(picture,p,0).rgb);
-    atomicAdd(&bins[min(255u,u32(round(y*255.0)))],1u);
+    let level = min(255u,u32(round(y*255.0)));
+    // One 128 x 64 scope. Each column represents two horizontal samples.
+    let wave = (63u - level/4u)*128u + id.x/2u;
+    atomicAdd(&bins[select(level,wave,settings.waveform > 0.0)],1u);
 }
 
 @compute @workgroup_size(8,8)

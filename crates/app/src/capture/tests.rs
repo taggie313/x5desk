@@ -1712,7 +1712,10 @@ fn webcam_looks() {
             Taps::default(),
             Some(hk),
         );
-        c.exposure.histogram = true;
+        c.guides.thirds = true;
+        c.guides.ratio = 2;
+        c.exposure.histogram = n == 0;
+        c.exposure.waveform = n != 0;
         c.exposure.zebra = true;
         // the screen's frames draw the viewer, which takes the pictures
         let t0 = Instant::now();

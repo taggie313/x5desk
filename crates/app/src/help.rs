@@ -513,8 +513,12 @@ fn guide(p: Page) -> Guide {
                      (Linux only).",
                 ),
                 (
+                    "Framing guides",
+                    "In the three-dot menu, choose 16:9, 9:16 or 1:1 to preview a crop in the middle of the picture. Rule of thirds draws a grid inside the guide or across the whole picture. The guides stay out of recordings and streams.",
+                ),
+                (
                     "Exposure tools",
-                    "In the preview’s three-dot menu, Histogram shows the brightness of the current view from dark to light. The numbers show how much of that view is at or below 5% and at or above 95%. Zebras mark highlights in red at 90%, 95% or 100%. Shadow stripes mark areas at or below 5% in blue. These tools measure the displayed preview. They do not change the camera settings, recordings or stream.",
+                    "In the preview’s three-dot menu, Histogram shows the brightness of the current view from dark to light. The numbers show how much of that view is at or below 5% and at or above 95%. Switch to Waveform to see where those levels occur from left to right. Black is at the bottom and white is at the top. Zebras mark highlights in red at 90%, 95% or 100%. Shadow stripes mark areas at or below 5% in blue. These tools measure the displayed preview. They do not change the camera settings, recordings or stream.",
                 ),
                 (
                     "Capture presets",

@@ -6,6 +6,7 @@ use wgpu::{BindGroupEntry as Entry, BindingResource as Resource, BufferUsages as
 #[derive(Default)]
 pub(super) struct Exposure {
     pub(super) histogram: bool,
+    pub(super) waveform: bool,
     pub(super) zebra: bool,
     shadows: bool,
     threshold: usize,
@@ -23,6 +24,16 @@ impl Exposure {
             "Luma of the displayed view, with percentages near black and white",
         ) {
             self.histogram = !self.histogram;
+            self.waveform = false;
+        }
+        if viewer::row(
+            ui,
+            "Waveform",
+            self.waveform,
+            "Brightness by horizontal position, from black at the bottom to white at the top",
+        ) {
+            self.waveform = !self.waveform;
+            self.histogram = false;
         }
         if viewer::row(
             ui,
@@ -64,7 +75,7 @@ impl Exposure {
         viewport: [f32; 4],
         ppp: f32,
     ) -> Option<egui::TextureId> {
-        if !self.histogram && !self.zebra {
+        if !self.histogram && !self.waveform && !self.zebra {
             self.clear();
             return None;
         }
@@ -78,20 +89,24 @@ impl Exposure {
             LEVELS[self.threshold] as f32 / 100.,
             (4. * ppp).max(1.),
             self.shadows as u8 as f32,
-            0.,
+            self.waveform as u8 as f32,
         ];
-        meter.update(g, rs, source, size, settings, self.histogram, self.zebra)
+        meter.update(
+            g,
+            rs,
+            source,
+            size,
+            settings,
+            self.histogram || self.waveform,
+            self.zebra,
+        )
     }
 
-    pub(super) fn paint(&self, ui: &Ui, rect: Rect, chips_end: f32, lines_end: f32) {
-        let Some(bins) = self
-            .meter
-            .as_ref()
-            .and_then(|m| m.bins.as_ref())
-            .filter(|_| self.histogram)
-        else {
+    pub(super) fn paint(&mut self, ui: &Ui, rect: Rect, chips_end: f32, lines_end: f32) {
+        let Some(meter) = &mut self.meter else { return };
+        if !self.histogram && !self.waveform {
             return;
-        };
+        }
         let width = (rect.width() - 32.).min(218.);
         let left = rect.right() - 16. - width;
         let top = if chips_end < left && lines_end <= rect.top() + 46. {
@@ -103,6 +118,13 @@ impl Exposure {
             return;
         }
         let panel = Rect::from_min_size(pos2(left, top), vec2(width, 96.));
+        if self.waveform {
+            meter.paint_wave(ui, panel);
+            return;
+        }
+        let Some(bins) = meter.bins.as_ref() else {
+            return;
+        };
         let p = ui.painter_at(panel);
         p.rect_filled(panel, 8., SCRIM);
         let chart = panel.shrink2(vec2(10., 9.));
@@ -160,13 +182,16 @@ impl Exposure {
     }
 }
 
+const WAVE_BYTES: u64 = 128 * 64 * 4;
 struct Meter {
+    wave: Option<egui::TextureHandle>,
+    image: Option<egui::ColorImage>,
     hist: wgpu::ComputePipeline,
     stripes: wgpu::ComputePipeline,
     params: wgpu::Buffer,
     counts: wgpu::Buffer,
     read: wgpu::Buffer,
-    pending: Option<mpsc::Receiver<bool>>,
+    pending: Option<(mpsc::Receiver<bool>, u64)>,
     last: Option<Instant>,
     bins: Option<[u32; 256]>,
     target: Option<Tgt>,
@@ -198,28 +223,85 @@ impl Meter {
             hist: pipe("histogram"),
             stripes: pipe("zebra"),
             params: buffer(32, Usage::UNIFORM | Usage::COPY_DST),
-            counts: buffer(1024, Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST),
-            read: buffer(1024, Usage::MAP_READ | Usage::COPY_DST),
+            counts: buffer(
+                WAVE_BYTES,
+                Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST,
+            ),
+            read: buffer(WAVE_BYTES, Usage::MAP_READ | Usage::COPY_DST),
+            wave: None,
+            image: None,
             pending: None,
             last: None,
             bins: None,
             target: None,
         }
     }
-    // Only the 256 counts cross back to the CPU, asynchronously, at most 10 times/s.
+    // Asynchronous readback, at most ten times/s. Remember the layout
+    // requested even when a different scope is selected before completion.
     fn collect(&mut self) {
-        if let Some(rx) = &self.pending
+        if let Some((rx, len)) = &self.pending
             && let Ok(ok) = rx.try_recv()
         {
+            let len = *len;
             self.pending = None;
             if ok {
-                if let Ok(data) = self.read.slice(..).get_mapped_range() {
-                    self.bins = Some(bytemuck::pod_read_unaligned(&data));
+                if let Ok(data) = self.read.slice(..len).get_mapped_range() {
+                    if len == WAVE_BYTES {
+                        let mut rgba = Vec::with_capacity(data.len());
+                        for n in data.chunks_exact(4) {
+                            let count = bytemuck::pod_read_unaligned::<u32>(n);
+                            let alpha = if count == 0 {
+                                0
+                            } else {
+                                (65. + 42. * (count as f32).sqrt()).min(255.) as u8
+                            };
+                            rgba.extend([100, 245, 188, alpha]);
+                        }
+                        self.image =
+                            Some(egui::ColorImage::from_rgba_unmultiplied([128, 64], &rgba));
+                    } else {
+                        self.bins = Some(bytemuck::pod_read_unaligned(&data));
+                    }
                 }
                 self.read.unmap();
             }
         }
     }
+
+    fn paint_wave(&mut self, ui: &Ui, panel: Rect) {
+        if let Some(img) = self.image.take() {
+            let options = egui::TextureOptions::NEAREST;
+            if let Some(t) = &mut self.wave {
+                t.set(img, options);
+            } else {
+                self.wave = Some(ui.ctx().load_texture("preview waveform", img, options));
+            }
+        }
+        let Some(wave) = &self.wave else { return };
+        let p = ui.painter_at(panel);
+        p.rect_filled(panel, 8., SCRIM);
+        let chart = Rect::from_min_max(panel.min + vec2(34., 10.), panel.max - vec2(10., 10.));
+        for i in 0..=4 {
+            let y = chart.bottom() - i as f32 * chart.height() / 4.;
+            p.hline(chart.x_range(), y, (1., Color32::from_white_alpha(55)));
+            if i % 2 == 0 {
+                p.text(
+                    pos2(chart.left() - 5., y),
+                    Align2::RIGHT_CENTER,
+                    format!("{}", 25 * i),
+                    FontId::monospace(10.),
+                    TEXT,
+                );
+            }
+        }
+        p.image(
+            wave.id(),
+            chart,
+            Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+            Color32::WHITE,
+        );
+    }
+
     fn update(
         &mut self,
         g: &Gpu,
@@ -227,11 +309,11 @@ impl Meter {
         source: &wgpu::TextureView,
         size: [u32; 2],
         params: [f32; 8],
-        histogram: bool,
+        scope: bool,
         zebra: bool,
     ) -> Option<egui::TextureId> {
         self.collect();
-        let sample = histogram
+        let sample = scope
             && self.pending.is_none()
             && self
                 .last
@@ -270,8 +352,9 @@ impl Meter {
             pass.set_bind_group(0, &bg, &[]);
             pass.dispatch_workgroups(groups[0], groups[1], 1);
         };
+        let len = if params[7] > 0. { WAVE_BYTES } else { 1024 };
         if sample {
-            enc.clear_buffer(&self.counts, 0, None);
+            enc.clear_buffer(&self.counts, 0, Some(len));
             dispatch(
                 &mut enc,
                 &self.hist,
@@ -281,7 +364,7 @@ impl Meter {
                 },
                 [32, 18],
             );
-            enc.copy_buffer_to_buffer(&self.counts, 0, &self.read, 0, 1024);
+            enc.copy_buffer_to_buffer(&self.counts, 0, &self.read, 0, len);
         }
         if zebra {
             Tgt::fit(&mut self.target, g, rs, size);
@@ -300,11 +383,11 @@ impl Meter {
         if sample {
             let (tx, rx) = mpsc::channel();
             self.read
-                .slice(..)
+                .slice(..len)
                 .map_async(wgpu::MapMode::Read, move |r| {
                     let _ = tx.send(r.is_ok());
                 });
-            self.pending = Some(rx);
+            self.pending = Some((rx, len));
             self.last = Some(Instant::now());
         }
         self.target.as_ref().map(|t| t.id)
@@ -363,6 +446,29 @@ fn ramp() {
     let meter = e.meter.as_mut().unwrap();
     meter.collect();
     assert_eq!(meter.bins.unwrap(), [144; 256]);
+    meter.last = None;
+    e.histogram = false;
+    e.waveform = true;
+    draw(&mut e);
+    g.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let meter = e.meter.as_mut().unwrap();
+    meter.collect();
+    let image = meter.image.as_ref().unwrap();
+    for (i, pixel) in image.pixels.iter().enumerate() {
+        assert_eq!(pixel.a() > 0, i / 128 == 63 - (i % 128) / 2);
+    }
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(Default::default(), |ui| {
+        e.paint(
+            ui,
+            Rect::from_min_size(pos2(0., 0.), vec2(800., 500.)),
+            0.,
+            0.,
+        );
+    });
+    output.textures_delta.clear();
+    assert!(e.meter.as_ref().unwrap().wave.is_some());
+    e.waveform = false;
     e.zebra = true;
     for (i, threshold) in LEVELS.into_iter().enumerate() {
         e.threshold = i;

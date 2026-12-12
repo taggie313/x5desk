@@ -9,6 +9,7 @@
 //! camera's details are the Camera screen's (`camera.rs`), which draws these pieces.
 
 mod exposure;
+mod guides;
 mod presets;
 use crate::{
     camera::{self, Taps},
@@ -120,6 +121,7 @@ pub struct Capture {
     want: bool,
     timer: Option<Instant>,
     stats: bool,
+    guides: guides::Guides,
     exposure: exposure::Exposure,
     /// More settings open
     more: bool,
@@ -167,6 +169,7 @@ impl Capture {
             want: h.on,
             timer: None,
             stats: h.stats.is_some(),
+            guides: Default::default(),
             exposure: Default::default(),
             more: h.more,
             below: 400.0,
@@ -499,6 +502,7 @@ impl Capture {
                 .unwrap_or(id);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(id, r, uv, Color32::WHITE);
+            self.guides.paint(&p, r, size, viewport);
         } else {
             self.exposure.clear();
         }
@@ -630,10 +634,11 @@ impl Capture {
         ui.painter().rect_filled(r, 8.0, SCRIM);
         let m = ui
             .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-                viewer::more(ui, "Exposure tools, statistics and preview controls")
+                viewer::more(ui, "Framing, exposure and preview controls")
             })
             .inner;
         egui::Popup::menu(&m).show(|ui| {
+            self.guides.menu(ui);
             self.exposure.menu(ui);
             if viewer::row(
                 ui,

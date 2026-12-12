@@ -40,7 +40,13 @@ x5desk is a personal project. It is not affiliated with, endorsed by or supporte
 "Insta360" and "X5" are their trademarks and are used here only to say which camera the app works with.
 
 USB downloads pause while the desktop live preview is open on the X5 or X6. Stop preview to resume
-from the saved progress. Imports from mounted cards continue during preview.
+from the saved progress. Before resuming, x5desk checks the saved ranges against the partial
+file and restarts if the record is inconsistent. New resume records include a checksum covering
+the source path and range list. The final byte count and file size must match the reported size.
+These checks cannot detect every change to the contents of a camera download.
+
+Imports from mounted cards continue during preview. When resuming an import, x5desk compares the
+existing bytes against the card before copying the rest. This can take time for large clips.
 
 ## Insta360 X6 (experimental)
 
@@ -76,9 +82,15 @@ flat JPEG. Photo sizes go up to 15,520 × 7,760 on GPUs that support it. The ori
 unchanged. Files with missing calibration or unsupported lens layouts stay flat.
 Tested with an original X6 photo. Verification on an X5 original is still pending.
 
-## Preview exposure tools
+## Preview framing and exposure
 
-Open the **…** menu at the bottom right of Camera preview. **Histogram** measures brightness across
+Open the **…** menu at the bottom right of Camera preview. Choose a **Framing guide** for
+16:9, 9:16 or a square crop. **Rule of thirds** divides the guide or the whole picture into nine
+equal sections. These guides leave the recorded field of view unchanged.
+
+**Waveform** plots brightness from left to right across the picture. Black is at the bottom (0)
+and white at the top (100). Brighter green means more pixels at that level. Switch to
+**Histogram** to measure brightness across
 the visible picture, with percentages for deep shadows (≤5%) and bright highlights (≥95%). **Zebras**
 mark highlights in red at a selectable 90%, 95% or 100%. Enable **Shadow stripes** to mark shadows
 at or below 5% in blue. These are display levels. The overlays stay out of recordings and stream output.
