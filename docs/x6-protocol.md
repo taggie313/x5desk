@@ -37,10 +37,12 @@ offset  size  field
 12+n    4     trailing check
 ```
 
-**Heartbeats.** The 4-byte check at offset 12 of a heartbeat is consistent with CRC-32, polynomial
-`0x04c11db7`, MSB first, stored little-endian. The fitted expression
-`check = crc_linear(header ‖ 0×12) ^ 0x82356c85` matched 1961 captured heartbeats across all counter values.
-The check for nonempty packets is still unknown. Earlier notes mistook the first four payload bytes for the check.
+**Check, verified 2026-12-11.** Initialise a 32-bit register to `0xffffffff`. For every byte in the 12-byte header
+and the payload, XOR the byte into the **low** eight bits, then run 32 MSB-first CRC shifts with polynomial
+`0x04c11db7`. This is equivalent to feeding each byte as a big-endian word `00 00 00 xx`. No final XOR.
+Append the result little-endian. This supersedes the earlier heartbeat-only fit. The position of the varying ID
+bytes in repeated posture messages revealed the 32-bit stride. The same rule reproduces the card, posture,
+heartbeat and settings packets, including the response from firmware v1.4.165.
 
 **Notifications.** On 2026-12-11, sending a heartbeat as soon as the X6 appeared in Control with Android mode
 yielded two complete type-04 packets. Both fit the X5's nine-byte message prefix (`crates/link/src/wire.rs`):
@@ -52,7 +54,7 @@ The method names below are from the X5 mapping. The meanings of individual proto
 | 5 | 13 | 8198 (card) | `08 00 10 03` | `f6 b8 b0 42` |
 | 6 | 11 | 8219 (posture) | `08 03` | `a2 81 c5 b9` |
 
-Complete test vectors are in `tools/x6probe/src/ucd2.rs`. The two counters are consecutive despite intervening
+Complete test vectors are in `crates/link/src/ucd2.rs`, shared with the probe. The two counters are consecutive despite intervening
 heartbeats, consistent with independent sequences. The earlier partial 31-byte capture starts with method 8195
 (battery) under this interpretation.
 
@@ -70,14 +72,37 @@ heartbeats, consistent with independent sequences. The earlier partial 31-byte c
   across four runs. Reconnecting and sending a heartbeat immediately worked. The cause is unknown. The probe's
   `hb` mode now sends immediately, then once per second.
 
+## Read-only control session
+
+Tested on macOS with one X6 reporting v1.4.165 on 2026-12-11. On a connection already responding to heartbeats,
+the first type-04 read returned status 200. No X5 sync marker or separate authorisation exchange was needed.
+The app opens only a device identified as X6 app mode, sends a heartbeat immediately and once per second, then
+requires a matched model read before reporting a connection. A queued heartbeat by itself proves nothing.
+
+Type 04 uses the same nine-byte prefix as above. For a single request the 30-bit ID has bit 31 set and bit 30
+clear. The response replaces the method with a status (200 for success) and echoes the ID. The envelope counter
+can differ. A random starting request ID reduces the chance of accepting a stale reply on reopen.
+
+| Method | Request | Verified reply |
+|---|---|---|
+| 8, read settings | unpacked keys 48 and 30 (`08 30 08 1e`) | model and firmware |
+| 8, read settings | keys 11 and 20 | battery and storage |
+| 15, capture status | empty protobuf | idle |
+
+The Camera screen polls every three seconds through `link::x6::Session`. This handle deliberately exposes only
+reads. It bypasses X5 clock sync and capture setup. Import still uses U-disk. To repeat the live checks, close any
+other client and select Control with Android on the camera. Run these one at a time from the workspace root.
+
+```sh
+X6_USB=1 cargo test -p link --lib x6::real_x6 -- --nocapture
+X6_USB=1 cargo test -p app --bin x5desk camera::x6_status::live_monitor
+```
+
 ## Not known yet
 
-- How the host opens a session and how requests, responses and stream data are framed.
-- How payloads are covered by the check.
-- What `0x82` reports.
-
-Guessing packet types blindly is risky (some types could be commands such as format or reset). A capture of
-Insta360's own app talking to an X6 is the safe way to learn the session handshake.
+- Behaviour on other firmware, startup timing on a cold plug, and the meaning of interrupt endpoint `0x82`.
+- Live stream and file tunnel framing, capture commands and settings writes. A capture of the official app
+  performing the intended operation would help verify these before enabling them.
 
 ## The probe
 

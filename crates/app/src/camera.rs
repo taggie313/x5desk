@@ -249,7 +249,10 @@ pub fn storage(s: &pb::Storage) -> String {
     }
 }
 
+mod x6_status;
+
 pub struct Cam {
+    x6_monitor: Option<x6_status::Monitor>,
     w: Worker,
     pub tap: Taps,
     q: dl::Shared,
@@ -310,7 +313,7 @@ fn x6(i: &Info) -> bool {
 pub fn status(i: &Info) -> String {
     if x6(i) {
         if i.plug == Some(Plug::X6App) {
-            return t("X6 camera control and live preview are unavailable. Choose U-disk on the camera to import recordings.").into();
+            return t("X6 on USB. Open Camera for read-only status. Choose U-disk on the camera to import recordings.").into();
         }
         let mut volumes = i
             .disk
@@ -491,6 +494,7 @@ impl Cam {
             move || c.request_repaint(),
         );
         Cam {
+            x6_monitor: None,
             w,
             tap,
             q,
@@ -718,6 +722,9 @@ impl Cam {
                     if let Some(id) = i.id.as_ref().filter(|_| self.log && self.info.id.is_none()) {
                         eprintln!("x5desk: camera {} serial {} connected", id.model, id.serial)
                     }
+                    if i.plug != Some(Plug::X6App) || i.conn != Conn::Off {
+                        self.x6_monitor = None;
+                    }
                     self.info = i
                 }
                 Up::Album(v, _) => {
@@ -767,6 +774,12 @@ impl Cam {
                     self.stats = Some(s)
                 }
             }
+        }
+        if let Some(m) = &mut self.x6_monitor
+            && let Err(e) = m.poll()
+        {
+            self.x6_monitor = None;
+            self.note = Some((format!("X6 USB: {e}"), true));
         }
         if let Some(r) = &self.dlg
             && let Ok(p) = r.try_recv()
@@ -865,9 +878,10 @@ impl Cam {
                 _ => t("asking the camera…").into(),
             },
             (_, _, Some(Plug::App)) => tr!("on USB in app mode · {auto}", auto),
-            (_, _, Some(Plug::X6App)) => {
-                t("on USB in app mode · import requires U-disk mode").into()
-            }
+            (_, _, Some(Plug::X6App)) => self.x6_monitor.as_ref().map_or_else(
+                || t("on USB in app mode · import requires U-disk mode").into(),
+                x6_status::Monitor::line,
+            ),
             _ if x6(i) || i.plug == Some(Plug::Disk) => t("on USB in U-disk mode").into(),
             (_, _, Some(Plug::Other)) => t("on USB in another mode").into(),
             _ => tr!("not on USB · {auto}", auto),
@@ -891,6 +905,13 @@ impl Cam {
                 None => (t("Connected").into(), GREEN),
             },
             Conn::Connecting => (t("Connecting…").into(), SECOND),
+            Conn::Off if self.x6_monitor.is_some() => {
+                if self.x6_monitor.as_ref().is_some_and(|m| m.ready()) {
+                    (t("Connected").into(), GREEN)
+                } else {
+                    (t("Connecting…").into(), SECOND)
+                }
+            }
             Conn::Off if i.plug == Some(Plug::App) => (t("Found on USB").into(), SECOND),
             Conn::Off => (t("Not connected").into(), QUIET),
         };
@@ -1070,6 +1091,7 @@ impl Cam {
         let title = t(match (i.conn, i.plug) {
             (Conn::Connecting, _) => "Connecting to the X5…",
             (_, Some(Plug::App)) => "X5 found on USB",
+            (_, Some(Plug::X6App)) if self.x6_monitor.is_some() => "X6 camera status",
             (_, Some(Plug::X6App)) => "X6 found on USB",
             _ if x6(i) => "X6 in U-disk mode",
             (_, Some(Plug::Disk)) => "Camera in U-disk mode",
@@ -1077,6 +1099,7 @@ impl Cam {
             _ => "No camera connected",
         });
         let s = match (i.conn, i.plug) {
+            (Conn::Off, Some(Plug::X6App)) => t("Read battery, storage and capture status over USB. Live preview and changes to camera settings are unavailable.").into(),
             (Conn::Off, Some(Plug::App)) => {
                 t("The X5 is on USB in app mode: connect for its live preview, modes and settings.")
                     .into()
@@ -1106,8 +1129,24 @@ impl Cam {
                         tile(ui, 48.0);
                         ui.label(egui::RichText::new(title).font(semibold(20.0)).color(TEXT));
                         viewer::text(ui, &s, 13.0, SECOND);
+                        if let Some(m) = &self.x6_monitor {
+                            m.show(ui);
+                        }
                         if let Some((e, _)) = &err {
                             viewer::text(ui, e, 13.0, DANGER);
+                        }
+                        if i.conn == Conn::Off && i.plug == Some(Plug::X6App) && self.real {
+                            let label = match &self.x6_monitor {
+                                None => "Connect",
+                                Some(m) if m.ready() => "Disconnect",
+                                Some(_) => "Cancel",
+                            };
+                            if btn(ui, None, label, self.x6_monitor.is_none(), false, None, true).clicked() {
+                                self.note = None;
+                                if self.x6_monitor.take().is_none() {
+                                    self.x6_monitor = Some(x6_status::Monitor::start(self.ctx.clone()));
+                                }
+                            }
                         }
                         if let Some((a, main)) = act {
                             ui.add_space(4.0);

@@ -46,7 +46,11 @@ with a DCIM folder appears separately. Keep the original file names so the playe
 lower-resolution proxy. You can also open an `.insv` directly.
 
 Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Photos open as dual fisheye.
-Camera control and live preview remain X5-only. The [X6 USB protocol](docs/x6-protocol.md) is different.
+
+For **read-only camera status**, select **Control with Android** on the X6 and click **Connect** in x5desk’s
+Camera screen. Firmware, battery, storage and capture state are shown over USB. Click **Disconnect** to release
+the camera. Recording controls, settings changes and live preview remain X5-only.
+See the [X6 USB protocol notes](docs/x6-protocol.md) for the verified commands and test procedure.
 
 ## What it does
 
