@@ -572,6 +572,126 @@ fn real_x5_raw_pairs() {
 }
 
 #[test]
+fn video_photo_requires_recording_and_capability() {
+    let mut s=St{
+        mode:Some("VIDEO_NORMAL".into()),vals:Some("VIDEO_NORMAL".into()),
+        cap:pb::CaptureState::Recording as i32,
+        since:Some(Instant::now()-Duration::from_secs(5)),
+        x5_usb:true,param_keys:vec![pb::Param::Resolution as i32],
+        conf:Some(Arc::new(Conf::parse(71,br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
+            "record_resolution":{"list":{"default":["3840_2160_30","3840_2160_60"]}},
+            "shoot_on_video":{"depend_on":["record_resolution"],"list":{"3840_2160_30":["true"],"default":["false"]}}
+        }}}"#).unwrap())),..Default::default()};
+    s.o.lens = pb::Lens::Rear as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.battery = Some(pb::Battery {
+        level: 90,
+        ..Default::default()
+    });
+    s.o.storage = Some(pb::Storage {
+        free: 10000000000,
+        ..Default::default()
+    });
+    s.po.resolution = 24;
+    assert!(s.video_photo().is_some());
+    s.cap = 0;
+    assert!(s.video_photo().is_none());
+    s.cap = pb::CaptureState::Recording as i32;
+    s.po.resolution = 23;
+    assert!(s.video_photo().is_none());
+    s.po.resolution = 24;
+    s.x5_usb = false;
+    assert!(s.video_photo().is_none());
+    s.x5_usb = true;
+    s.since = Some(Instant::now());
+    assert!(s.video_photo().is_none());
+}
+
+#[test]
+fn real_x5_video_photos() {
+    if std::env::var("X5_VIDEO_PHOTOS").as_deref() != Ok("1") {
+        return;
+    }
+    use pb::Lens::*;
+    let (c, mut w, events) = session();
+    let list = || c.files(pb::Media::VideoPhoto, pb::Volume::Camera).wait();
+    let before = list().unwrap();
+    let mut started = false;
+    let mut ok = (|| {
+        if !sent(&mut w, Cmd::Mode("VIDEO_NORMAL".into()))
+            || !sent(&mut w, Cmd::Lens(1, Rear))
+            || w.st.po.resolution != 24
+            || !sent(&mut w, Cmd::Live(true))
+        {
+            return false;
+        }
+        thread::sleep(Duration::from_secs(2));
+        started = true;
+        if !sent(&mut w, Cmd::Start) {
+            return false;
+        }
+        for lens in [Rear, Front] {
+            thread::sleep(Duration::from_secs(7));
+            w.status();
+            if lens == Front {
+                let state = w.st.cap;
+                if !sent(&mut w, Cmd::RecordingLens(1, state, Front)) {
+                    return false;
+                }
+                thread::sleep(Duration::from_secs(3));
+                w.status();
+            }
+            let Some((l, t)) = w.st.video_photo() else {
+                eprintln!("snapshot unavailable {:?}", w.st.note);
+                return false;
+            };
+            if l != lens || !sent(&mut w, Cmd::VideoPhoto(1, l, t)) {
+                return false;
+            }
+            let frames = events
+                .try_iter()
+                .filter(|e| matches!(e,link::Event::Frame(f) if f.kind==link::stream::VIDEO))
+                .count();
+            eprintln!("photo {l:?} preview {frames} {:?}", w.st.note);
+            if frames == 0 || !w.st.live {
+                return false;
+            }
+        }
+        thread::sleep(Duration::from_secs(6));
+        true
+    })();
+    if started
+        && c.capture_status()
+            .wait()
+            .is_ok_and(|s| s.state == pb::CaptureState::Recording as i32)
+    {
+        let stop = w.act(Cmd::Stop);
+        eprintln!("stop {stop:?}");
+        ok &= matches!(stop, Out::Sent(_));
+    } else {
+        ok = false
+    }
+    assert!(restore(&mut w, &c), "check camera mode");
+    let after = list().unwrap();
+    let added = after
+        .iter()
+        .filter(|u| !before.contains(u))
+        .collect::<Vec<_>>();
+    for f in &added {
+        eprintln!("new {f}");
+    }
+    c.close().wait().unwrap();
+    let missing = before
+        .iter()
+        .filter(|path| !after.contains(path))
+        .collect::<Vec<_>>();
+    eprintln!("recording checks {ok}, missing {missing:?}");
+    assert!(ok && missing.is_empty());
+    assert_eq!(added.iter().filter(|f| f.ends_with(".jpg")).count(), 2);
+    assert_eq!(added.iter().filter(|f| f.ends_with(".mp4")).count(), 1);
+}
+
+#[test]
 fn extra_cuts_only_at_the_tested_rate() {
     use pb::{CaptureState as C, Lens::*, VideoMode as V};
     for (m, v, cap) in [

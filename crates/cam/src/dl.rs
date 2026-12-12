@@ -279,6 +279,15 @@ pub fn end(g: &mut Queue, cur: &mut Cur) -> Option<PathBuf> {
                 Err(Error::Changed) => {
                     (d.st, d.err) = (St::Queued, "changed at the source, restarted".into())
                 }
+                // The X5 advertises a .raw alongside an in-video JPEG even
+                // when its server cannot supply it. Keep the failure visible.
+                Err(Error::Http(status))
+                    if status.split_whitespace().nth(1) == Some("404")
+                        && d.name().to_ascii_lowercase().ends_with(".raw") =>
+                {
+                    d.st = St::Failed;
+                    d.err="Camera listed the .raw file but returned 404. Check for the matching JPEG.".into();
+                }
                 Err(e) => (d.st, d.err) = (St::Failed, e.to_string()),
             }
         }
@@ -366,6 +375,23 @@ pub fn step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_raw_is_not_a_completed_transfer() {
+        let mut q = Queue::default();
+        for (i, extension) in ["raw", "DNG", "jpg"].iter().enumerate() {
+            let name = format!("IMG_1.{extension}");
+            q.add(&format!("/DCIM/Camera01/{name}"), PathBuf::from(&name));
+            q.v[i].st = St::Running;
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            tx.send(Err(Error::Http("HTTP/1.1 404 Not Found".into())))
+                .unwrap();
+            let mut cur: Cur = Some((PathBuf::from(&name), rx.into(), crate::awake::hold()));
+            assert!(end(&mut q, &mut cur).is_none());
+            assert_eq!(q.v[i].st, St::Failed);
+            assert_eq!(q.v[i].err.contains("matching JPEG"), i == 0);
+        }
+    }
 
     #[test]
     fn persist() {

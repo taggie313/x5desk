@@ -71,6 +71,10 @@ and at 1080p 24/25/30/50/60/100/120 fps. PureVideo, Loop Recording and
 FreeFrame also support switching at landscape 4K30. Check framing after portrait mode. Returning to
 landscape can leave Ultrawide selected.
 
+In single-lens standard Video at landscape 4K30, choose **Take JPEG while
+recording** to capture a still. Check the Library after stopping. The X5
+may list an unavailable `.raw` file beside the JPEG.
+
 Loop duration, 360° lapse intervals, desktop timed stops and 360° photo
 sequences are available on the [tested profiles](docs/x5-11421.md).
 Keep the app open and USB connected for desktop timers and sequences.

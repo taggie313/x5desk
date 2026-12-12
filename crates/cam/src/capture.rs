@@ -8,6 +8,7 @@
 
 mod preset;
 mod timed;
+mod video_photo;
 use crate::{
     camera,
     conf::{self, Conf, Shot, Write},
@@ -36,6 +37,8 @@ pub enum Cmd {
     /// Session, capture state and explicit single-lens destination. Never
     /// reinterpret a late recording request as an idle lens switch.
     RecordingLens(u32, i32, pb::Lens),
+    /// Session, active sensor and observed recording start.
+    VideoPhoto(u32, pb::Lens, Instant),
     /// Session, lens, observed value and requested change.
     VideoOption(u32, pb::Lens, VideoOption, VideoOption),
     /// Session, original spacing and desired spacing in milliseconds.
@@ -1026,6 +1029,7 @@ impl W {
             Cmd::Set(k, v) => self.set(&cam, &k, &v),
             Cmd::Preset(sid, before, values) => self.preset(&cam, sid, before, values),
             Cmd::Shoot => self.shoot(&cam),
+            Cmd::VideoPhoto(sid, lens, started) => self.video_photo(&cam, sid, lens, started),
             Cmd::Start => self.rec(&cam, true, None),
             Cmd::StartTimed(sid, mode, secs) => self.start_timed(&cam, sid, mode, secs),
             Cmd::Stop => self.rec(&cam, false, None),

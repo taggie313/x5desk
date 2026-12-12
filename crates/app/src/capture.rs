@@ -1627,6 +1627,14 @@ impl Capture {
             let at = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(size, at, |ui| mark = hl(ui));
         }
+        if !self.switching
+            && let Some((lens, started)) = s.video_photo()
+            && ui
+                .button(crate::l10n::t("Take JPEG while recording"))
+                .clicked()
+        {
+            let _ = self.w.tx.send(Cmd::VideoPhoto(self.sid, lens, started));
+        }
         if mark {
             let _ = self.w.tx.send(Cmd::Mark);
         }
