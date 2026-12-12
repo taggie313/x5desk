@@ -50,6 +50,9 @@ pub enum Plug {
     None,
     Disk,
     Other,
+    X6Disk,
+    /// The X6 speaks UCD2. Only App is eligible for the X5 session and auto-connect.
+    X6App,
     App,
 }
 
@@ -60,25 +63,57 @@ pub enum Plug {
 /// ("switching mode failed") and goes back to `070a:4027`. Webcam Mode has its UVC interfaces there too (the system's
 /// composite driver configures it).
 fn plug(d: &DeviceInfo) -> Plug {
-    match d.vendor_id() {
-        0x2e1a | 0x4255
-            if d.interfaces()
-                .any(|i| i.interface_number() == 0 && i.class() == 0xff) =>
-        {
-            Plug::App
-        }
-        0x2e1a | 0x4255 if cfg!(target_os = "macos") && d.interfaces().next().is_none() => {
-            Plug::App
+    classify(
+        d.vendor_id(),
+        d.product_id(),
+        d.product_string(),
+        d.interfaces()
+            .find(|i| i.interface_number() == 0)
+            .map(|i| i.class()),
+        cfg!(target_os = "macos") && d.interfaces().next().is_none(),
+    )
+}
+
+fn classify(
+    vid: u16,
+    pid: u16,
+    product: Option<&str>,
+    class: Option<u8>,
+    unconfigured: bool,
+) -> Plug {
+    match vid {
+        // The X6 shares the X5's app PID. Its disk PID is distinct even before interfaces appear.
+        0x2e1a if pid == 0x100a => Plug::X6Disk,
+        0x2e1a | 0x4255 if class == Some(0xff) || unconfigured => {
+            if product == Some("Insta360 X6") {
+                Plug::X6App
+            } else {
+                Plug::App
+            }
         }
         0x2e1a | 0x4255 => Plug::Other,
-        0x070a
-            if d.product_string()
-                .is_some_and(|s| s.starts_with("Insta360")) =>
-        {
-            Plug::Disk
-        }
+        0x070a if product.is_some_and(|s| s.starts_with("Insta360")) => Plug::Disk,
         _ => Plug::None,
     }
+}
+
+#[test]
+fn usb_modes() {
+    let x6 = Some("Insta360 X6");
+    for class in [Some(0xff), None] {
+        let mode = |product| classify(0x2e1a, 2, product, class, class.is_none());
+        assert_eq!(mode(x6), Plug::X6App);
+        assert_eq!(mode(Some("Insta360 X5")), Plug::App);
+        assert_eq!(mode(None), Plug::App);
+    }
+    assert_eq!(classify(0x2e1a, 0x100a, x6, Some(8), false), Plug::X6Disk);
+    assert_eq!(classify(0x2e1a, 0x100a, None, None, true), Plug::X6Disk);
+    assert_eq!(classify(0x2e1a, 5, x6, Some(14), false), Plug::Other);
+    assert_eq!(
+        classify(0x070a, 0x4027, Some("Insta360 X5"), Some(8), false),
+        Plug::Disk
+    );
+    assert_eq!(classify(0x070a, 0x4027, None, Some(8), false), Plug::None);
 }
 
 /// The best [`Plug`] state on the bus now.

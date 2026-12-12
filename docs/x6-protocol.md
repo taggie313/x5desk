@@ -12,8 +12,10 @@ was seen to do, not a specification; anything marked *guess* has not been confir
 
 Compared with the X5:
 
-- The X5 is `070a:4027` as a disk; the X6 keeps Insta360's VID `2e1a`, so `link::usb::plug` sees an X6 disk as
-  `Plug::Other` (mass storage, not the vendor interface). Its volumes are still found, by the product string.
+- The X5 is `070a:4027` as a disk. The X6's `2e1a:100a` maps to `Plug::X6Disk` even before the volumes mount.
+- Both cameras use `2e1a:0002` in app mode. The captured product string `Insta360 X6` identifies `Plug::X6App`
+  and keeps it out of the X5 session opener. If the OS withholds the product string the existing X5 fallback
+  still applies. The app-mode PID alone cannot distinguish the cameras.
 - In app mode macOS has already set configuration 1 (it leaves the X5's unconfigured).
 - Interrupt IN `0x82` sends 8-byte words about every 200 ms (alternating with empty reads), even before the host
   sends anything: `ff 00 00 00 00 00 00 00`, then `ff 00 ff ff 00 00 00 00`, then steadily `ff 00 ff ff 00 00 01 00`.

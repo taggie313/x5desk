@@ -913,3 +913,30 @@ fn ui_sim() {
     .unwrap();
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn x6_storage() {
+    let mut i = Info {
+        plug: Some(Plug::X6App),
+        ..Default::default()
+    };
+    assert!(status(&i).contains("Choose U-disk"));
+    i.plug = Some(Plug::X6Disk);
+    assert!(status(&i).contains("once mounted"));
+    i.disk = ["Internal", "SD"]
+        .map(|name| disk::Vol {
+            root: name.into(),
+            dev: name.into(),
+            cam: Some("Insta360 X6".into()),
+        })
+        .into();
+    assert!(status(&i).contains("internal storage or SD card"));
+    for v in &i.disk {
+        i.src = Some(v.root.clone());
+        assert!(status(&i).contains("shows X6 recordings"));
+    }
+    i.plug = None;
+    assert!(status(&i).contains("shows X6 recordings"));
+    i.plug = Some(Plug::App);
+    assert_eq!(status(&i), "X5 found");
+}

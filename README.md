@@ -39,6 +39,15 @@ below it and the View, Stabilize, Follow a subject and Privacy settings beside i
 x5desk is a personal project. It is not affiliated with, endorsed by or supported by Insta360 (Arashi Vision Inc.).
 "Insta360" and "X5" are their trademarks and are used here only to say which camera the app works with.
 
+## Insta360 X6 (experimental)
+
+Choose **U-disk** on the X6, then select its internal storage or SD card in the Library sidebar. Each mounted volume
+with a DCIM folder appears separately. Keep the original file names so the player can pair a recording with its
+lower-resolution proxy. You can also open an `.insv` directly.
+
+Tested with [8K 50 fps 360 video and 25 fps proxies](docs/x6-footage.md). Photos open as dual fisheye.
+Camera control and live preview remain X5-only. The [X6 USB protocol](docs/x6-protocol.md) is different.
+
 ## What it does
 
 - **Library and player.** One browser of the recordings and photos in your x5desk folder, exports and recent files, on

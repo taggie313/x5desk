@@ -292,10 +292,39 @@ pub struct Cam {
     old: HashMap<PathBuf, St>,
 }
 
+fn x6(i: &Info) -> bool {
+    i.conn == Conn::Off
+        && match i.plug {
+            Some(Plug::X6Disk | Plug::X6App) => true,
+            Some(Plug::App | Plug::Disk) => false,
+            _ => i
+                .disk
+                .iter()
+                .any(|v| v.cam.as_deref() == Some("Insta360 X6")),
+        }
+}
+
 /// The bar's camera state, and the rail's camera chip's tooltip. A mounted disk of the camera's own is the X5 in U-disk
 /// mode (Webcam Mode has no disk), whatever the bus scan says; the scan's [`Plug::Disk`] (`070a:4027`) is the X5 as a
 /// disk not mounted (yet), or the first seconds of app mode.
 pub fn status(i: &Info) -> String {
+    if x6(i) {
+        if i.plug == Some(Plug::X6App) {
+            return t("X6 camera control and live preview are unavailable. Choose U-disk on the camera to import recordings.").into();
+        }
+        let mut volumes = i
+            .disk
+            .iter()
+            .filter(|v| v.cam.as_deref() == Some("Insta360 X6"));
+        if volumes.clone().next().is_none() {
+            return t("X6 in U-disk mode. Storage will appear in the Library once mounted.").into();
+        }
+        if volumes.any(|v| i.src.as_ref() == Some(&v.root)) {
+            return t("The Library shows X6 recordings. Select a mounted volume in the sidebar to switch storage.").into();
+        }
+        return t("Choose the X6 internal storage or SD card in the Library to import recordings.")
+            .into();
+    }
     let app = t(
         "choose Android App on its USB menu for the full features (settings, capture, live preview)",
     );
@@ -836,7 +865,10 @@ impl Cam {
                 _ => t("asking the camera…").into(),
             },
             (_, _, Some(Plug::App)) => tr!("on USB in app mode · {auto}", auto),
-            (_, _, Some(Plug::Disk)) => t("on USB in U-disk mode").into(),
+            (_, _, Some(Plug::X6App)) => {
+                t("on USB in app mode · import requires U-disk mode").into()
+            }
+            _ if x6(i) || i.plug == Some(Plug::Disk) => t("on USB in U-disk mode").into(),
             (_, _, Some(Plug::Other)) => t("on USB in another mode").into(),
             _ => tr!("not on USB · {auto}", auto),
         };
@@ -865,7 +897,10 @@ impl Cam {
         if i.conn == Conn::Connecting || since.is_some() {
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
-        let model = (i.id.as_ref().filter(|_| on)).map_or("Insta360 X5", |x| &x.model);
+        let model = (i.id.as_ref().filter(|_| on))
+            .map_or(if x6(i) { "Insta360 X6" } else { "Insta360 X5" }, |x| {
+                &x.model
+            });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             tile(ui, 36.0);
@@ -1035,6 +1070,8 @@ impl Cam {
         let title = t(match (i.conn, i.plug) {
             (Conn::Connecting, _) => "Connecting to the X5…",
             (_, Some(Plug::App)) => "X5 found on USB",
+            (_, Some(Plug::X6App)) => "X6 found on USB",
+            _ if x6(i) => "X6 in U-disk mode",
             (_, Some(Plug::Disk)) => "Camera in U-disk mode",
             (_, Some(Plug::Other)) => "Camera in another USB mode",
             _ => "No camera connected",
@@ -1083,6 +1120,9 @@ impl Cam {
                             }
                         }
                         ui.add_space(14.0);
+                        if x6(i) {
+                            return;
+                        }
                         caps(ui, "Ways to connect");
                         for (k, v) in [
                             (
@@ -1115,6 +1155,15 @@ impl Cam {
         let usb = self.info.plug == Some(Plug::App);
         viewer::section(ui, false, |ui| {
             caps(ui, "USB");
+            if x6(&self.info) {
+                viewer::text(
+                    ui,
+                    "Choose U-disk on the X6 and open the Library to import recordings.",
+                    12.0,
+                    SECOND,
+                );
+                return;
+            }
             let s = "Plug the X5 in and choose Android App on its USB menu.";
             viewer::text(ui, s, 12.0, SECOND);
             self.auto(ui);
