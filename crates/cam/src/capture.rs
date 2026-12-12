@@ -676,6 +676,23 @@ impl St {
                 _ => {}
             }
         }
+        // On X5 the HDR preference survives a change to a profile that
+        // cannot use it. Only offer it at an explicitly reported HDR rate.
+        if self.x5_usb && self.both && md.name == "VIDEO_NORMAL" && key.name == "hdr_switch" {
+            let cur = |k: &str| self.cur(md, k);
+            let supported = [pb::Param::Resolution, pb::Param::Hdr]
+                .iter()
+                .all(|&k| self.param_keys.contains(&(k as i32)))
+                && cur("record_resolution").is_some_and(|rate| {
+                    md.keys
+                        .iter()
+                        .find(|k| k.name == "hdr_support")
+                        .is_some_and(|k| k.allowed(&cur).contains(&rate))
+                });
+            if !supported {
+                return vec![];
+            }
+        }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
         if self.x5_usb && !self.both && md.name == "VIDEO_NORMAL" && self.po.resolution == 24 {
             let program = self.po.video_exposure.map(|e| e.program);
@@ -1673,7 +1690,7 @@ impl W {
         let verify_x5 = s.x5_usb
             && (!s.both
                 || sl == conf::Slot::Dur
-                || m == "VIDEO_NORMAL" && sl == conf::Slot::Res
+                || m == "VIDEO_NORMAL" && matches!(sl, conf::Slot::Res | conf::Slot::Hdr)
                 || m == "PHOTO_SINGLE"
                     && matches!(sl, conf::Slot::Raw | conf::Slot::PhotoHdr | conf::Slot::Aeb));
         if s.x6 || verify_x5 || s.vals.as_ref() != Some(&m) {
@@ -1785,6 +1802,10 @@ impl W {
                 && s.vals == s.mode
                 && let Some(md) = s.conf.as_ref().and_then(|cf| cf.block(s.both)?.mode(&m))
                 && (sl != conf::Slot::Dur || s.loop_duration_available())
+                && (!verify_x5
+                    || !s.both
+                    || sl != conf::Slot::Hdr
+                    || s.allowed(k).iter().any(|x| x == v))
                 && s.cur(md, k).as_deref() == Some(v)
             {
                 if s.x6
@@ -1796,7 +1817,7 @@ impl W {
                 }
                 if verify_x5
                     && s.both
-                    && sl == conf::Slot::Res
+                    && matches!(sl, conf::Slot::Res | conf::Slot::Hdr)
                     && previous_tone
                         != (
                             s.po.p3,
@@ -1805,7 +1826,11 @@ impl W {
                         )
                 {
                     self.note(
-                        "Rate confirmed. Check exposure and AdaptiveTone before recording.",
+                        if sl == conf::Slot::Hdr {
+                            "HDR confirmed. Check exposure and AdaptiveTone before recording."
+                        } else {
+                            "Rate confirmed. Check exposure and AdaptiveTone before recording."
+                        },
                         false,
                     );
                 }

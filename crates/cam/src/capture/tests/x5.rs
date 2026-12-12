@@ -821,10 +821,21 @@ fn real_x5_panorama_rates() {
             return false;
         }
         let mut good = true;
+        let mut pairs = 0;
         for v in &rates {
             if !change(&mut w, key, v) {
                 good = false;
                 break;
+            }
+            if !w.st.allowed("hdr_switch").is_empty() {
+                let original = w.st.po.hdr;
+                let off = change(&mut w, "hdr_switch", &(!original).to_string());
+                let back = change(&mut w, "hdr_switch", &original.to_string());
+                if !off || !back {
+                    good = false;
+                    break;
+                }
+                pairs += 1;
             }
             eprintln!(
                 "resolution {}, AdaptiveTone {} program {:?}",
@@ -852,10 +863,41 @@ fn real_x5_panorama_rates() {
                 end.lens_exposure,
                 end.white_balance,
             );
-        eprintln!("panorama profile restored {restored}");
-        good && restored
+        eprintln!("panorama profile restored {restored}, HDR pairs {pairs}");
+        good && restored && pairs == 12
     })();
     assert!(restore(&mut w, &c), "check camera mode");
     c.close().wait().unwrap();
     assert!(ok);
+}
+
+#[test]
+fn x5_panorama_hdr_requires_a_reported_supported_rate() {
+    let cf = Conf::parse(
+        71,
+        br#"{"Sphere06C":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
+        "record_resolution":{"list":{"default":["3840_1920_30","7680_3840_30"]}},
+        "hdr_support":{"list":{"default":["3840_1920_30"]}},
+        "hdr_switch":{"list":{"default":["true","false"]}}
+    }}}"#,
+    )
+    .unwrap();
+    let mut s = St {
+        x5_usb: true,
+        both: true,
+        conf: Some(Arc::new(cf)),
+        mode: Some("VIDEO_NORMAL".into()),
+        ..Default::default()
+    };
+    s.po.hdr = true;
+    let k = "hdr_switch";
+    assert!(s.allowed(k).is_empty());
+    s.param_keys.push(pb::Param::Resolution as i32);
+    assert!(s.allowed(k).is_empty());
+    s.param_keys.push(pb::Param::Hdr as i32);
+    assert_eq!(s.allowed(k), ["true", "false"]);
+    s.po.resolution = 167;
+    assert!(s.allowed(k).is_empty());
+    s.x5_usb = false;
+    assert_eq!(s.allowed(k), ["true", "false"]);
 }
