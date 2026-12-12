@@ -512,3 +512,33 @@ fn escapes() {
     );
     assert!(!media("VID_20260117.insv") && !media("VID__1_2_3.insv") && !media("DSC_1_2_3.jpg"));
 }
+
+/// Mount a directory of X6 recording pairs under the camera's DCIM layout.
+#[cfg(unix)]
+#[test]
+fn x6_album() {
+    let Some(samples) = std::env::var_os("X6_SAMPLES") else {
+        return;
+    };
+    let root = dir("x6-album");
+    fs::create_dir(root.join("DCIM")).unwrap();
+    symlink(
+        fs::canonicalize(samples).unwrap(),
+        root.join("DCIM/Camera01"),
+    )
+    .unwrap();
+    let items = list(&root).unwrap();
+    let mut videos = 0;
+    for item in items {
+        let main = root.join(&item.uris[0][1..]);
+        assert!(thumb(&main).is_some(), "missing thumbnail for {main:?}");
+        if item.kind == album::Kind::Video {
+            assert_eq!(item.uris.len(), 2);
+            assert_eq!(crate::work::ext(&main), "insv");
+            assert_eq!(crate::work::ext(Path::new(&item.uris[1])), "lrv");
+            videos += 1;
+        }
+    }
+    assert!(videos > 0);
+    fs::remove_dir_all(root).unwrap();
+}

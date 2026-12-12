@@ -777,3 +777,42 @@ fn seam_cost() {
         }
     }
 }
+
+/// X6_SAMPLES: original 8K50 recordings with their 25 fps proxies. Compare the player's
+/// stabilised panoramas at the same instant, two main frames per proxy frame.
+#[test]
+fn x6_proxy() {
+    let Some(dir) = std::env::var_os("X6_SAMPLES") else {
+        return;
+    };
+    let r = Rig::new();
+    let t = r.target(1024, 512);
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if cam::work::ext(&path) != "insv" {
+            continue;
+        }
+        let m = Trailer::open(&path).unwrap().meta;
+        assert_eq!(m.camera, "Insta360 X6");
+        let work = cam::work::pair(&path);
+        let proxy = work.lrv.expect("matching X6 proxy");
+        let main = r.src(&work.main, &m, 3840.0, 20);
+        let low = r.src(&[proxy], &m, main.fr.w as f32, 10);
+        assert_eq!((main.fr.w, low.fr.w), (3840, 1024));
+        let st = r.stab(&path, &main, &m, Some(Lock::Horizon));
+        let shot = |s: &Src, k| {
+            let p = r.next(s, k);
+            assert_eq!(st.frame(p.t, s.v.times[0], s.ff), 20);
+            let pose = st.pose(p.t, s.v.times[0], s.ff);
+            vis::Pano::rgba(&r.shot(s, &p, &pose, &t, true), 1024, 512)
+        };
+        let (a, b) = (shot(&main, 20), shot(&low, 10));
+        let (rotation, _) = turn(&a, &b, &mut vec![]).expect("matching panorama features");
+        let angle = rotation.length().to_degrees();
+        eprintln!("X6 main vs proxy: {angle:.3}°");
+        assert!(angle < 0.5);
+        checked += 1;
+    }
+    assert!(checked > 0, "no X6 recordings");
+}

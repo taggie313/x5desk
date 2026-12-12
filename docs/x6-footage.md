@@ -50,3 +50,18 @@ guards on and off; objects a few centimetres from the lens break at the seam, as
 the seams at full resolution with flow seams off, where a missing guard correction would show.
 
 The photo opens as unstitched dual fisheye: the app does not stitch photos from any camera yet.
+
+## Repeat the X6 checks
+
+Set `X6_SAMPLES` to a folder containing the original 8K50 `.insv` files and their 25 fps `.lrv` companions.
+Use clips with detail for feature matching. The album check also accepts the sample `.insp` photo.
+
+```sh
+cargo test -p cam x6_album
+cargo test -p app x6_ -- --nocapture
+cargo test -p link usb_modes
+```
+
+The player test compares horizon-locked panoramas at 0.4 s (main frame 20 and proxy frame 10, counting from zero).
+On macOS the two pairs above differed by 0.101° and 0.093° in fitted rotation. This checks proxy alignment at one
+instant, not absolute calibration or guard correction.
