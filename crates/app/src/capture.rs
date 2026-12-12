@@ -1171,8 +1171,16 @@ impl Capture {
                 );
                 option("HDR flag", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
                 option(
-                    "Camera zoom setting",
-                    &[(Zoom(10), "1×"), (Zoom(12), "1.2×")],
+                    "Field of view",
+                    &[
+                        (Angle(154), "Max View · 154°"),
+                        (Angle(110), "MegaView · 110°"),
+                        (Angle(88), "Linear · 88°"),
+                    ],
+                );
+                option(
+                    "Horizon lock",
+                    &[(Horizon(false), "Off"), (Horizon(true), "On")],
                 );
                 let spacing = s.spacing();
                 if spacing.len() > 1
@@ -1883,6 +1891,12 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
         let Some(key) = md.keys.iter().find(|x| x.name == k) else {
             continue;
         };
+        if k == "horizon_lock"
+            && s.video_option(cam::capture::VideoOption::Horizon(false))
+                .is_some()
+        {
+            continue;
+        }
         let al = s.choices(md, key);
         if al.is_empty() {
             continue;

@@ -223,6 +223,22 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
+            if normal && key(P::ViewAngle) {
+                return matches!(params.view_angle, Some(88 | 110 | 154))
+                    && params
+                        == pb::Params {
+                            view_angle: params.view_angle,
+                            ..Default::default()
+                        };
+            }
+            if normal && key(P::Horizon) {
+                return matches!(params.horizon, 0 | 1)
+                    && params
+                        == pb::Params {
+                            horizon: params.horizon,
+                            ..Default::default()
+                        };
+            }
             if normal && key(P::Zoom) {
                 return matches!(params.zoom, 1.0 | 1.2)
                     && params
@@ -551,6 +567,29 @@ fn pro_write_boundaries() {
         };
         assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
         assert!(!ok(F::VideoNormal, &[P::Resolution], v));
+    }
+    for view_angle in [None, Some(0), Some(88), Some(110), Some(154), Some(155)] {
+        let v = V {
+            view_angle,
+            ..Default::default()
+        };
+        assert_eq!(
+            ok(F::VideoNormal, &[P::ViewAngle], v),
+            matches!(view_angle, Some(88 | 110 | 154))
+        );
+        assert!(!ok(F::VideoPure, &[P::ViewAngle], v));
+        assert!(!ok(F::VideoNormal, &[P::ViewAngle], V { zoom: 1.0, ..v }));
+    }
+    for horizon in [-1, 0, 1, 2] {
+        let v = V {
+            horizon,
+            ..Default::default()
+        };
+        assert_eq!(
+            ok(F::VideoNormal, &[P::Horizon], v),
+            matches!(horizon, 0 | 1)
+        );
+        assert!(!ok(F::PhotoSingle, &[P::Horizon], v));
     }
     for exposure_control in [None, Some(0), Some(1), Some(2), Some(3)] {
         let v = V {

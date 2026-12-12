@@ -1230,6 +1230,21 @@ fn x6_video_options_require_current_reported_fields() {
     assert_eq!(s.video_option(DolbyVision), Some(Normal));
     assert_eq!(s.video_option(ILog), None);
     assert_eq!(Normal.value(false).1.color_mode, Some(2));
+    s.po.zoom = 1.;
+    s.po.view_angle = Some(110);
+    assert_eq!(s.video_option(Angle(88)), None);
+    s.param_keys.push(P::ViewAngle as i32);
+    assert_eq!(s.video_option(Angle(88)), Some(Angle(110)));
+    assert_eq!(s.video_option(Angle(90)), None);
+    assert_eq!(s.video_option(Horizon(true)), Some(Horizon(false)));
+    s.po.horizon = 1;
+    assert_eq!(s.video_option(Angle(154)), None);
+    assert_eq!(s.video_option(Horizon(false)), Some(Horizon(true)));
+    s.po.horizon = 0;
+    s.po.view_angle = Some(88);
+    assert_eq!(s.video_option(Horizon(true)), None);
+    s.po.zoom = 1.2;
+    assert_eq!(s.video_option(Angle(110)), None);
     s.po.color_mode = Some(1);
     assert_eq!(s.video_option(DolbyVision), None);
     s.po.color_mode = Some(5);
@@ -1669,7 +1684,23 @@ fn real_x6_exposure_controls() {
             ok = false;
             break;
         }
-        for target in [DarkEis(true), DarkEis(false), Pro(lens != Both), pro] {
+        let mut targets = vec![DarkEis(true), DarkEis(false), Pro(lens != Both), pro];
+        if lens != Both && std::env::var("X6_VIEW").as_deref() == Ok("1") {
+            if w.st.video_option(Angle(88)) != Some(Angle(110))
+                || w.st.video_option(Horizon(true)) != Some(Horizon(false))
+            {
+                ok = false;
+                break;
+            }
+            targets.extend([
+                Angle(154),
+                Angle(88),
+                Angle(110),
+                Horizon(true),
+                Horizon(false),
+            ]);
+        }
+        for target in targets {
             let Some(before) = w.st.video_option(target) else {
                 ok = false;
                 continue;

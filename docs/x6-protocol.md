@@ -518,3 +518,29 @@ the manual choices and restores the starting settings on each lens.
 ```sh
 X6_PRO=1 tools/camera-test -p cam --lib real_x6_exposure_controls -- --nocapture
 ```
+
+### Single-lens framing (2026-12-12)
+
+For front and rear standard Video 4K30 Normal with horizon lock off,
+parameter 81 controls the view angle. Both the file trailer (field 49
+as a double) and image geometry confirmed it. The relative scales below
+use matched features from the same fixed camera position and a local
+affine fit. Wide-angle distortion makes these approximate.
+
+| Menu | Degrees | Front scale | Rear scale |
+|---|---:|---:|---:|
+| Max View | 154 | 0.776 | 0.763 |
+| MegaView | 110 | 1.000 | 1.000 |
+| Linear | 88 | 1.342 | 1.347 |
+
+Field 53 read back 1.2 on the front lens but the measured scale was
+1.000. After restoring zoom it took a lens change to recover the
+original reported angle. A legacy field 33 Max View trial returned
+no clip path. The UI uses field 81 for framing.
+
+At 110°, horizon lock (70) stayed on through recording on both lenses
+and changed trailer field 84 from 0 to 1. The two reference clips on
+each lens had lock off. A static test cannot measure how well it levels
+a moving shot. To include these changes in the exposure worker test,
+start with both lenses at 110°, Normal color, zoom 1 and lock off and
+add X6_VIEW=1 alongside X6_PRO=1.

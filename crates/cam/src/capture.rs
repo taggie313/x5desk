@@ -157,6 +157,8 @@ pub enum VideoOption {
     DarkEis(bool),
     Sharpness(u32),
     Hdr(bool),
+    Angle(u32),
+    Horizon(bool),
     Zoom(u8),
     Normal,
     ILog,
@@ -204,6 +206,20 @@ impl VideoOption {
                         Self::Normal if both => 1,
                         _ => 2,
                     }),
+                    ..V::default()
+                },
+            ),
+            Self::Angle(n) => (
+                P::ViewAngle,
+                V {
+                    view_angle: Some(n),
+                    ..V::default()
+                },
+            ),
+            Self::Horizon(on) => (
+                P::Horizon,
+                V {
+                    horizon: i32::from(on),
                     ..V::default()
                 },
             ),
@@ -303,7 +319,32 @@ impl St {
             (self.o.lens(), self.both, p.resolution),
             (pb::Lens::Both, true, 402) | (pb::Lens::Front | pb::Lens::Rear, false, 24)
         ) && self.param_keys.contains(&(pb::Param::VideoExposure as i32));
+        // A zoom acknowledgement alone did not change recorded framing.
+        // X6 standard single-lens Video uses the slide angle in degrees.
+        let framing = !self.both
+            && p.color_mode == Some(2)
+            && conf::same(p.zoom, 1.)
+            && [
+                pb::Param::Horizon,
+                pb::Param::ViewAngle,
+                pb::Param::Zoom,
+                pb::Param::ColorMode,
+            ]
+            .iter()
+            .all(|&k| self.param_keys.contains(&(k as i32)));
         match (self.o.lens(), p.resolution, target) {
+            (pb::Lens::Front | pb::Lens::Rear, 24, Angle(88 | 110 | 154))
+                if framing && p.horizon == 0 =>
+            {
+                p.view_angle
+                    .filter(|v| matches!(v, 88 | 110 | 154))
+                    .map(Angle)
+            }
+            (pb::Lens::Front | pb::Lens::Rear, 24, Horizon(_))
+                if framing && p.view_angle == Some(110) && matches!(p.horizon, 0 | 1) =>
+            {
+                Some(Horizon(p.horizon == 1))
+            }
             (_, _, Pro(_)) if tested => match (p.exposure_control, p.video_exposure?.program) {
                 (Some(1), 5) => Some(Pro(false)),
                 (Some(2), 0..=3) => Some(Pro(true)),
@@ -1068,6 +1109,7 @@ impl W {
             for k in [
                 pb::Param::Sharpness,
                 pb::Param::Hdr,
+                pb::Param::ViewAngle,
                 pb::Param::Zoom,
                 pb::Param::ExposureControl,
                 pb::Param::DarkEis,

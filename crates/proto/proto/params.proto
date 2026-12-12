@@ -33,6 +33,7 @@ message Params {
   bool low_light                   = 71;
   bool log                         = 72;
   PhotoHdr photo_hdr               = 77;
+  optional uint32 view_angle = 81;
   uint32 p3                        = 86;
 
   optional uint32 exposure_control = 100; // 1 Normal, 2 Pro on X6.
@@ -54,6 +55,7 @@ message Params {
 
   enum Horizon {
     HORIZON_OFF = 0;
+    HORIZON_ON = 1;
   }
 
   enum PhotoHdr {
@@ -94,6 +96,7 @@ enum Param {
   PARAM_ZOOM             = 53;
   PARAM_LENS_EXPOSURE    = 61;
   PARAM_HDR              = 63;
+  PARAM_VIEW_ANGLE       = 81;
   PARAM_HORIZON          = 70;
   PARAM_LOW_LIGHT        = 71;
   PARAM_LOG              = 72;
