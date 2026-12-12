@@ -790,7 +790,13 @@ impl Cam {
 
     /// The Camera place: the header; with the camera connected (or Webcam Mode) the picture and the panel's face, without
     /// it the way to connect beside the panel's connection face.
-    pub fn ui(&mut self, ui: &mut egui::Ui, rs: &RenderState, cap: &mut Capture) {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        rs: &RenderState,
+        cap: &mut Capture,
+        live: &mut crate::live::Live,
+    ) {
         egui::Panel::top("cam head")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(20, 12)))
             .show(ui, |ui| self.head(ui, cap));
@@ -823,14 +829,24 @@ impl Cam {
                             });
                         }
                         match face {
-                            Face::Shoot => cap.shoot(ui),
+                            Face::Shoot => {
+                                cap.shoot(ui);
+                                if !web
+                                    && cap.st.x6
+                                    && cap.st.both
+                                    && cap.st.live
+                                    && cap.feed.is_some()
+                                {
+                                    live.camera_framing(ui, cap)
+                                }
+                            }
                             Face::Info => self.info(ui, cap.facts()),
                             Face::Link => self.link(ui),
                         }
                     })
             });
         egui::CentralPanel::no_frame().show(ui, |ui| match on || web {
-            true => cap.picture(ui, rs),
+            true => cap.picture(ui, rs, Some(live)),
             false => self.empty(ui),
         });
     }

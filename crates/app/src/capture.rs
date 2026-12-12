@@ -469,7 +469,7 @@ impl Capture {
 
     /// The picture: the preview or the Webcam Mode in the view of the lens preset, its size and state over it, and the
     /// lens presets, Dewarp, the level and the pace at its foot; off, what starts it.
-    pub fn picture(&mut self, ui: &mut Ui, rs: &RenderState) {
+    pub fn picture(&mut self, ui: &mut Ui, rs: &RenderState, live: Option<&crate::live::Live>) {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, VIDEO);
@@ -525,6 +525,15 @@ impl Capture {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(id, r, uv, Color32::WHITE);
             self.guides.paint(&p, r, size, viewport);
+            if !flat
+                && pv
+                && self.st.x6
+                && let Some(live) = live
+                && !held
+                && let Some(v) = self.view(|e, v, _| (!e.sphere).then_some(*v)).flatten()
+            {
+                live.camera_overlay(&p, &resp, r, &v, dirty);
+            }
         } else {
             self.exposure.clear();
         }
@@ -1140,8 +1149,11 @@ impl Capture {
                         (Sharpness(2), "2"),
                     ],
                 );
-                option("Video HDR", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
-                option("Zoom", &[(Zoom(10), "1×"), (Zoom(12), "1.2×")]);
+                option("HDR flag", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
+                option(
+                    "Camera zoom setting",
+                    &[(Zoom(10), "1×"), (Zoom(12), "1.2×")],
+                );
                 let spacing = s.spacing();
                 if spacing.len() > 1
                     && let Some(o) = s.lapse

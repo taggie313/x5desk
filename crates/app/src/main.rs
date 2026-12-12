@@ -1463,7 +1463,7 @@ impl eframe::App for App {
                     }
                 },
                 Tab::Camera => match frame.wgpu_render_state() {
-                    Some(rs) => self.cam.ui(ui, rs, &mut self.cap),
+                    Some(rs) => self.cam.ui(ui, rs, &mut self.cap, &mut self.live),
                     None => {
                         ui.label(t("No wgpu renderer."));
                     }

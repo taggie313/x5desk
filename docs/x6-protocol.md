@@ -323,17 +323,37 @@ unit. Check the readback after a write timeout before considering another change
   by URI from a nonempty internal volume remains untested.
 - In 360° 8K50 normal Video with Auto exposure, parameter 6 (sharpness) read
   back 1 → 2 → 1 → 0 → 1. Parameter 63 (HDR flag) read back off → on → off.
-  Neither result establishes the codec or transfer function. Parameter 61
-  retained zero after writes of 1 and 2. Bitrate field 32 was absent.
+  Real 8K50 files with HDR off and on each contained two 3840 × 3840 HEVC
+  Main 10 streams at 50 fps, all tagged BT.709 (primaries, transfer and matrix).
+  The video tracks summed to 181.03 and 180.99 Mbps respectively. This does
+  not establish an HDR delivery format or rule out in-camera tone mapping.
+  Parameter 61 retained zero after writes of 1 and 2 at 8K50 and again at
+  8K30 in Auto and Manual (ISO 400, 1/100 s). Restored Auto and 8K50.
+  Bitrate field 32 was absent even when paired with resolution. Measured
+  rates describe these clips only.
 - Rear 4K30 normal Video returned 1 → 1.2000000477 → 1 for parameter 53
-  (zoom). Only idle changes are offered. The parameter reply's field 1 lists
+  (zoom). With preview and recording running the camera also reported 1.10,
+  1.15 and 1.05. Values below 1 returned 1. Two longer 1 → 1.2 → 1 cycles
+  did not produce matching scale changes in decoded 4K30 frames. The two
+  clips measured 51.27 and 51.53 Mbps. Only idle changes are offered. The parameter reply's field 1 lists
   reported keys. Require these for the extra controls so missing fields
   cannot appear as valid zeroes.
 
 The offline mode report lists settings common to the saved configuration and tested
 profiles. Actual choices also depend on current values. Other firmware remains unverified.
 Unmapped controls include X6 IQ color modes, bitrate, independent lens exposure,
-subject tracking and additional resolutions.
+camera-side subject tracking and additional resolutions.
+
+The Camera joystick, field of view and person follower operate on the desktop
+view shared with Stream. To exercise them on a live X6, start in idle 360°
+Photo with a lens preset. The detector test will try to follow the most
+confident person for ten steps and reports a skip for this part if nobody
+is detected. No output is started or saved.
+
+```sh
+X6_PREVIEW=1 X6_FRAMING=1 X6_FOLLOW=1 X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
+```
+
 The X5 I-Log and Active HDR flags have not been established as X6 equivalents.
 
 ### X6 timing and image settings
@@ -351,7 +371,8 @@ The X5 I-Log and Active HDR flags have not been established as X6 equivalents.
   at 70 seconds elapsed. An explicit stop saved the INSV. Leave duration read-only.
 - Single-lens standard Video field 35 changed from 1 to 2. Attempts to
   restore 1 acknowledged but still reported 2, including with preview on.
-  Field 18 still reports Standard. The connection between field 35 and the
+  Field 18 still reports Standard. Rear 4K30 recordings from before and
+  after the change both carried Main 10 BT.709 tags. The connection between field 35 and the
   X6 IQ profiles is unknown. Leave these writes disabled.
 - To repeat the worker checks, start in idle Rear Single Photo with standard
   Video in rear 4K30 and panoramic 8K50 Auto. Each test changes settings and

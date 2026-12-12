@@ -113,7 +113,8 @@ Photo supports HDR on or off for both PureShot and PureShot RAW, plus the timer.
 Photo and standard Video offer exposure compensation and an ISO limit.
 While idle, select any listed rate when already in one of the supported settings.
 The 30 and 60 settings record at 29.97 and 59.94 fps.
-Rear standard Video at 4K30 also offers 1× and 1.2× zoom.
+Rear standard Video at 4K30 reports 1× and 1.2× zoom settings while idle.
+During recording, the saved MP4 did not reliably follow changes to that setting.
 PureVideo offers white balance. **More settings and camera options** lists the
 image profiles and other choices the firmware advertises. These are read-only.
 
@@ -125,7 +126,19 @@ supports Auto and the limits advertised by the camera. Video offers verified 8K 
 of 24, 25, 30 (29.97 recorded) and 50 fps.
 At 8K50, standard 360° Video offers the camera's HDR switch and, in Auto,
 sharpness levels 0, 1 and 2. These controls verify the reported setting.
-The recorded HDR transfer function and sharpening strength remain unverified.
+Both HDR settings produced 10-bit HEVC tagged BT.709 on firmware v1.4.165.
+Changes to dynamic range and sharpening strength remain unverified.
+
+### X6 live framing
+
+Start a 360° preview in **Camera** and choose a lens preset. Under
+**360° preview framing**, drag the joystick to pan or tilt and release to stop.
+A smaller field of view zooms in. To follow someone, use Camera preview as the
+Stream source, choose **Pick someone** and click the person in the picture.
+Dragging the picture or steering with the joystick takes back manual control.
+**Stop tracking** ends the tracker. These controls affect the desktop preview
+and outputs sharing its view. They leave the camera's full 360° recording intact.
+Selecting the source does not start a broadcast.
 
 For an exposure bracket in Photo, choose AEB under HDR, then the bracket count and EV
 spacing. Each exposure produces a DNG and an INSP. To return to a single INSP, switch

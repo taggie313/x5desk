@@ -515,6 +515,31 @@ fn real_camera() {
         if s.both {
             assert!(stitch::Calib::parse(&cal).is_ok());
             assert_eq!((p.width, p.height), (2048, 1024));
+            if std::env::var_os("X6_FRAMING").is_some() {
+                let mut f = c.feed.as_ref().unwrap().lock().unwrap();
+                let old = (f.eye, f.view);
+                f.eye = Eye::default();
+                f.view = f.eye.view();
+                f.show(&v, [tw, th], true);
+                let before = stitch::read_texture(&g.device, &g.queue, &t);
+                for _ in 0..10 {
+                    crate::live::pan_stick(&mut f.view, egui::vec2(1., 0.), 0.05);
+                }
+                assert_eq!(f.view.yaw, 45.);
+                f.view.fov = f.eye.fov()[0];
+                f.show(&v, [tw, th], true);
+                let after = stitch::read_texture(&g.device, &g.queue, &t);
+                (f.eye, f.view) = old;
+                let changed = before
+                    .iter()
+                    .zip(after.iter())
+                    .filter(|(a, b)| a.abs_diff(**b) > 10)
+                    .count();
+                assert!(changed > before.len() / 100, "preview did not turn");
+                println!(
+                    "360 preview turned 45 degrees and zoomed, {changed} channel values changed"
+                );
+            }
         } else {
             assert!(c.flat() && p.width > 0 && p.height > 0);
             let px = stitch::read_texture(&g.device, &g.queue, &t);
@@ -558,6 +583,45 @@ fn real_camera() {
             }
             let px = stitch::read_texture(&g.device, &g.queue, &t);
             crate::png::write(&d.join(format!("real-{k}.png")), tw, th, &px).unwrap();
+        }
+    }
+    if x6 && std::env::var_os("X6_FOLLOW").is_some() {
+        assert!(c.st.both);
+        let src = c.source(Src::Preview).unwrap();
+        let f = crate::live::Follow::start(&g, &ctx, &src, false);
+        let mut picked = false;
+        let start = Instant::now();
+        loop {
+            c.tick();
+            c.feed
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .show(&v, [tw, th], false);
+            {
+                let mut state = f.fs();
+                assert!(!state.over && state.note.is_none(), "{:?}", state.note);
+                if !picked && let Some(dets) = &state.dets {
+                    let Some(person) = dets
+                        .iter()
+                        .filter(|d| d.cls == 0)
+                        .max_by(|a, b| a.score.total_cmp(&b.score))
+                    else {
+                        println!("X6 detection complete, no person in frame");
+                        break;
+                    };
+                    state.at = Some(person.dir);
+                    picked = true;
+                }
+                if state.steps >= 10 {
+                    assert!(state.follow);
+                    println!("X6 person followed for {} steps", state.steps);
+                    break;
+                }
+            }
+            assert!(start.elapsed().as_secs() < 45, "X6 follow timeout");
+            std::thread::sleep(std::time::Duration::from_millis(12));
         }
     }
     let check_mode = |c: &mut Capture, mode: &str| {
@@ -1908,7 +1972,7 @@ fn looks(c: &mut Capture, ctx: &egui::Context, rs: &RenderState) -> usize {
         )),
         ..Default::default()
     };
-    let mut o = ctx.run_ui(raw, |ui| c.picture(ui, rs));
+    let mut o = ctx.run_ui(raw, |ui| c.picture(ui, rs, None));
     o.textures_delta.clear();
     let u = o.platform_output.accesskit_update.expect("AccessKit is on");
     (Lens::ALL.map(Lens::name).iter().chain(&["Whole sphere"]))

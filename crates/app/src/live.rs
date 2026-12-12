@@ -60,6 +60,8 @@ use std::{
 use video::{Encoder, Gpu, Input, Packet, Rate};
 
 mod follow;
+#[cfg(test)]
+pub(crate) use follow::Follow;
 
 /// What the outputs show.
 pub trait Source {
@@ -1082,6 +1084,25 @@ pub struct Live {
     hjob: Option<Arc<crate::ai::Track>>,
 }
 
+pub(crate) fn pan_stick(v: &mut stitch::View, stick: egui::Vec2, dt: f32) {
+    let speed = dt.clamp(0., 0.05) * 90. * stick.length().min(1.);
+    v.yaw = (v.yaw + stick.x * speed).rem_euclid(360.);
+    v.pitch = (v.pitch - stick.y * speed).clamp(-90., 90.);
+}
+
+#[test]
+fn stick_limits() {
+    let mut v = stitch::View {
+        yaw: 359.,
+        pitch: 89.,
+        ..Default::default()
+    };
+    pan_stick(&mut v, egui::vec2(1., -1.), 1.);
+    assert_eq!((v.yaw, v.pitch), (3.5, 90.));
+    pan_stick(&mut v, egui::Vec2::ZERO, 0.05);
+    assert_eq!((v.yaw, v.pitch), (3.5, 90.));
+}
+
 impl Live {
     pub fn new(g: &Arc<Gpu>, cx: &stitch::Ctx, ctx: &egui::Context, hook: Option<Hook>) -> Live {
         // the test hook neither reads nor writes the user's settings (their stream key)
@@ -1159,6 +1180,95 @@ impl Live {
             hf,
             hsent: false,
             hjob: None,
+        }
+    }
+
+    /// Use the same follower as Stream. Never replace another live output's source.
+    pub fn camera_framing(&mut self, ui: &mut egui::Ui, cap: &mut Capture) {
+        viewer::section(ui, true, |ui| {
+            ui.label(t("360° preview framing"));
+            ui.label(t(
+                "Frames the preview and any outputs using this view. The camera keeps the full sphere.",
+            ));
+            let Some((eye, mut fov)) = cap.view(|e, v, _| (*e, v.fov)) else {
+                return;
+            };
+            if eye.sphere {
+                ui.label(t(
+                    "Choose a lens preset to steer the view or follow a person.",
+                ));
+                return;
+            }
+            let [lo, hi] = eye.fov();
+            if ui
+                .add(
+                    egui::Slider::new(&mut fov, lo..=hi)
+                        .suffix("°")
+                        .text(t("Field of view")),
+                )
+                .changed()
+            {
+                cap.view(|_, v, _| v.fov = fov.clamp(lo, hi));
+            }
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 84.), egui::Sense::drag());
+            let center = rect.center();
+            let offset = response
+                .interact_pointer_pos()
+                .filter(|_| response.dragged())
+                .map_or(egui::Vec2::ZERO, |p| (p - center) / 32.);
+            let stick = offset / offset.length().max(1.);
+            let painter = ui.painter();
+            painter.circle_filled(center, 38., RAISED);
+            painter.circle_stroke(center, 32., (1., LINE));
+            painter.circle_filled(center + stick * 27., 8., AMBER);
+            if stick.length() > 0.08 {
+                if self.pick == Pick::Preview
+                    && let Some(f) = &self.fol
+                {
+                    f.fs().follow = false
+                }
+                let dt = ui.input(|i| i.stable_dt);
+                cap.view(|_, v, _| pan_stick(v, stick, dt));
+                ui.ctx().request_repaint();
+            }
+            response.on_hover_text(t("Drag and hold to pan or tilt. Release to stop."));
+            if self.pick != Pick::Preview {
+                if self.live {
+                    ui.label(t(
+                        "Select Camera live preview in Stream to follow a person.",
+                    ));
+                } else if ui
+                    .button(t("Use Camera preview for Stream and pick a person"))
+                    .clicked()
+                {
+                    self.pick = Pick::Preview;
+                    self.fol = cap
+                        .source(crate::capture::Src::Preview)
+                        .map(|s| follow::Follow::start(&self.g, &self.ctx, &s, false));
+                }
+            } else {
+                self.follow(ui, &Srcs { player: None, cap }, true);
+                if self.fol.is_some() && ui.button(t("Stop tracking")).clicked() {
+                    self.fol = None;
+                }
+            }
+        });
+    }
+
+    pub fn camera_overlay(
+        &self,
+        pt: &egui::Painter,
+        resp: &egui::Response,
+        r: egui::Rect,
+        v: &stitch::View,
+        moved: bool,
+    ) {
+        if self.pick == Pick::Preview
+            && let Some(f) = &self.fol
+        {
+            f.interact(resp, r, v, moved);
+            f.boxes(pt, r, v);
         }
     }
 
@@ -1848,17 +1958,8 @@ impl Live {
                     let (moved, v) =
                         (cap.view(|e, v, _| (e.steer(ui, &resp, fr, v), *v))).unwrap_or_default();
                     if let Some(f) = &self.fol {
-                        let mut x = f.fs();
-                        x.follow &= !(moved && resp.dragged());
-                        if x.arm
-                            && resp.clicked()
-                            && let Some(q) = resp.interact_pointer_pos().filter(|q| fr.contains(*q))
-                        {
-                            let (m, mode, f, d) = crate::export::proj(&v);
-                            let (u, s) = (q - fr.min, glam::Vec2::new(fr.width(), fr.height()));
-                            let w = crate::export::ray(glam::Vec2::new(u.x, u.y), mode, f, d, s);
-                            (x.at, x.note) = (Some(m * w), None);
-                        }
+                        f.interact(&resp, fr, &v, moved);
+                        let x = f.fs();
                         let (on, op) = (x.follow, if x.wait { follow::DIM } else { 1.0 });
                         drop(x);
                         tag = f.boxes(&pt, fr, &v).map(|b| (b, on, op));

@@ -143,6 +143,21 @@ impl Follow {
         lock(&self.sh.n).clone()
     }
 
+    /// Share pointer selection and manual takeover between Camera and Stream.
+    pub fn interact(&self, resp: &egui::Response, fr: egui::Rect, v: &stitch::View, moved: bool) {
+        let mut x = self.fs();
+        x.follow &= !(moved && resp.dragged());
+        if x.arm
+            && resp.clicked()
+            && let Some(q) = resp.interact_pointer_pos().filter(|q| fr.contains(*q))
+        {
+            let (m, mode, f, d) = crate::export::proj(v);
+            let (u, s) = (q - fr.min, glam::Vec2::new(fr.width(), fr.height()));
+            let w = crate::export::ray(glam::Vec2::new(u.x, u.y), mode, f, d, s);
+            (x.at, x.note) = (Some(m * w), None);
+        }
+    }
+
     /// The preview's boxes over the picture of view `v` in rect `r`: the people found (armed) in amber, the subject in
     /// its state's look (`ai::edge`), dimmed (`DIM`) while the thread waits for the models. The subject's box on the
     /// picture and its state, if it shows.
