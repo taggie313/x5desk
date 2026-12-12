@@ -1214,7 +1214,10 @@ format the SD card.
 - [ ] **Verify USB preview/download handoff on hardware.** 2026-12-11: desktop USB preview now holds
   camera downloads and resumes them after preview. The simulator test `camera::tests::preview_hold` checks
   no new opens while held and a byte-identical resumed file. Check the handoff on an X5 under load.
-  Wi-Fi and mounted-card imports are unchanged.
+  Wi-Fi and mounted-card imports are unchanged. With an idle X5 in Android App mode, run
+  `X5_HANDOFF=1 cargo test -p cam --lib real_x5_handoff -- --nocapture`. This needs a short existing
+  clip (32–180 MB) or a 15–90 s clip with a proxy. It downloads to temporary storage, runs three
+  seconds of preview, then compares the resumed file against a fresh USB read.
 
   **Original report.** On 2026-12-04 the user's X5 left Android App mode "due to an error"
   (its own screen) during a download with the live view open, and came back as a USB disk. The Insta360 app never

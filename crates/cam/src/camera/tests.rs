@@ -1040,3 +1040,95 @@ fn no_zone() {
     assert_eq!(count(&f, link::code::WRITE_SETTINGS), 0);
     drop(w);
 }
+
+/// Opt-in X5 USB handoff. Use a short existing recording, compare the resumed
+/// file with a fresh read, and leave the card, clock and capture mode alone.
+#[test]
+fn real_x5_handoff() {
+    if std::env::var("X5_HANDOFF").as_deref() != Ok("1") {
+        return;
+    }
+    // Drop the worker before removing scratch files, including on failure.
+    let d = std::env::temp_dir().join(format!("x5-handoff-{}", std::process::id()));
+    std::fs::create_dir(&d).unwrap();
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _scratch = Scratch(d.clone());
+    let tap = Taps::default();
+    let q = Arc::new(Mutex::new(dl::Queue::load(None)));
+    let w = Worker::spawn(
+        Box::new(Camera::usb),
+        q.clone(),
+        Cache::at(None),
+        Arc::new(AtomicBool::new(false)),
+        false,
+        tap.clone(),
+        || {},
+    );
+    w.tx.send(Cmd::Connect { clock: false }).unwrap();
+    let items = wait(&w, 25., |u| match u {
+        Up::Album(v, _) => Some(v),
+        Up::Note(s, true) => panic!("{s}"),
+        _ => None,
+    });
+    let c = tap.lock().unwrap().cam.clone().unwrap();
+    assert_eq!(
+        c.settings(&[pb::Setting::Model]).wait().unwrap().model,
+        "Insta360 X5"
+    );
+    assert_eq!(c.capture_status().wait().unwrap().state, 0);
+    eprintln!("{} album items", items.len());
+    let item = items
+        .iter()
+        .filter(|i| i.kind == Kind::Video && (32_000_000..=180_000_000).contains(&i.size))
+        .min_by_key(|i| i.size.abs_diff(90_000_000));
+    let uri = item
+        .map(|i| &i.uris[0])
+        .or_else(|| {
+            items
+                .iter()
+                .filter(|i| (15000..=90000).contains(&i.ms))
+                .flat_map(|i| &i.uris)
+                .find(|u| u.ends_with(".lrv"))
+        })
+        .expect("need a short clip or proxy");
+    let dst = d.join("check.insv");
+    q.lock().unwrap().add(uri, dst.clone());
+    until(&q, &|p| p.0 == St::Running && p.1 > 0);
+    let (tx, rx) = mpsc::sync_channel(64);
+    tap.lock().unwrap().frames = Some(tx);
+    wait(&w, 5., |u| match u {
+        Up::Info(i) if i.preview_hold => Some(()),
+        _ => None,
+    });
+    let (_, had, total) = until(&q, &|p| p.0 == St::Queued);
+    eprintln!("hold at {had}/{total}");
+    assert!(had > 0 && had < total && total < 256_000_000);
+    c.live_start().wait().unwrap();
+    let start = Instant::now();
+    let mut video = 0;
+    while start.elapsed() < Duration::from_secs(3) {
+        if let Ok(f) = rx.recv_timeout(Duration::from_millis(200))
+            && f.kind == link::stream::VIDEO
+        {
+            video += 1
+        }
+    }
+    c.live_stop().wait().unwrap();
+    assert_eq!(prog(&q).0, St::Queued);
+    tap.lock().unwrap().frames = None;
+    let done = wait(&w, 45., |u| match u {
+        Up::Done(p) => Some(p),
+        Up::Note(s, true) => panic!("{s}"),
+        _ => None,
+    });
+    assert_eq!(done, dst);
+    assert_eq!(std::fs::metadata(&dst).unwrap().len(), total);
+    assert!(std::fs::read(&dst).unwrap() == c.get(uri).wait().unwrap());
+    eprintln!("{video} video frames, {total} bytes identical");
+    assert!(video > 0);
+}
