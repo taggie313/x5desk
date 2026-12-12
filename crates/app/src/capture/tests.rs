@@ -371,6 +371,8 @@ fn commands() {
 }
 
 /// X6_PREVIEW=1 exercises the X6 instead. X6_SWITCH=1 also changes mode and restores it.
+/// X5_CAMERA_SECS sets the preview duration. Creating X5_CAMERA_STOP_FILE during
+/// the preview closes the session and skips all subsequent hardware actions.
 /// X6_RECORD=1 additionally records a short video and leaves it on the card.
 /// The real X5 over USB (`X5_CAMERA` set; read-only apart from the preview's start and stop): 30 s of its live
 /// preview through the camera worker, the capture worker and the decode thread into a 1600 × 800 viewer at 60 Hz;
@@ -439,7 +441,17 @@ fn real_camera() {
         c.exposure.histogram = true;
     }
     let mut first = None;
+    let stop_file = std::env::var_os("X5_CAMERA_STOP_FILE").map(PathBuf::from);
+    let mut last_frame = t0;
+    let mut shown = 0;
+    let mut checkpoint = t0;
     while first.is_none_or(|f: Instant| f.elapsed().as_secs_f64() < secs) {
+        if stop_file.as_ref().is_some_and(|p| p.exists()) {
+            c.want = false;
+            until(&mut c, 15., |c| c.feed.is_none() && !c.st.live);
+            println!("Preview stopped early on request after {:?}", t0.elapsed());
+            return;
+        }
         c.tick();
         if let Some(rs) = &tools
             && c.feed.is_some()
@@ -455,6 +467,14 @@ fn real_camera() {
             if tools.is_none() {
                 f.show(&v, [tw, th], false);
             }
+            if f.stats.shown != shown {
+                shown = f.stats.shown;
+                last_frame = Instant::now();
+            }
+            if checkpoint.elapsed().as_secs() >= 60 {
+                println!("Preview at {} s {}", t0.elapsed().as_secs(), f.report());
+                checkpoint = Instant::now();
+            }
             if f.stats.shown > 0 && first.is_none() {
                 first = Some(Instant::now());
                 println!(
@@ -463,7 +483,10 @@ fn real_camera() {
                 );
             }
         }
-        assert!(t0.elapsed() < Duration::from_secs(60), "no picture in 60 s");
+        assert!(
+            last_frame.elapsed() < Duration::from_secs(60),
+            "no picture in 60 s"
+        );
         thread::sleep(Duration::from_millis(16));
     }
     if tools.is_some() {
