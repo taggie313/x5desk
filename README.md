@@ -57,6 +57,22 @@ Without a client, the camera can report a failed switch and return to disk mode 
 reads the model and firmware twice 20 seconds apart, and holds the connection for five minutes
 without changing camera settings. Only one client can use the USB interface at a time.
 
+### X5 USB capture on firmware 1.14.21
+
+With in-camera stitching off, select **360°**, **Front** or **Rear** in standard
+Video or Single Photo. Single-lens capture also supports FreeFrame, PureVideo,
+Me Mode and Loop Recording. For single-lens photos use PureShot with HDR
+and the timer off.
+
+In standard Video, wait at least three camera seconds before switching Front
+and Rear during a clip. Tested in landscape and portrait at 4K 24/25/30/50/60 fps
+and 1080p 100/120 fps. Check framing after portrait mode. Returning to
+landscape can leave Ultrawide selected.
+
+Loop duration, 360° lapse intervals, desktop timed stops and 360° photo
+sequences are available on the [tested profiles](docs/x5-11421.md).
+Keep the app open and USB connected for desktop timers and sequences.
+
 ## Insta360 X6 (experimental)
 
 Choose **U-disk** on the X6, then select its internal storage or SD card in the Library sidebar. Each mounted volume
