@@ -56,6 +56,33 @@ own host, checks its trailer and video tracks, reports transfer speed,
 bitrate and available shutter readings, then removes the temporary copy.
 A forced process exit can leave a temporary copy behind.
 
+## Check preview brightness
+
+Run the earlier preview command with `preview --light` in place of
+`preview`. This requires ffmpeg on each worker's PATH. Noninteractive
+SSH may have a different PATH. For a Homebrew install in /opt/homebrew
+the X5 worker command can look like this:
+
+```sh
+--x5 "ssh -o BatchMode=yes bluefin env PATH=/opt/homebrew/bin:/usr/bin:/bin ./dual_usb x5"
+```
+
+Both workers must echo the light option before preview starts. Each
+host buffers at most 32 MiB and stops preview before decoding in
+memory. Only numbers return to the coordinator. At least ten frames
+are required. The sample uses 64 × 64 full-range grayscale pixels.
+A frame is dark if at least 95% of values are at most 24 out of 255.
+A spread of at most one code value counts as flat. A warning appears
+when either condition holds on at least 90% of frames. These are
+heuristics for inspecting exposure before a take. They do not change
+settings or prevent a later recording. Variation alone cannot prove
+that an image is usable.
+
+In a dim scene with the original automatic profiles restored, the
+check flagged 175 of 175 X5 frames and 173 of 173 X6 frames as dark.
+The X5 had a small bright region peaking at 165 even though the mean
+was 6.19. A peak-only check missed this case.
+
 ## Paired 360° photos
 
 Select 360 Single Photo on each camera with PureShot, HDR off and

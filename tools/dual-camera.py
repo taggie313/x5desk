@@ -441,6 +441,8 @@ def main():
     parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
+    parser.add_argument("--light", action="store_true",
+                        help="Check preview brightness with ffmpeg on each worker host")
     parser.add_argument("--match-manual", action="store_true",
                         help="Require matching manual ISO and shutter on FreeFrame 4K25/30 MegaView or 360 Single Photo")
     parser.add_argument("--match-wb", action="store_true",
@@ -462,6 +464,10 @@ def main():
         if args.action != "record" or not 4 <= args.highlight_at <= args.seconds - 3:
             parser.error("highlight needs record, at least 4 seconds after start and 3 before stop")
     suffix, armed = "", "ARMED"
+    if args.light:
+        if args.action != "preview":
+            parser.error("--light requires preview")
+        armed += " light"
     if args.action == "interval":
         if args.seconds not in (None, 30) or args.x5_delay_us:
             parser.error("interval requires 30 seconds and zero delay")
@@ -495,6 +501,8 @@ def main():
                 raise ValueError(f"Missing {model} worker command")
             if (args.frame_map is not None or args.action == "timelapse") and "--measure" not in command:
                 command.append("--measure")
+            if args.light:
+                command.append("--light")
             if args.action == "series":
                 command.append("--series")
             if args.match_manual:
@@ -577,6 +585,13 @@ def main():
             failed |= proc.wait() != 0
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
+        if args.light:
+            for model, out in zip(processes, outputs):
+                status = re.findall(r"^LIGHT .* status=(flat|dark|variation)$", out, re.M)
+                if len(status) != 1:
+                    raise RuntimeError(f"{model} preview brightness unverified.")
+                if status != ["variation"]:
+                    print(f"WARNING {model} preview is {status[0]}. Inspect lighting and exposure.")
         if args.action == "interval":
             matches = interval_pairs(outputs)
             print("INTERVAL", json.dumps(matches, sort_keys=True))

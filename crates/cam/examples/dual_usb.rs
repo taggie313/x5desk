@@ -444,6 +444,98 @@ fn timelapse_requires_one_new_original() {
     assert!(lapse_original(&old, &now, "new.INSV").is_err());
 }
 
+// Decode a small luma plane on the camera host. Keep pixels out of
+// the coordinator pipe and avoid comparing limited- and full-range codes.
+fn light_report(pixels: &[u8]) -> Result<String> {
+    let size = 64 * 64;
+    check(
+        pixels.len() % size == 0 && pixels.len() >= 10 * size,
+        "incomplete preview decode",
+    )?;
+    let frames = pixels.len() / size;
+    let mut dark = 0;
+    let mut flat = 0;
+    let mut sum = 0u64;
+    let mut peak = 0;
+    for frame in pixels.chunks_exact(size) {
+        let mut min = 255;
+        let mut max = 0;
+        let mut shadows = 0;
+        for &v in frame {
+            shadows += usize::from(v <= 24);
+            sum += v as u64;
+            min = min.min(v);
+            max = max.max(v);
+        }
+        peak = peak.max(max);
+        flat += usize::from(max - min <= 1);
+        dark += usize::from(shadows * 100 >= size * 95);
+    }
+    let status = if flat * 10 >= frames * 9 {
+        "flat"
+    } else if dark * 10 >= frames * 9 {
+        "dark"
+    } else {
+        "variation"
+    };
+    Ok(format!(
+        "LIGHT frames={frames} flat={flat} dark={dark} mean={:.2} peak={peak} status={status}",
+        sum as f64 / pixels.len() as f64
+    ))
+}
+
+fn preview_light(encoded: Vec<u8>, x6: bool) -> Result<String> {
+    use std::process::{Command, Stdio};
+    check(!encoded.is_empty(), "missing preview video")?;
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            if x6 { "hevc" } else { "h264" },
+            "-i",
+            "pipe:0",
+            "-vf",
+            "scale=64:64:flags=area:out_range=full,format=gray",
+            "-frames:v",
+            "600",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().ok_or("decoder input")?;
+    let send = std::thread::spawn(move || input.write_all(&encoded));
+    let output = child.wait_with_output()?;
+    send.join().map_err(|_| "decoder input failed")??;
+    check(output.status.success(), "ffmpeg preview decode failed")?;
+    light_report(&output.stdout)
+}
+
+#[test]
+fn light_check_separates_flat_and_dark() {
+    let mut b = vec![16; 4096 * 10];
+    assert!(light_report(&b).unwrap().ends_with("status=flat"));
+    for f in b.chunks_exact_mut(4096) {
+        f[0] = 21;
+    }
+    assert!(light_report(&b).unwrap().ends_with("status=dark"));
+    for f in b.chunks_exact_mut(4096) {
+        f[0] = 190;
+    }
+    assert!(light_report(&b).unwrap().ends_with("status=dark"));
+    for f in b.chunks_exact_mut(4096) {
+        f[..512].fill(190);
+    }
+    assert!(light_report(&b).unwrap().ends_with("status=variation"));
+    assert!(light_report(&b[..b.len() - 1]).is_err());
+}
+
 fn operate(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let series = std::env::args().any(|s| s == "--series");
     for _ in 0..if series { 3 } else { 1 } {
@@ -692,8 +784,13 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         }
         let mut args = line.split_whitespace();
         let action = args.next().ok_or("action")?;
+        let light = std::env::args().any(|a| a == "--light");
+        check(!light || action == "preview", "light check needs preview")?;
         let at = args.next().ok_or("deadline")?.parse::<u64>()?;
         let (duration_us, mut armed) = interval(action, args.next())?;
+        if light {
+            armed.push_str(" light");
+        }
         let highlight = highlight_time(action, args.next(), duration_us, supports_mark)?;
         if let Some(sec) = highlight {
             armed.push_str(&format!(" highlight={sec}"));
@@ -810,6 +907,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             let (mode, _) = video.ok_or("video setup missing")?;
             let mut first = None;
             let mut times = vec![];
+            let mut encoded = Vec::new();
+            let mut overflow = false;
             let mut bytes = 0;
             let mut kinds = std::collections::BTreeMap::new();
             let mut dims = None;
@@ -844,6 +943,12 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                             }
                         } else if f.kind == link::stream::VIDEO {
                             video.insert(f.ts);
+                            if light && !overflow {
+                                overflow = encoded.len() + f.data.len() > 32 * 1024 * 1024;
+                                if !overflow {
+                                    encoded.extend_from_slice(&f.data);
+                                }
+                            }
                             first.get_or_insert(
                                 f.at.saturating_duration_since(epoch)
                                     .as_micros()
@@ -899,6 +1004,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 reading.map(|v| (t, v))
             }) {
                 println!("LIVE ts_ms={ts} {value:?}");
+            }
+            if light {
+                check(!overflow, "preview exceeded 32 MiB")?;
+                println!("{}", preview_light(encoded, c.is_x6())?);
             }
             let span = times.last().unwrap().duration_since(times[0]).as_secs_f64();
             println!(
