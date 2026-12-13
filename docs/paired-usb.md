@@ -136,6 +136,44 @@ eye (10.344 s), X6 stored 266 (10.640 s). Estimated overlap was
 2 gives a residual estimate of −1,599 µs. The two starts were issued
 411 and 1,047 µs late respectively. These are host scheduling errors.
 
+## Checking shared sound
+
+Use downloaded camera originals with continuous common sound. The
+optional check needs Python 3, NumPy, FFmpeg and ffprobe. Put X5 first
+and X6 second. Replace 78401 with the signed `x5_minus_x6_us` from
+ESTIMATE, or omit the option. The value only affects the comparison
+printed after the sound has been matched.
+
+```sh
+python3 tools/check-pair-audio.py X5.insv X6.mp4 --clock-us 78401
+```
+
+The tool reads the first audio track, downmixes to mono at 16 kHz and
+examines up to 60 seconds in memory. Both video and audio must start
+at zero. It searches within ±2 seconds using band-limited GCC-PHAT
+and rejects weak or competing peaks. At least three independent
+one-second sections and a majority of complete seconds must support
+the same lag within 2 ms. A single clap alone is insufficient for
+this check. A positive `audio_x5_minus_x6_us` means the same sound
+appears later in the X6 file. Subtract the clock estimate to obtain
+`audio_minus_clock_us`. A match describes recorded sound. Microphone
+location, processing, audio edits and drift can all affect this result.
+Check a shared visual marker for critical picture timing.
+
+Exit 0 reports a match. Exit 2 with JSON status `inconclusive` means
+there is no reliable audio estimate. Never assign zero in that case.
+Neither take 12 nor take 13 had enough common sound to verify the
+clock estimates. Clock-based edit suggestions remain unchanged.
+
+For a repeatable control, set `PAIR_AUDIO_SAMPLES` to a directory
+containing one subdirectory per distinct take, each with one original
+INSV and matching LRV. Use recordings of at least ten seconds with
+non-repeating sound. Run `python3 tools/test_pair_audio.py`. On five
+X6 pairs, matching soundtracks yielded zero lag. Trimming the decoded
+first or second track in memory recovered +78.375 and −375.062 ms
+respectively. All 20 ordered mismatches were rejected. These controls
+use shared source audio. They do not measure accuracy across microphones.
+
 ## Measured behavior
 
 The initial eleven paired takes produced 22 new album paths per camera. Ten pairs
