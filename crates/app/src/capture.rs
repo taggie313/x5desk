@@ -1209,7 +1209,7 @@ impl Capture {
                         &[(Normal, "Normal"), (DolbyVision, "Dolby Vision")]
                     },
                 );
-                option("HDR flag", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
+                option("HDR preference", &[(Hdr(false), "Off"), (Hdr(true), "On")]);
                 option(
                     "Field of view",
                     &[

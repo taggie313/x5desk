@@ -1329,6 +1329,25 @@ fn x6_video_options_require_current_reported_fields() {
             assert_eq!(option.value(true).1.color_mode, Some(id));
         }
     }
+    s.o.firmware = "v1.4.165".into();
+    for res in [0, 167] {
+        s.po.resolution = res;
+        s.po.color_mode = Some(1);
+        assert_eq!(s.video_option(Hdr(true)), Some(Hdr(false)));
+        s.po.hdr = true;
+        assert_eq!(s.video_option(Hdr(false)), Some(Hdr(true)));
+        s.po.hdr = false;
+        for key in [P::ColorMode, P::Resolution, P::Hdr] {
+            s.param_keys.retain(|&v| v != key as i32);
+            assert_eq!(s.video_option(Hdr(true)), None);
+            s.param_keys.push(key as i32);
+        }
+        for color in [None, Some(2), Some(5)] {
+            s.po.color_mode = color;
+            assert_eq!(s.video_option(Hdr(true)), None);
+        }
+    }
+    s.po.resolution = 402;
     s.po.color_mode = None;
     assert_eq!(s.video_option(ILog), None);
     assert_eq!(s.video_option(Hdr(true)), Some(Hdr(false)));

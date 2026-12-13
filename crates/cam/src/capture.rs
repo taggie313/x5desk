@@ -417,7 +417,16 @@ impl St {
             {
                 Some(Sharpness(p.sharpness))
             }
-            (pb::Lens::Both, 402, Hdr(_)) => Some(Hdr(p.hdr)),
+            // Field 63 is a preference. The resulting files still signal BT.709.
+            (pb::Lens::Both, 0 | 167, Hdr(_))
+                if self.both
+                    && self.o.firmware == "v1.4.165"
+                    && self.param_keys.contains(&(pb::Param::ColorMode as i32))
+                    && p.color_mode == Some(1) =>
+            {
+                Some(Hdr(p.hdr))
+            }
+            (pb::Lens::Both, 402, Hdr(_)) if self.both => Some(Hdr(p.hdr)),
             (
                 pb::Lens::Front | pb::Lens::Rear,
                 23 | 24 | 48 | 49 | 92 | 122..=126 | 203..=205,
