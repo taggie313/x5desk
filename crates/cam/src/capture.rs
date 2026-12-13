@@ -988,6 +988,7 @@ impl St {
                 return vec![];
             }
             let program = self.po.video_exposure.map(|e| e.program);
+            let priority = self.po.resolution == 24 && matches!(program, Some(1 | 2));
             let has = |k: pb::Param| self.param_keys.contains(&(k as i32));
             if key.name == "video_iso_top_limit"
                 && !values.is_empty()
@@ -998,13 +999,13 @@ impl St {
             values.retain(|v| match key.name.as_str() {
                 "white_balance" => {
                     has(pb::Param::WhiteBalance)
-                        && matches!(program, Some(0 | 3))
+                        && (priority || matches!(program, Some(0 | 3)))
                         && link::x6::freeframe_wb(self.po.white_balance)
                         && v.parse().is_ok_and(link::x6::freeframe_wb)
                 }
                 "exposure_bias" => {
                     has(pb::Param::Ev)
-                        && program == Some(0)
+                        && (priority || program == Some(0))
                         && link::x6::freeframe_ev(self.po.ev)
                         && v.parse::<f64>().is_ok_and(|n| {
                             let tenths = (10. * n).round() as i32;

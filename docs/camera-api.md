@@ -147,9 +147,18 @@ Keep the key and the empty params message. See `freeframe-ev-zero`.
 
 | Key | Program | Values tested |
 |---|---|---|
-| 39 white balance | Auto or Manual | 0 automatic or 2000–10000 K in 200 K steps |
-| 7 compensation | Auto | −4 to +4 EV in rounded thirds, encoded as tenths |
+| 39 white balance | Auto, Manual or priority at 4K30 | 0 automatic or 2000–10000 K in 200 K steps |
+| 7 compensation | Auto or priority at 4K30 | −4 to +4 EV in rounded thirds, encoded as tenths |
 | 24 ISO ceiling | Auto | 0 automatic, 400, 800, 1600, 3200 |
+
+At 4K30, programs 1 and 2 also support WB and EV on each lens.
+Keep the fixed axis in key 21 and change just one tuning key.
+On each body, ISO priority at 400 and shutter priority at 1/100 s
+accepted WB 3200, 5000, 6400 K and zero, then −0.3, +0.3 and
+zero EV on Front and Rear. Rear additionally accepted 2000 and
+10000 K, ±1 and ±4 EV. Other menu values were tested in Auto.
+The ISO ceiling stays limited to Auto. See
+[priority previews](preview-telemetry.md#priority-programs).
 
 On X6 reset with `freeframe-iso-limit-auto`. On X5 use key 24 for
 positive ceilings only. Writing zero on key 24 acknowledges the request

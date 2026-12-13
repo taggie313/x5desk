@@ -2630,6 +2630,7 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
     for k in &s.param_keys {
         reject(&|x| x.param_keys.retain(|v| v != k));
     }
+    check_freeframe_priority_tuning(s.clone());
     assert!(s.allowed("white_balance").is_empty());
     s.param_keys
         .extend([WhiteBalance, Ev, IsoMax].map(|k| k as i32));
@@ -2693,6 +2694,7 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
         auto.allowed("video_iso_top_limit"),
         ["0", "400", "800", "1600", "3200"]
     );
+    check_freeframe_priority_tuning(auto.clone());
     auto.param_keys.retain(|k| *k != IsoMax as i32);
     assert!(auto.allowed("video_iso_top_limit").is_empty());
     assert_eq!(
@@ -2778,5 +2780,37 @@ fn freeframe_rounding_is_specific_to_supported_x6_fractions() {
         s.x6 = false;
         assert!(!s.freeframe_confirmed(e));
         s.x6 = true;
+    }
+}
+
+fn check_freeframe_priority_tuning(mut s: St) {
+    use pb::Param::*;
+    for k in [WhiteBalance, Ev, IsoMax] {
+        if !s.param_keys.contains(&(k as i32)) {
+            s.param_keys.push(k as i32);
+        }
+    }
+    for lens in [pb::Lens::Front, pb::Lens::Rear] {
+        s.o.lens = lens as i32;
+        for (program, iso, shutter) in [(1, 400, 0.), (2, 0, 0.01)] {
+            s.po.video_exposure = Some(pb::params::Exposure {
+                program,
+                iso,
+                shutter,
+            });
+            s.po.resolution = 24;
+            assert!(s.allowed("white_balance").contains(&"5000".into()));
+            assert!(s.allowed("exposure_bias").contains(&"-0.3".into()));
+            assert!(s.allowed("video_iso_top_limit").is_empty());
+            let mut missing = s.clone();
+            missing
+                .param_keys
+                .retain(|k| *k != WhiteBalance as i32 && *k != Ev as i32);
+            assert!(missing.allowed("white_balance").is_empty());
+            assert!(missing.allowed("exposure_bias").is_empty());
+            s.po.resolution = 48;
+            assert!(s.allowed("white_balance").is_empty());
+            assert!(s.allowed("exposure_bias").is_empty());
+        }
     }
 }

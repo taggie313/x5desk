@@ -283,3 +283,40 @@ In Auto exposure, setting EV to 0 → −0.3 → +0.3 → 0 yielded
 brightness 93.80 → 90.08 → 98.07 → 93.11 on X6 Front and
 88.49 → 83.31 → 92.46 → 87.80 on Rear. X5 reported the selected
 compensation but its image response was inconclusive in low light.
+
+### Priority programs
+
+On 2026-12-13 both cameras used FreeFrame 4K30 landscape with MegaView
+and horizon on. The Capture worker changed the priority program,
+fixed axis, WB and EV in a 12-step sequence on each Front lens.
+Separate profile reads matched each step. These preview measurements
+used the brightness and color method above on X5 Front and X6 Rear.
+
+At 5000 K, EV followed 0 → −1 → +1 → 0.
+
+| Camera | Fixed setting | Brightness | Shutter ms |
+|---|---|---|---|
+| X5 | ISO 3200 | 5.04 → 4.73 → 5.01 → 5.16 | 30.092 → 19.417 → 28.542 → 29.950 |
+| X5 | 1/100 s | 5.64 → 5.72 → 5.51 → 5.70 | 10 throughout |
+| X6 | ISO 3200 | 78.80 → 63.96 → 91.71 → 78.73 | 1.636 → 0.865 → 2.528 → 1.645 |
+| X6 | 1/100 s | 78.85 → 64.52 → 92.07 → 78.49 | 10 throughout |
+
+X6 Rear held ISO 3200 in ISO priority. In shutter priority the median
+ISO readings from the last 40 matched packets were 499, 279, 800
+and 516. X5 Front was near black. Its −1 EV shutter shortened in ISO
+priority. Its shutter priority brightness response was inconclusive.
+
+At zero EV, WB followed 3200 → 6400 → 3200 K. The red/blue ratio
+increased and returned close to baseline in all four cases.
+
+| Camera | ISO 3200 | 1/100 s |
+|---|---|---|
+| X5 Front | 0.561 → 1.030 → 0.565 | 0.599 → 1.163 → 0.601 |
+| X6 Rear | 1.146 → 2.809 → 1.149 | 1.160 → 2.897 → 1.159 |
+
+A second X5 Front test deliberately used larger negative EV steps
+in the dim scene. At ISO 6400 the shutter moved through 15.04,
+3.03, 4.72 and 12.03 ms for EV 0, −4, −2 and 0. At fixed 1/40 s
+the corresponding brightness readings were 6.00, 3.13, 3.43 and
+4.67. The return value drifted and the image was very dark. These
+observations support a response without establishing its accuracy.
