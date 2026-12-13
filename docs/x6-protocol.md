@@ -1143,8 +1143,7 @@ each write. Each pass restored Front 6K25 Full Auto.
 Each axis was varied twice, once in its priority program and once
 in Manual. See the [value list](camera-api.md#manual-iso-and-shutter-choices).
 These are accepted settings. Verify actual recording metadata separately,
-especially at 1/25 where Front reported 33.333 ms throughout a 25 fps
-file. The [paired results](paired-usb.md#verify-the-shutter-in-both-recordings)
+especially at 1/25 where both lenses reported 33.333 ms at 25 fps. The [paired results](paired-usb.md#verify-the-shutter-in-both-recordings)
 include clock and exposure measurements.
 
 The Capture worker independently switched to Manual on each lens at

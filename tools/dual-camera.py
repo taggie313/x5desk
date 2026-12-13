@@ -321,7 +321,7 @@ def main():
             manual = matched_manual(results, args.match_wb)
             armed += " " + manual
             if manual.split()[0].endswith("/40000"):
-                print("WARNING X6 recorded about 1/30 at 1/25 in Front 4K25. Check saved shutters.", flush=True)
+                print("WARNING X6 recorded about 1/30 at 1/25 on both lenses in 4K25. Try 1/50.", flush=True)
         if args.action == "check":
             for model, (ready, rtt, _) in zip(processes, results):
                 print(model, ready, "min_rtt_us", rtt, flush=True)

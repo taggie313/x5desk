@@ -425,18 +425,21 @@ frames gave an estimated 13,107 µs residual. All settings restored.
 
 On 2026-12-13 both cameras confirmed Manual, ISO 200, 5000 K and the
 requested shutter in FreeFrame 4K25. Both MP4 tracks ran at 25 fps.
-All four highlights matched USB. Time estimates come from independent
+All eight highlights matched USB. Time estimates come from independent
 camera clocks. Neither take establishes frame lock.
 
 | Take | Lens | Requested | X5 recorded | X6 recorded | Estimated X5 lead | Trim X5 frames | Residual X5 minus X6 |
 |---|---|---|---|---|---|---|---|
 | 23 | Front | 1/25 s | 39.960 ms | 33.333 ms | 887.569 ms | 22 | −7.569 ms |
 | 24 | Rear | 1/50 s | 20 ms | 20 ms | 878.528 ms | 22 | +1.472 ms |
+| 25 | Front | 1/50 s | 20 ms | 20 ms | 796.599 ms | 20 | +3.401 ms |
+| 26 | Rear | 1/25 s | 39.960 ms | 33.333 ms | 827.809 ms | 21 | +12.191 ms |
 
 We checked the saved exposure records again over USB. All 188 X6
 samples in take 23 agreed on 33.333 ms. The difference persists past
-startup. Lens and shutter changed together between takes. These two
-results cannot identify the cause or establish Rear behavior at 1/25.
+startup. Swapping shutters between lenses reproduced the same pattern.
+Prefer 1/50 when matching these bodies at 4K25. The table uses the
+first second of each recording. The cause remains open.
 
 Use `--match-manual` or `--match-wb` and put `--measure` on both
 workers. `SHUTTER first_second_ns` is the rounded median from the

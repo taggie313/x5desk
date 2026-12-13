@@ -1537,7 +1537,7 @@ impl Capture {
         {
             viewer::text(
                 ui,
-                "At 1/25, X6 Front 4K25 recorded about 1/30. Check the saved shutter time.",
+                "At 1/25, X6 4K25 recorded about 1/30 on both lenses. Try 1/50.",
                 12.,
                 AMBER,
             );

@@ -124,9 +124,9 @@ nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
 representation. Require the ISO and program to match exactly.
 Check the active shutter before increasing the frame rate.
 
-**Recorded exception** — At 4K25, Front X6 read back 1/25 but
-all 188 recorded shutter samples indicated 33.333 ms. Front X5
-reported 39.960 ms. At 1/50 on Rear both returned 20 ms. See the
+**Recorded exception** — At 4K25, X6 read back 1/25 on each lens
+and saved shutter metadata of 33.333 ms. X5 reported 39.960 ms.
+At 1/50 both lenses on both cameras reported 20 ms. See the
 [paired verification procedure](paired-usb.md#verify-the-shutter-in-both-recordings).
 
 Each supported 30 fps profile passed 84 individual changes, and
