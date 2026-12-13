@@ -44,7 +44,7 @@ Use `record --seconds 12` to request a longer interval. Both workers
 must echo the requested number of seconds before either receives go.
 An older worker responding with just ARMED cancels an explicit request.
 Omit the option to retain the original handshake. The current test tool
-accepts whole seconds from 7 to 60. Hardware tests covered 7, 8, 9 and 12 seconds.
+accepts whole seconds from 7 to 60. Hardware tests covered 7, 8, 9, 12, 30 and 60 seconds.
 The saved clips are shorter because the camera takes time to start.
 
 Tested combinations include X5 360 PureVideo with X6 Front FreeFrame,
@@ -504,7 +504,7 @@ one period per camera, about 73 ms for 30 and 25 fps. A larger gap
 stops CSV creation. A smaller one cannot rule out sub-frame drift.
 The command leaves both playback speeds unchanged.
 
-Tests replayed 17 recorded pairs using selected frame indices to
+Tests replayed 18 recorded pairs using selected frame indices to
 check arithmetic and file handling. No known shared visual cue was
 available on the bench. Never substitute camera bookmark times.
 
@@ -700,3 +700,41 @@ back 5000 K. Both cameras returned to automatic white balance, their
 original exposure settings, five-second single timers and original
 video profiles. Photo-exposures.csv uses zero-based indices. Match it
 to Paired-series.csv by model and first_us, or subtract one from shot.
+
+## Validate the whole primary exposure record
+
+For normal video with `--measure`, the worker prints PRIMARY for record
+4 of the saved original. Require one exact field 24 anchor, then take
+one sample per encoded presentation frame. Reject an incomplete run,
+non-increasing timestamps, invalid shutter durations or deviations
+of half a frame or more from the track cadence. The leading and trailing
+counts identify samples excluded from the comparison. The last and
+maximum absolute errors compare exposure timestamps with the encoded
+timeline on the **same** camera. They do not measure cross-camera sync.
+
+With `--match-manual`, inspect both `first_second_ns` and `full_clip`
+in SHUTTER_CHECK. The latter checks the whole primary shutter range
+against the request and across cameras. Missing evidence leaves the
+whole-clip check unverified. The report makes no claim about sensor
+two, image brightness or the presence of a shared event.
+
+Replayed 10,713 encoded frames in takes 12–29. X5 PureVideo included
+27 extra samples before the first frame and four after the last. X5
+FreeFrame had 8 and 2 at 4K30, 7 and 1 at 4K25. X6 had none. Both
+1/25 s trials at 4K25 retained the 39.960 ms X5 and 33.333 ms X6
+reported shutter throughout. The tests below ran on 2026-12-13.
+
+* Take 29 ran for 60 s with X5 360 PureVideo 8K30 and X6 Front
+  FreeFrame 6K25. The originals had 1,750 frames per X5 eye and
+  1,463 on X6. Estimated overlap was 58.378580 s. The X5 timestamp
+  led by 12.420 ms. Bookmarks sent after 30 s landed 674.073 ms
+  apart on the estimated shared timeline. At the last exposure,
+  deviations from each file's own cadence were −856 and +246 µs.
+* Take 30 ran for 30 s on Front FreeFrame 4K25, manual ISO 200,
+  1/50 s and 5000 K, with X5 delayed 853169 µs. The estimated
+  difference was +69.888 ms. All 733 X5 and 720 X6 samples reported
+  20 ms. Treat this as a **timing-only trial**. The X6 HEVC stream
+  measured 134786 bits/s. All frames decoded, but each was black
+  at 128 × 128. In the same setup, X6 ISO 200 preview was uniform.
+  Raising ISO to 3200 or 6400 restored some variation. Both cameras
+  returned to the original settings and the saved clips remain on card.

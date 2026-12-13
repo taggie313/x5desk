@@ -459,6 +459,22 @@ class ManualPair(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             check(pair(good, "manual=640/16667 wb=5600"), True)
 
+    def test_whole_clip_shutter(self):
+        def clip(high=20000000, frames=200):
+            return ("SHUTTER first_second_ns=20000000\n"
+                    "CADENCE scale=2500 ticks=100 count=200 first_us=1000\n"
+                    f"PRIMARY frames={frames} leading=7 trailing=1 min_ns=20000000 "
+                    f"max_ns={high} last_error_us=-1 max_error_us=13\n")
+
+        def result(b):
+            return tool["check_shutters"]("manual=200/20000 fps=25", [clip(), b])
+        self.assertEqual(result(clip())["full_clip"], "consistent")
+        self.assertEqual(result(clip(33333000))["status"], "mismatch")
+        self.assertEqual(result(clip(33333000))["full_clip"], "mismatch")
+        for partial in (clip(frames=190), clip() + clip(), clip().replace("max_error_us=13",
+                                                                         "max_error_us=20000")):
+            self.assertEqual(result(partial)["full_clip"], "unverified")
+
     def test_saved_shutter_checks(self):
         def status(a, b):
             return tool["check_shutters"]("manual=200/40000 fps=25 wb=5000", [a, b])["status"]

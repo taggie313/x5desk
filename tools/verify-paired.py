@@ -107,6 +107,27 @@ def verify_stills(table):
     return count
 
 
+def verify_video_samples(rows, takes):
+    expected = {(take["take"], m): take["frames"][m] for take in takes for m in ("x5", "x6")}
+    count = 0
+    for row in rows:
+        key = int(row["take"]), row["camera"]
+        p = expected.pop(key, None)
+        require(p and p["first_frame_us"] == int(row["first_us"])
+                and p["frame_count"] == int(row["frames"])
+                and p["rate_num"] == int(row["rate_num"]) and p["rate_den"] == int(row["rate_den"]),
+                f"{key} missing, duplicate or mismatched video exposure summary")
+        peak = int(row["max_error_us"])
+        require(abs(int(row["last_error_us"])) <= peak
+                and 2 * peak * p["rate_num"] < 1_000_000 * p["rate_den"]
+                and min(int(row["leading"]), int(row["trailing"])) >= 0
+                and 0 < int(row["min_ns"]) <= int(row["max_ns"]) <= 1_000_000_000,
+                f"{key} invalid exposure bounds")
+        count += p["frame_count"]
+    require(not expected, "missing video exposure rows")
+    return count
+
+
 def verify(root):
     def table(name):
         with (root / name).open(encoding="utf-8", newline="") as f:
@@ -143,6 +164,8 @@ def verify(root):
     frames = table("Paired-frame-map.csv")
     marks = table("Paired-bookmarks.csv")
     takes = json.loads((root / "Paired-edit-points.json").read_text(encoding="utf-8"))["takes"]
+    if (root / "Video-exposures.csv").exists():
+        print(verify_video_samples(table("Video-exposures.csv"), takes), "encoded frames covered by exposure summaries")
     seen = set()
     nf = nm = 0
     for take in takes:

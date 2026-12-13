@@ -119,6 +119,96 @@ fn highlight_requires_supported_recording_and_stop_margin() {
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms))
 }
+// The record can include samples outside the encoded track. Only compare
+// a continuous run beginning exactly at field 24, using presentation order.
+#[derive(Debug, PartialEq)]
+struct ExposureSpan {
+    leading: usize,
+    trailing: usize,
+    low_ns: u64,
+    high_ns: u64,
+    last_error_us: i64,
+    max_error_us: u64,
+}
+
+fn exposure_span(
+    samples: &[media::insv::Exposure],
+    first: u64,
+    rate: (u32, u32, usize),
+) -> Option<ExposureSpan> {
+    let (scale, ticks, count) = rate;
+    if first == 0 || scale == 0 || ticks == 0 || count < 2 {
+        return None;
+    }
+    let leading = samples.iter().position(|e| e.t == first)?;
+    let frames = samples.get(leading..)?.get(..count)?;
+    if samples.iter().filter(|e| e.t == first).count() != 1 {
+        return None;
+    }
+    let mut span = ExposureSpan {
+        leading,
+        trailing: samples.len() - leading - count,
+        low_ns: u64::MAX,
+        high_ns: 0,
+        last_error_us: 0,
+        max_error_us: 0,
+    };
+    let mut previous = 0;
+    let period = 1e6 * f64::from(ticks) / f64::from(scale);
+    for (i, s) in frames.iter().enumerate() {
+        let error = s.t.checked_sub(first)? as f64 - i as f64 * period;
+        let ns = (1e9 * s.time).round();
+        if s.t <= previous || error.abs() >= period / 2. || !(1.0..=1e9).contains(&ns) {
+            return None;
+        }
+        previous = s.t;
+        span.low_ns = span.low_ns.min(ns as u64);
+        span.high_ns = span.high_ns.max(ns as u64);
+        span.last_error_us = error.round() as i64;
+        span.max_error_us = span.max_error_us.max(span.last_error_us.unsigned_abs());
+    }
+    Some(span)
+}
+
+fn primary_span(tr: &media::insv::Trailer, rate: (u32, u32, usize)) -> Option<ExposureSpan> {
+    use media::insv::{EXPOSURE, exposure};
+    let mut records = tr.recs.iter().filter(|r| r.kind == EXPOSURE);
+    let size = records.next()?.size as usize;
+    if records.next().is_some() || size % 16 != 0 || size > 16 * 1024 * 1024 {
+        return None;
+    }
+    let mut data = vec![];
+    tr.get(EXPOSURE, &mut data).ok()?;
+    exposure_span(&exposure(&data), tr.meta.first_frame, rate)
+}
+
+#[test]
+fn primary_cadence_needs_an_unbroken_run() {
+    use media::insv::Exposure;
+    let mut a = [1, 40001, 80002, 120000, 160001].map(|t| Exposure { t, time: 0.02 });
+    let measure = |v: &[Exposure]| exposure_span(v, 40001, (25, 1, 3));
+    a[3].time = 0.01;
+    assert_eq!(
+        measure(&a),
+        Some(ExposureSpan {
+            leading: 1,
+            trailing: 1,
+            low_ns: 10000000,
+            high_ns: 20000000,
+            max_error_us: 1,
+            last_error_us: -1
+        })
+    );
+    assert!(measure(&a[..3]).is_none());
+    for t in [40001, 60001, 100001, 120000] {
+        a[2].t = t;
+        assert!(measure(&a).is_none());
+    }
+    a[2].t = 80001;
+    a[2].time = f64::NAN;
+    assert!(measure(&a).is_none());
+}
+
 /// Only report a cadence for the complete, uncut presentation, including
 /// both eyes when present. Decode order can differ from display order.
 fn cadence(tracks: &[media::mp4::Track], movie_ts: u32) -> Option<(u32, u32, usize)> {
@@ -1109,11 +1199,30 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                     )?;
                     println!("HIGHLIGHT verified_in_file=true");
                 }
-                if let Some((scale, ticks, count)) = cadence(&mp.tracks, mp.timescale) {
+                let rate_info = cadence(&mp.tracks, mp.timescale);
+                if let Some((scale, ticks, count)) = rate_info {
                     println!(
                         "CADENCE scale={scale} ticks={ticks} count={count} first_us={}",
                         m.first_frame
                     );
+                }
+                if !lapse {
+                    if let Some(rate) = rate_info
+                        && let Some(span) = primary_span(&tr, rate)
+                    {
+                        println!(
+                            "PRIMARY frames={} leading={} trailing={} min_ns={} max_ns={} last_error_us={} max_error_us={}",
+                            rate.2,
+                            span.leading,
+                            span.trailing,
+                            span.low_ns,
+                            span.high_ns,
+                            span.last_error_us,
+                            span.max_error_us
+                        );
+                    } else {
+                        println!("PRIMARY unverified");
+                    }
                 }
                 let reading = cam::shutter::local(&tr);
                 if let Some(cam::shutter::Reading::FreeFrameFirstSecond(ms)) = reading {

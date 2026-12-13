@@ -257,7 +257,25 @@ def check_shutters(manual, outputs):
     if len(measured) == 2:
         mismatch |= abs(measured["x5"] - measured["x6"]) * 100 > target
     status = "mismatch" if mismatch else "consistent" if len(measured) == 2 else "unverified"
-    return dict(status=status, requested_ns=target, first_second_ns=measured)
+    ranges = {}
+    for model, text in zip(("x5", "x6"), outputs):
+        cadence = re.findall(CADENCE, text, re.M)
+        rows = re.findall(r"^PRIMARY frames=(\d+) leading=\d+ trailing=\d+ min_ns=(\d+) max_ns=(\d+) "
+                          r"last_error_us=-?\d+ max_error_us=(\d+)$", text, re.M)
+        if len(rows) != 1 or len(cadence) != 1:
+            continue
+        n, lo, hi, error = map(int, rows[0])
+        scale, ticks, frames, first = map(int, cadence[0])
+        if (scale and first and n == frames and n >= 2 and 0 < lo <= hi <= 1_000_000_000
+                and 2 * error * scale < ticks * 1_000_000):
+            ranges[model] = [lo, hi]
+    values = [t for bounds in ranges.values() for t in bounds]
+    outside = any(abs(t - target) * 100 > target + 50000 for t in values)
+    if len(ranges) == 2:
+        outside |= (max(values) - min(values)) * 100 > target
+    full = "mismatch" if outside else "consistent" if len(ranges) == 2 else "unverified"
+    return dict(status="mismatch" if outside else status, requested_ns=target, first_second_ns=measured,
+                full_clip=full, primary_range_ns=ranges)
 
 
 def cue_plan(log, indices):
@@ -590,7 +608,7 @@ def main():
                 audit = check_shutters(manual, outputs)
                 print("SHUTTER_CHECK", json.dumps(audit, sort_keys=True))
                 if audit["status"] == "mismatch":
-                    print("WARNING Saved shutter times differ. Verify the originals before editing.")
+                    print("WARNING Saved shutter times differ from the target or each other. Verify the originals before editing.")
             pair = alignment(outputs, args.x5_delay_us)
             if pair is None:
                 raise SystemExit("Recorded. Timing unavailable or unstable. Check alignment manually.")
