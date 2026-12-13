@@ -140,6 +140,15 @@ def close_workers(processes, committed):
                 proc.wait()
 
 
+def matched_manual(results):
+    """Require exactly one verified ISO/shutter (µs) per worker before scheduling."""
+    values = [re.findall(r"(?<!\S)manual=(?:200|400|800)/(?:5000|10000|20000)(?!\S)", ready)
+              for ready, _, _ in results]
+    if len(values) != 2 or len(values[0]) != 1 or values[0] != values[1]:
+        raise RuntimeError("No matching manual FreeFrame exposure. Pair cancelled.")
+    return values[0][0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "record", "preview", "photo"])
@@ -149,7 +158,11 @@ def main():
     parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
+    parser.add_argument("--match-manual", action="store_true",
+                        help="Require matching manual ISO and shutter on FreeFrame 4K30 MegaView")
     args = parser.parse_args()
+    if args.match_manual and args.action not in ("check", "record"):
+        parser.error("--match-manual requires check or record")
     if args.highlight_at is not None:
         if args.seconds is None:
             args.seconds = 7
@@ -177,11 +190,15 @@ def main():
             command = shlex.split(cmd)
             if not command:
                 raise ValueError(f"Missing {model} worker command")
+            if args.match_manual:
+                command.append("--match-manual")
             processes[model] = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                 start_new_session=True,
             )
         results = both(pool, processes, prepare, PREFLIGHT_SECONDS, "preflight")
+        if args.match_manual:
+            armed += " " + matched_manual(results)
         if args.action == "check":
             for model, (ready, rtt, _) in zip(processes, results):
                 print(model, ready, "min_rtt_us", rtt, flush=True)

@@ -313,3 +313,31 @@ dimensions despite identical menu resolution.
 
 The media clocks put X5 803,776 µs earlier. Trimming 24 X5 frames
 left an estimated 2,976 µs lead. This is specific to this pair.
+
+A second nine-second pair used Rear, ISO 200 and 1/50 s. Both saved
+MP4s measured 20 ms over the first second. X5 had 250 frames and X6
+234, both at 30000/1001. X5 led by 641,235 µs. Trimming 19 X5 frames
+left an estimated 7,268 µs lead. Neither estimate establishes optical
+synchronization. Both cameras returned to their original settings.
+
+### Require the same manual ISO and shutter
+
+Use the current worker on both hosts. Set each camera to FreeFrame
+4K30 landscape, MegaView, horizon on and Manual (Pro on X6). Select
+ISO 200, 400 or 800 and 1/200, 1/100 or 1/50 s. Lens choice can differ.
+Append the flag to the coordinator command, outside both worker strings.
+
+```sh
+python3 tools/dual-camera.py record --match-manual --seconds 9 \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5 --measure" \
+  --x6 "target/debug/examples/dual_usb x6 --measure"
+```
+
+Use `check --match-manual` without seconds for a read-only check.
+The coordinator passes the flag to each worker. Each must return
+the same `manual=ISO/shutter_microseconds` in READY. Before ARMED
+the worker re-reads the profile, checks that the settings remain
+valid and echoes the same value. A mismatch cancels before go.
+The check never writes a setting. It ran on the Rear pair above and
+rejected the restored X5 PureVideo and X6 Full Auto profiles. It
+does not compare white balance, scene brightness or color rendering.

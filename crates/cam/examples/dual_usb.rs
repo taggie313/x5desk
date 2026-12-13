@@ -205,6 +205,41 @@ fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64>
     Err("no new idle photo confirmed".into())
 }
 
+// This optional check never programs a camera. Full Auto on X5 can
+// remember both numeric axes, so program 3 is required on each host.
+fn manual_pair(c: &Camera, o: &pb::Settings) -> Result<String> {
+    use pb::Param::*;
+    check(
+        o.video_mode() == V::VideoSuper && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear),
+        "select single-lens FreeFrame",
+    )?;
+    let mut keys = vec![Resolution, Fov, Horizon, VideoExposure];
+    if c.is_x6() {
+        keys.push(ExposureControl);
+    }
+    let reply = c.params(&keys, pb::Profile::VideoSuper).wait()?;
+    check(
+        keys.iter().all(|k| reply.keys.contains(&(*k as i32))),
+        "missing FreeFrame setting",
+    )?;
+    let p = reply.params.ok_or("missing FreeFrame params")?;
+    let e = p.video_exposure.ok_or("missing exposure")?;
+    check(
+        p.resolution == 24
+            && p.fov == 14
+            && p.horizon == 1
+            && (!c.is_x6() || p.exposure_control == Some(2))
+            && e.program == 3
+            && link::x6::freeframe_exposure(e),
+        "select manual FreeFrame 4K30 MegaView with horizon on",
+    )?;
+    Ok(format!(
+        "manual={}/{}",
+        e.iso,
+        (e.shutter * 1_000_000.).round() as u32
+    ))
+}
+
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
@@ -251,6 +286,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         Ok(o)
     };
     let o = preflight()?;
+    let matched = std::env::args()
+        .any(|a| a == "--match-manual")
+        .then(|| manual_pair(c, &o))
+        .transpose()?;
     let photo = if o.photo_mode == pb::PhotoMode::PhotoSingle as i32 {
         Some(photo_params(c)?)
     } else {
@@ -333,12 +372,16 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             params.keys
         );
         println!(
-            " {:?} {:?} files={} free={} temp={}",
+            " {:?} {:?} files={} free={} temp={}{}",
             o.lens(),
             mode,
             before.len(),
             o.storage.as_ref().unwrap().free,
-            o.temp
+            o.temp,
+            matched
+                .as_ref()
+                .map(|v| format!(" {v}"))
+                .unwrap_or_default()
         );
     }
     io::stdout().flush()?;
@@ -385,6 +428,14 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         } else {
             None
         };
+        if let Some(expected) = &matched {
+            check(
+                action == "record" && manual_pair(c, &o)? == *expected,
+                "manual profile changed",
+            )?;
+            armed.push(' ');
+            armed.push_str(expected);
+        }
         let fresh = preflight()?;
         check(
             fresh.photo_mode == o.photo_mode

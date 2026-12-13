@@ -167,7 +167,13 @@ for line in sys.stdin:
                 tool["main"]()
             start.assert_not_called()
 
-    def record_pair(self, first, second, seconds, success, highlight=None):
+    def test_manual_pair_requires_fresh_confirmation(self):
+        ack = "ARMED seconds=9 manual=400/5000"
+        self.record_pair(ack, ack, 9, True, manual=True)
+        for other in ("ARMED seconds=9", "ARMED seconds=9 manual=400/20000"):
+            self.record_pair(ack, other, 9, False, manual=True)
+
+    def record_pair(self, first, second, seconds, success, highlight=None, manual=False):
         class Worker:
             def __init__(self, response):
                 self.stdout = io.StringIO(response)
@@ -179,6 +185,10 @@ for line in sys.stdin:
 
         workers = [Worker(reply + "\n" + clip(1000) if reply else "") for reply in (first, second)]
         argv = ["dual-camera.py", "record", "--x5", "a", "--x6", "b"]
+        ready = "READY"
+        if manual:
+            argv.append("--match-manual")
+            ready += " manual=400/5000"
         expected = []
         if seconds:
             argv += ["--seconds", str(seconds)]
@@ -189,7 +199,7 @@ for line in sys.stdin:
         def send(worker, msg):
             worker.sent.append(msg)
 
-        with patch.dict(tool["main"].__globals__, send=send, prepare=lambda _: ("READY", 1, 0)), \
+        with patch.dict(tool["main"].__globals__, send=send, prepare=lambda _: (ready, 1, 0)), \
              patch("sys.argv", argv), \
              patch("subprocess.Popen", side_effect=workers), patch("builtins.print"):
             if success:
@@ -200,6 +210,18 @@ for line in sys.stdin:
         for w in workers:
             self.assertEqual(w.sent[0].split()[2:], expected)
             self.assertEqual(w.sent[1:], ["go"] if success else [])
+
+
+class ManualPair(unittest.TestCase):
+    def test_require_equal_verified_manual_values(self):
+        check = tool["matched_manual"]
+        a = ("READY x5 manual=400/5000", 0, 0)
+        b = ("READY x6 manual=400/5000", 0, 0)
+        self.assertEqual(check([a, b]), "manual=400/5000")
+        for value in ["", "400/500", "400/50000", "400/10000", "800/5000",
+                      "400/5000 manual=400/5000"]:
+            with self.assertRaises(RuntimeError):
+                check([a, ("READY x6 manual=" + value, 0, 0)])
 
 
 if __name__ == "__main__":
