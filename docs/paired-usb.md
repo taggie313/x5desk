@@ -496,3 +496,14 @@ another shared event later in the recordings to check for drift.
 Tests replayed 17 recorded pairs using selected frame indices to
 check arithmetic and file handling. No known shared visual cue was
 available on the bench. Never substitute camera bookmark times.
+
+## Verify the numerical report offline
+
+In an extracted camera reference kit, run `python3 verify-paired.py`.
+In the repository run `python3 tools/verify-paired.py /path/to/report`.
+It checks the paired rows, recomputes available photo offsets, checks
+the edit trims against the measurements and rebuilds the frame and
+bookmark mappings. It also checks each frame difference against the
+faster track's half-frame bound. The tool needs Python 3 and the
+report files only. It cannot check the actual scene or camera clocks.
+Use the kit checksums separately for file integrity.
