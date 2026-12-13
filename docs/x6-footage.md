@@ -39,8 +39,8 @@ the calibration; it flags the guard in other metadata fields:
 | #164 | 4 | 3 | – |
 
 #68 tracks the guard in all three files (*guess*: the guard type, 5 = premium). #18 does not (it is 1 in the guards-off
-photo). #104 and #164 may be settings that changed between the two takes. x5desk has no guard correction; Insta360's
-own software presumably applies one from #68.
+photo). #104 and #164 may be settings that changed between the two takes. The original measurements used uncorrected calibration.
+See the later still-photo validation below for the limited correction now applied.
 
 ## In the app
 
@@ -82,7 +82,7 @@ On v1.4.165 with premium guards installed, 12 dual-stream originals and
 one InstaFrame MP4 reported #68 = 5. The Library displays this recorded
 setting for X6 originals, with explicit 0 as off and unknown codes retained.
 A missing field leaves the row hidden. The field does not establish what
-is mounted now and does not change stitching.
+is mounted now. These video observations predate the still-photo correction below.
 
 ### Guard codes before download
 
@@ -95,3 +95,58 @@ card. Codes 3, 4 and 6 appeared outside the model-confirmed X6 subset.
 The normal Library details and search details share the guard and measured
 bitrate rows. Bitrate requires a local original. The guard row also works
 directly from USB album metadata or an original on a mounted card.
+
+## Premium guards on still photos
+
+On 2026-12-13 the viewer and panorama exporter gained a correction for
+dual-fisheye stills with all of the following metadata. Require X6 model,
+firmware v1.4.165, category 2, guard field 68 equal to 5, lens type 193
+and v6 calibration with a 7744-pixel side. Keep other files unchanged,
+including video, proxies, in-camera panoramas and missing guard tags.
+
+The camera thumbnails have different initial headings even on one camera.
+Align longitude separately for each image. Do not bake a constant heading
+offset into the stitch. After aligning features on the sphere, the bare
+X6 sample had median angular disagreement of 0.19°. Guarded photos had
+1.06° to 1.21°. Median radial error rose from about 0.1° near the optical
+axis to 2.6° near the seam on the fitting sample.
+
+For one full-size guarded still, match SIFT features in the desktop
+panorama and the camera NV12 thumbnail. Fit a rigid rotation robustly on
+unit rays, then compare angles to the nearer lens axis. Estimate the two
+projection changes from the radial differences in 10° bands. The rounded
+fit scales both focal lengths by 1.018 and adds 0.056 to the first radial
+coefficient of each lens. The 192° mask limits the projected image circle
+to roughly its original radius. This mask is an implementation detail.
+The fit is empirical and has been checked on one camera body.
+
+### Still photo checks
+
+Using the existing real_insp test, the mean absolute luma differences
+below compare a 2048 × 1024 desktop GPano export against the embedded
+2560 × 1280 thumbnail, with the best longitude shift for each file.
+Values are on a 0–255 scale. All corrected exports passed the same
+thresholds, including the sample that failed previously.
+
+| Sample | Before | After |
+|---|---:|---:|
+| Guarded X6, fitting image | 14.11 | 5.69 |
+| Guarded X6, separate tilted scene | 20.70 | 17.06 |
+| Guarded X6, 7776 × 3888 | 14.74 | 6.21 |
+| Guarded X6, interval photo | 14.39 | 5.99 |
+| Guarded X6, timed sequence | 16.59 | 9.78 |
+| Guarded X6, paired shutter | 16.27 | 9.63 |
+| Bare X6, v1.3.59 | 8.34 | 8.34 |
+| Bare X5, v1.14.21 | 13.31 | 13.31 |
+
+The two bare-camera comparisons were byte-identical before and after
+at this resolution. Guarded median feature disagreement fell to
+0.14°–0.20°. These are comparisons to the camera's rendering. The
+thumbnail is not an optical reference. Several photos share a scene.
+Guard fit, near-field parallax and results across bodies need more
+testing. Keep guard metadata accurate at capture time.
+
+To check an original locally, set `X5DESK_INSP` to its path and run
+`cargo test -p app --bin x5desk export::tests::real_insp -- --nocapture`.
+Check for the viewer dimensions and comparison line in the output.
+The same test verifies full-resolution export and a 960 × 540 view.
