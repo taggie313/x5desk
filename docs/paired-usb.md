@@ -1,0 +1,116 @@
+# Paired USB recording and preview
+
+Tested 2026-12-13 on X5 v1.14.21 and X6 v1.4.165. This experiment
+runs outside the desktop UI. Each host owns a single USB session.
+The coordinator uses pipes and an existing SSH connection. It does
+not open a network listener, set camera clocks or modify profiles.
+
+## Run a pair
+
+Build on each host, or copy a compatible executable to the second host.
+Use a private directory and verify the binary matches. With both cameras
+in Control with Android, close other camera clients. This example assumes
+an SSH alias named bluefin, a staged X5 binary in its home directory
+and a local X6. Replace the host and paths as appropriate.
+
+```sh
+cargo build -p cam --example dual_usb
+python3 tools/dual-camera.py preview \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5" \
+  --x6 "target/debug/examples/dual_usb x6"
+python3 tools/dual-camera.py record \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5 --measure" \
+  --x6 "target/debug/examples/dual_usb x6 --measure"
+```
+
+Preview collects about six seconds of packet statistics. Record schedules
+a seven-second start-to-stop interval in the active video modes. Tested
+combinations were X5 360 PureVideo with X6 Front FreeFrame and both in
+360 standard Video. InstaFrame supports preview statistics only.
+Each recording leaves the original and proxy on the camera. Optional
+`--measure` downloads the new main file to a temporary directory on its
+own host, checks its trailer and video tracks, reports transfer speed,
+bitrate and available shutter readings, then removes the temporary copy.
+A forced process exit can leave a temporary copy behind.
+
+## Timing
+
+1. Check firmware, lens, idle state, power and storage. Match host roles.
+2. Estimate each monotonic clock offset from the shortest of 20 round trips.
+   Reject a minimum over 20 ms. Schedule 2.5 seconds ahead. An optional
+   signed `--x5-delay-us` moves both X5 commands by up to one second.
+3. Each worker samples media clock 29 and rechecks camera state. Both
+   must arm before the coordinator sends go. There is no atomic guarantee
+   across hosts. After go each worker schedules its own stop, checks idle
+   and verifies the new URI. Check both cameras after any interruption.
+4. Read INSV metadata field 24 in microseconds and compare it with the
+   media clock sampled before and after capture. Average the two estimates
+   and account for the requested delay. Discard results with missing data,
+   round trips over 20 ms, clock disagreement over 20 ms or no overlap.
+5. Positive `x5_minus_x6_us` means X5 started later. Remove the indicated
+   lead from the earlier clip, then use up to `overlap_us` from each.
+   The interval uses reported duration and, when measured, the shortest
+   video track. Round trims to actual frame boundaries in the editor.
+
+These estimates assume shared time bases within each camera. No common
+flash or audio marker established optical alignment. Scheduling accuracy
+does not imply frame lock. The X5 started about 491 ms earlier on the
+first matched 4K30 run. Delaying it by 490 ms on a repeat placed it
+about 992 ms later. Leave compensation at zero unless actively testing.
+For the final mixed take the estimate was 240 ms of X6 lead and 5.338 s
+of overlap. Use a common visible or audible cue for critical work.
+
+## Measured behavior
+
+Eleven paired takes produced 22 new album paths per camera. Ten pairs
+were downloaded and parsed. Eight passed timing checks. The initial take
+predated media-clock sampling and two later takes exceeded the clock
+round-trip limit. The final read confirmed X5 Both PureVideo, X6 Front
+FreeFrame and both idle. The profile experiments below used separate
+test runs with restoration checks. The paired CLI keeps the current mode.
+
+| 360 standard 4K30 | X5 video Mbps | X6 video Mbps |
+|---|---:|---:|
+| Normal, HDR preference off | 42.20 | 62.23 |
+| Normal, HDR preference on | 42.22 | 63.00 |
+| I-Log | 63.32 | 81.51 |
+
+Each file had two 1920 × 1920 video tracks. Bitrates sum video sample
+bytes over each track's duration. X5 I-Log used flag 72 and HDR on.
+X6 used color 35 = 2 with HDR off. The HDR flag does not establish
+tone mapping or a delivery transfer function. An X5 field 32 request
+of 10,485,760 bps returned no value and yielded 42.01 Mbps. Reset to
+zero was acknowledged and the profile matched its snapshot. The X6
+client rejected this experiment locally. Its paired 62.44 Mbps result
+is a baseline. See the earlier [X6 tests](x6-protocol.md) for advisory
+writes at 8K50. No manual bitrate control is claimed.
+
+X5 field 61 values 1 and 2 both selected Adaptive and produced two
+shutter records at about 30 ms each. Value 0 with Full Auto produced
+one. PureVideo showed about 19.99 and 9.99 ms. X6 standard Auto showed
+16.66 and 8.33 ms. Independent manual values remain unverified.
+X5 without guards reported field 68 = 0. X6 with premium guards reported
+5. Interpret codes per recorded model. Neither camera reported a remote.
+Single-connection USB downloads measured 17.50–18.11 MB/s on X5 and
+15.99–17.48 MB/s on X6. Camera files were retained.
+
+## InstaFrame
+
+The final ordinary previews delivered 2656 × 1328 on X5 and 1280 × 720
+on X6 at about 30 packets/s. Time to first packet was 137 and 359 ms
+respectively. Display latency was not measured. InstaFrame delivered
+1664 × 832 and 1920 × 960 at about 30 packets/s and added kind 0x83.
+Its 72-byte payload begins with a little-endian u64 matching the outer
+timestamp in milliseconds. The next two little-endian u32 words were
+(0, 0) on X5 and (6, 0) on X6. Keep their semantics open. In the final
+check 170 of 170 X5 and 165 of 180 X6 timestamps matched video packets.
+Join by timestamp, never by arrival order. No verified subject-selection
+command or lock indicator emerged. A controlled lock and release with a
+moving subject is still needed.
+
+## Offline tests
+
+```sh
+python3 tools/test_dual_camera.py
+cargo test -p cam --example dual_usb
+```

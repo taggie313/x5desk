@@ -1,0 +1,59 @@
+"""Offline tests for paired USB timing and cancellation."""
+from pathlib import Path
+import io
+import runpy
+import unittest
+from unittest.mock import patch
+
+tool = runpy.run_path(str(Path(__file__).with_name("dual-camera.py")))
+alignment = tool["alignment"]
+
+
+def clip(start, drift=0, duration=5000):
+    return (f"MEDIA rtt_us=7000/7900\nMETA ms={duration} fps=30\n"
+            f"FIRST relative_us={start} post_us={start + drift}\n")
+
+
+class Timing(unittest.TestCase):
+    def test_earlier_x6(self):
+        result = alignment([clip(1700000, 2000), clip(1200000)], 0)
+        self.assertEqual(result, dict(x5_minus_x6_us=501000, x5_trim_us=0,
+                                      x6_trim_us=501000, overlap_us=4499000))
+
+    def test_signed_delay_and_shorter_video_track(self):
+        result = alignment([clip(1500000) + "TRACK 1920x1920 frames=123 secs=4.1",
+                            clip(1500000)], -100000)
+        self.assertEqual(result["x5_trim_us"], 100000)
+        self.assertEqual(result["overlap_us"], 4000000)
+        self.assertEqual(alignment([clip(1000), clip(1000)], 300)["x6_trim_us"], 300)
+
+    def test_reject_unreliable_or_missing_clock_and_disjoint_clips(self):
+        for bad in ("", clip(-1), clip(100, 20001), clip(100).replace("7000", "30000"),
+                    clip(6000000), clip(100, duration=0)):
+            self.assertIsNone(alignment([clip(100), bad], 0))
+
+    def test_no_commit_if_other_worker_fails(self):
+        class Worker:
+            def __init__(self, response):
+                self.stdout = io.StringIO(response)
+                self.stdin = io.StringIO()
+                self.sent = []
+
+            def wait(self):
+                return 0
+
+        workers = [Worker("ARMED\n"), Worker("")]
+        def send(worker, msg):
+            worker.sent.append(msg)
+
+        with patch.dict(tool["main"].__globals__, send=send, prepare=lambda _: ("READY", 1, 0)), \
+             patch("sys.argv", ["dual-camera.py", "record", "--x5", "a", "--x6", "b"]), \
+             patch("subprocess.Popen", side_effect=workers), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "could not arm"):
+                tool["main"]()
+        for w in workers:
+            self.assertNotIn("go", w.sent)
+
+
+if __name__ == "__main__":
+    unittest.main()

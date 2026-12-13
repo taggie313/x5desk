@@ -103,3 +103,6 @@ last 30 INSV paths in lexical order. No file names or serial numbers are
 printed. No recording, mode change or clock sync is requested. A successful
 run ends with an idle camera and unchanged mode and storage readings.
 Verified on X5 v1.14.21 and X6 v1.4.165 with four originals per host.
+
+See [paired USB recording and preview](paired-usb.md) for the two-host
+coordinator, trim estimates, 4K30 results and InstaFrame packet layout.

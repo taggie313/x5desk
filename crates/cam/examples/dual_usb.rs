@@ -1,0 +1,407 @@
+//! One USB host per process. See tools/dual-camera.py.
+use link::{
+    Camera,
+    pb::{self, CaptureState as C, RecordMode as R, Setting::*, VideoMode as V},
+};
+use std::{
+    io::{self, BufRead, Write},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+fn check(ok: bool, msg: &str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(msg.to_owned().into())
+    }
+}
+fn pause(ms: u64) {
+    sleep(Duration::from_millis(ms))
+}
+/// Observed InstaFrame 0x83 layout. Keep the two words opaque until a
+/// controlled target-selection test establishes what they mean.
+fn frame_header(ts: u64, data: &[u8]) -> Option<(u32, u32)> {
+    if data.len() != 72 || u64::from_le_bytes(data[..8].try_into().ok()?) != ts {
+        return None;
+    }
+    Some((
+        u32::from_le_bytes(data[8..12].try_into().ok()?),
+        u32::from_le_bytes(data[12..16].try_into().ok()?),
+    ))
+}
+
+fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
+    let epoch = Instant::now();
+    let us = || epoch.elapsed().as_micros() as u64;
+    let wait = |at: u64| {
+        while let Some(left) = at.checked_sub(us()) {
+            if left > 1500 {
+                sleep(Duration::from_micros((left - 1000).min(20000)))
+            } else {
+                std::hint::spin_loop()
+            }
+        }
+    };
+    let read = || {
+        c.settings(&[
+            Model, Firmware, Lens, VideoMode, PhotoMode, Battery, Storage, Temp, Stitching,
+        ])
+        .wait()
+    };
+    let idle = || check(c.capture_status().wait()?.state == 0, "not idle");
+    let list = || c.files(pb::Media::VideoPhoto, pb::Volume::Camera).wait();
+    let preflight = || -> Result<_> {
+        idle()?;
+        let o = read()?;
+        check(
+            if c.is_x6() {
+                o.model == "Insta360 X6" && o.firmware == "v1.4.165"
+            } else {
+                o.model == "Insta360 X5" && o.firmware == "v1.14.21"
+            },
+            "firmware",
+        )?;
+        check(
+            o.battery.as_ref().is_some_and(|b| b.level > 30)
+                && o.temp < 50
+                && !o.stitching
+                && o.storage.as_ref().is_some_and(|s| s.free > 5_000_000_000)
+                && o.photo_mode == 100
+                && o.lens == c.active_sensor().wait()?.device,
+            "preflight",
+        )?;
+        Ok(o)
+    };
+    let o = preflight()?;
+    let (mode, state) = match o.video_mode() {
+        V::VideoGimbal => (R::Gimbal, C::GimbalRecording),
+        V::VideoNormal => (R::Normal, C::Recording),
+        V::VideoSuper => (R::Super, C::SuperRecording),
+        V::VideoPure => (R::Pure, C::PureRecording),
+        _ => return Err("unsupported recording mode".into()),
+    };
+    let before = list()?;
+    let clock = || -> Result<(u64, i64)> {
+        let mut best = (u64::MAX, 0);
+        for i in 0..20 {
+            if i >= 7 && best.0 <= 12_000 {
+                break;
+            }
+            let a = us();
+            let t = c.settings(&[MediaClock]).wait()?.media_clock;
+            let b = us();
+            if t > 0 && b - a < best.0 {
+                best = (b - a, ((a + b) / 2) as i64 - t * 1000);
+            }
+        }
+        check(best.0 != u64::MAX, "media clock unavailable")?;
+        Ok(best)
+    };
+    let accessory = c.settings(&[RemoteVersion, RemoteType]).wait()?;
+    use pb::{Param as P, Profile as F};
+    let profile = match mode {
+        R::Gimbal => F::VideoGimbal,
+        R::Pure => F::VideoPure,
+        R::Super => F::VideoSuper,
+        _ => F::VideoNormal,
+    };
+    let params = c
+        .params(
+            &[
+                P::Resolution,
+                P::ColorMode,
+                P::Hdr,
+                P::Bitrate,
+                P::LensExposure,
+                P::Log,
+                P::VideoExposure,
+            ],
+            profile,
+        )
+        .wait()?;
+    let p = params.params.ok_or("no params")?;
+    print!(
+        "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
+        if c.is_x6() { "x6" } else { "x5" },
+        accessory.remote_type,
+        accessory.remote_version.is_some(),
+        p.resolution,
+        p.color_mode,
+        p.hdr,
+        p.bitrate,
+        p.lens_exposure,
+        p.log,
+        params.keys
+    );
+    println!(
+        " {:?} {:?} files={} free={} temp={}",
+        o.lens(),
+        mode,
+        before.len(),
+        o.storage.as_ref().unwrap().free,
+        o.temp
+    );
+    io::stdout().flush()?;
+    let mut lines = io::stdin().lock().lines();
+    while let Some(line) = lines.next() {
+        let line = line?;
+        if line == "ping" {
+            println!("{}", us());
+            io::stdout().flush()?;
+            continue;
+        }
+        let mut args = line.split_whitespace();
+        let action = args.next().ok_or("action")?;
+        let at = args.next().ok_or("deadline")?.parse::<u64>()?;
+        check(
+            action == "preview" || (action == "record" && mode != R::Gimbal),
+            "unsupported action for mode",
+        )?;
+        let initial = clock()?;
+        let fresh = preflight()?;
+        check(
+            fresh.video_mode == o.video_mode && fresh.lens == o.lens && fresh.storage == o.storage,
+            "state changed",
+        )?;
+        check(
+            (100_000..=8_000_000).contains(&at.saturating_sub(us())),
+            "deadline missed",
+        )?;
+        println!("ARMED");
+        io::stdout().flush()?;
+        if lines.next().transpose()?.as_deref() != Some("go") {
+            return Err("cancelled".into());
+        }
+        wait(at);
+        let start = us();
+        check(start - at < 50_000, "late wake")?;
+        if action == "preview" {
+            let mut first = None;
+            let mut times = vec![];
+            let mut bytes = 0;
+            let mut kinds = std::collections::BTreeMap::new();
+            let mut dims = None;
+            let mut packets = std::collections::BTreeSet::new();
+            let mut headers = std::collections::BTreeSet::new();
+            let mut unknown = 0;
+            let mut video = std::collections::BTreeSet::new();
+            match c.live_start().wait() {
+                Err(link::Error::Status(500, _)) if c.is_x6() => {
+                    pause(1800);
+                    c.live_start().wait()?
+                }
+                Err(link::Error::Timeout) if c.is_x6() => {
+                    c.live_stop().wait()?;
+                    pause(500);
+                    c.live_start().wait()?
+                }
+                r => r?,
+            }
+            while us() < at + 6_000_000 {
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(link::Event::Frame(f)) => {
+                        *kinds.entry(f.kind).or_insert(0usize) += 1;
+                        if f.kind == 0x83 {
+                            if let Some(header) = frame_header(f.ts, &f.data) {
+                                headers.insert(header);
+                                packets.insert(f.ts);
+                            } else {
+                                unknown += 1;
+                            }
+                        } else if f.kind == link::stream::VIDEO {
+                            video.insert(f.ts);
+                            first.get_or_insert(
+                                f.at.saturating_duration_since(epoch)
+                                    .as_micros()
+                                    .saturating_sub(at as u128),
+                            );
+                            if !times.is_empty() {
+                                bytes += f.data.len();
+                            }
+                            times.push(f.at);
+                        }
+                    }
+                    Ok(link::Event::Note(link::Note::Live(v))) => {
+                        dims = Some((v.width, v.height, v.fps))
+                    }
+                    Ok(link::Event::Closed(e)) => return Err(e.into()),
+                    _ => {}
+                }
+            }
+            c.live_stop().wait()?;
+            idle()?;
+            check(times.len() > 1, "no preview")?;
+            if !packets.is_empty() || unknown != 0 {
+                let matched = packets.intersection(&video).count();
+                println!(
+                    "EXTRA83 valid={} unmatched={} unknown={unknown} headers={headers:?}",
+                    packets.len(),
+                    packets.len() - matched
+                );
+            }
+            let span = times.last().unwrap().duration_since(times[0]).as_secs_f64();
+            println!(
+                "PREVIEW first_packet_us={first:?} dims={dims:?} fps={:.2} mbps={:.2} kinds={kinds:x?}",
+                (times.len() - 1) as f64 / span,
+                bytes as f64 * 8e-6 / span
+            );
+            return Ok(());
+        }
+
+        // Do not write to stdout until stopped, even if the coordinator disconnects.
+        let ack = c.start_capture(mode).wait();
+        let ack_at = us();
+        wait(at + 3_000_000);
+        let active = c.capture_status().wait();
+        wait(at + 7_000_000);
+        let stop = us();
+        let mut file = if ack.is_ok() || active.as_ref().is_ok_and(|s| s.state == state as i32) {
+            c.stop_capture(mode).wait()
+        } else {
+            Err(link::Error::Changed)
+        };
+        let stop_ack = us();
+        pause(1800);
+        let mut after = c
+            .capture_status()
+            .wait()
+            .or_else(|_| c.capture_status().wait())?;
+        if after.state == state as i32 {
+            pause(1300);
+            let again = c.capture_status().wait()?;
+            if again.state == after.state && again.elapsed > after.elapsed {
+                file = c.stop_capture(mode).wait();
+                pause(2500);
+                after = c.capture_status().wait()?;
+            }
+        }
+        for _ in 0..24 {
+            if after.state == 0 {
+                break;
+            }
+            pause(500);
+            after = c.capture_status().wait()?;
+        }
+        println!(
+            "TIMING start={} ack={} stop={} stop_ack={} active={:?} idle={}",
+            start - at,
+            ack_at - at,
+            stop - at - 7_000_000,
+            stop_ack - at - 7_000_000,
+            active.as_ref().map(|s| s.state),
+            after.state == 0
+        );
+        check(after.state == 0, "check camera recording state")?;
+        ack?;
+        check(active?.state == state as i32, "unexpected state")?;
+        let uri = file?.uri;
+        let files = list()?;
+        check(
+            !uri.is_empty() && !before.contains(&uri) && files.contains(&uri),
+            "missing new clip",
+        )?;
+        let end = read()?;
+        let post = clock()?;
+        println!(
+            "MEDIA rtt_us={}/{} drift_us={}",
+            initial.0,
+            post.0,
+            post.1 - initial.1
+        );
+        check(
+            (o.lens, o.video_mode) == (end.lens, end.video_mode),
+            "mode changed",
+        )?;
+        println!(
+            "SAVED additions={} mode_unchanged=true",
+            files.iter().filter(|f| !before.contains(f)).count()
+        );
+        let raw = c.file_extra(&uri, 1).wait()?;
+        let m = media::insv::Meta::parse(&raw);
+        check(
+            m.camera == o.model && m.duration_ms > 0,
+            "invalid clip metadata",
+        )?;
+        println!(
+            "META ms={} fps={} frames={} guard={:?}",
+            m.duration_ms, m.fps, m.frames, m.guard_code
+        );
+        if m.first_frame > 0 {
+            println!(
+                "FIRST relative_us={} post_us={}",
+                m.first_frame as i64 + initial.1 - at as i64,
+                m.first_frame as i64 + post.1 - at as i64
+            );
+        }
+        if std::env::args().any(|a| a == "--measure") {
+            let dir = std::env::temp_dir().join(format!("dual-usb-{}", std::process::id()));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(&dir)?;
+            let path = dir.join("take.insv");
+            let begin = Instant::now();
+            let measured = (|| -> Result<()> {
+                c.download(&uri, &path, 1).done.wait()?;
+                let dt = begin.elapsed().as_secs_f64();
+                let size = path.metadata()?.len();
+                let mp = media::mp4::Mp4::open(&path)?;
+                let rate = mp.video_mbps().ok_or("missing video rate")?;
+                for t in mp.tracks.iter().filter(|t| &t.handler == b"vide") {
+                    check(t.secs() > 0. && !t.samples.is_empty(), "empty track")?;
+
+                    println!(
+                        "TRACK {}x{} frames={} secs={:.6}",
+                        t.width,
+                        t.height,
+                        t.samples.len(),
+                        t.secs()
+                    );
+                }
+                let tr = media::insv::Trailer::open(&path)?;
+                check(
+                    tr.meta.first_frame == m.first_frame && rate > 0.,
+                    "file mismatch",
+                )?;
+                println!(
+                    "MEASURE bytes={size} MBps={:.2} video_mbps={rate:.2} shutters={:?}",
+                    size as f64 * 1e-6 / dt,
+                    cam::shutter::local(&tr)
+                );
+                Ok(())
+            })();
+            if path.exists() {
+                std::fs::remove_file(&path)?;
+            }
+            std::fs::remove_dir(&dir)?;
+            measured?;
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let (c, rx) = match std::env::args().nth(1).as_deref() {
+        Some("x5") => Camera::usb(),
+        Some("x6") => Camera::x6_usb(),
+        _ => return Err("expected x5 or x6".into()),
+    }
+    .wait()?;
+    let result = run(&c, &rx);
+    let close = c.close().wait();
+    result?;
+    Ok(close?)
+}
+#[test]
+fn instaframe_header_requires_exact_length_and_clock() {
+    let mut data = [0u8; 72];
+    data[..8].copy_from_slice(&57359818u64.to_le_bytes());
+    data[8] = 6;
+    assert_eq!(frame_header(57359818, &data), Some((6, 0)));
+    assert!(frame_header(57359819, &data).is_none());
+    assert!(frame_header(57359818, &data[..71]).is_none());
+}
