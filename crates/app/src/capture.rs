@@ -1528,7 +1528,7 @@ impl Capture {
         if r.sl == Slot::Shutter
             && self.st.x6
             && self.st.mode.as_deref() == Some("VIDEO_SUPER")
-            && self.st.po.resolution == 48
+            && matches!(self.st.po.resolution, 48 | 418)
             && self
                 .st
                 .po
@@ -1537,7 +1537,7 @@ impl Capture {
         {
             viewer::text(
                 ui,
-                "At 1/25, X6 4K25 recorded about 1/30 on both lenses. Try 1/50.",
+                "At 1/25, X6 4K25 and 6K25 recorded about 1/30. Try 1/50.",
                 12.,
                 AMBER,
             );

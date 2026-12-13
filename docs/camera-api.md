@@ -124,8 +124,9 @@ nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
 representation. Require the ISO and program to match exactly.
 Check the active shutter before increasing the frame rate.
 
-**Recorded exception** — At 4K25, X6 read back 1/25 on each lens
-and saved shutter metadata of 33.333 ms. X5 reported 39.960 ms.
+**Recorded exception** — X6 read back 1/25 on either 4K25 lens and
+Front 6K25. All three saved 33.333 ms in the first second. See
+[recorded values by rate](x6-protocol.md#recorded-freeframe-shutter-at-the-frame-period). X5 reported 39.960 ms.
 At 1/50 both lenses on both cameras reported 20 ms. See the
 [paired verification procedure](paired-usb.md#verify-the-shutter-in-both-recordings).
 

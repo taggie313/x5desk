@@ -1151,3 +1151,27 @@ The Capture worker independently switched to Manual on each lens at
 selected 5000 K before restoring automatic white balance. Independent
 reads agreed, including 0.016666667 s at 60 fps. The worker excluded
 1/40 at both rates and 1/50 at 60 fps. These checks were idle.
+
+### Recorded FreeFrame shutter at the frame period
+
+On 2026-12-13 we set ISO 200, 5000 K, MegaView, horizon on and
+Manual on the X6. A separate idle profile read confirmed each
+setting before recording. The measurement is the median shutter
+time in the first second of exposure metadata starting at the
+first video frame. It is not an optical measurement.
+
+| Profile | Lens | Requested | Recorded ms | Difference | Video rate | Frames |
+|---|---|---|---:|---:|---:|---:|
+| 4K25 | Front | 1/25 | 33.333 | −16.67% | 25 | 188 |
+| 4K25 | Rear | 1/25 | 33.333 | −16.67% | 25 | 191 |
+| 4K30 | Front | 1/30 | 33.118176 | −0.65% | 30000/1001 | 172 |
+| 4K50 | Front | 1/50 | 19.744 | −1.28% | 50 | 293 |
+| 4K60 | Front | 1/60 | 16.437777 | −1.37% | 60000/1001 | 347 |
+| 6K25 | Front | 1/25 | 33.333 | −16.67% | 25 | 140 |
+| 6K30 | Front | 1/30 | 33.086788 | −0.74% | 30000/1001 | 172 |
+
+At 4K25 both lenses returned exactly 20 ms with a 1/50 request.
+The warning in Capture leaves the 1/25 menu choice available.
+Changing the requested value silently would make settings readback
+misleading. The measurements came from one firmware version and
+do not establish why the times differed.
