@@ -507,3 +507,54 @@ bookmark mappings. It also checks each frame difference against the
 faster track's half-frame bound. The tool needs Python 3 and the
 report files only. It cannot check the actual scene or camera clocks.
 Use the kit checksums separately for file integrity.
+
+## Paired 360° timelapse
+
+Select 360 Timelapse, 8K30 (167) and two-second spacing on both.
+Leave duration, speed and output zero. Use the current worker on
+each host. Run the following for a 30-second command interval.
+
+```sh
+python3 tools/dual-camera.py timelapse --seconds 30 \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5" \
+  --x6 "target/debug/examples/dual_usb x6"
+```
+
+For five-second spacing on both select `--seconds 60`. The coordinator
+requires the same interval and duration from both workers before go.
+It adds `--measure` to download each new original temporarily on its
+own host. Keep USB and both workers connected through the desktop stop.
+There is no device-side stop timer. Each host keeps its own deadline.
+The tool leaves settings alone and keeps media on the cameras.
+
+After stop the X5 sometimes returns an empty path. Allow up to five
+extra seconds for the album and require exactly one new INSV. A
+nonempty conflicting reply fails. Verify group kind 2, stream 4,
+3840 × 3840 sensor size, first timestamp, lens and profile.
+Count the actual frames of each eye because X5 metadata field 40
+can be zero. Compare the two frame counts against each other and
+against record 4 timestamps starting at field 24. `regular` requires
+one sample per output frame, the first within 100 µs of field 24,
+and gaps within 20 ms of the configured interval.
+
+| Desktop interval | Spacing | X5 exposure | X5 frames per eye | X6 frames per eye |
+|---|---|---|---:|---:|
+| 30 s | 2 s | Full Auto | 8 | 14 |
+| 60 s | 5 s | Full Auto | 9 | 11 |
+| 30 s | 2 s | Manual ISO 6400, 1/100 | 14 | 12 |
+
+These trials used X5 v1.14.21 and X6 v1.4.165 on 2026-12-13.
+The first X5 original was inspected after reconnecting. The next
+two runs resolved the saved files automatically. The second X5 stop
+returned an empty path, the third returned the original. All restored
+the original shooting profiles, intervals and exposure.
+
+The X5 Full Auto shutter was about 1 s in a dark scene. Its
+exposure records were spaced 1.6 s apart at both interval settings.
+In Manual the record contained 300 samples at about 100 ms spacing
+for 14 encoded frames. On X6 the samples matched the encoded count
+but the gap between samples four and five spanned two intervals in
+all three trials. The evidence cannot establish which pictures match.
+`TIMELAPSE_CLOCK` compares first timestamps only. Do not apply a
+normal video frame map to accelerated playback or infer one-to-one
+alignment from equal spacing settings.

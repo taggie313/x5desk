@@ -19,6 +19,13 @@ fn check(ok: bool, msg: &str) -> Result<()> {
 // An explicit interval must be echoed before the coordinator sends go.
 // Preserve the two-word request and bare ARMED response for older clients.
 fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
+    if action == "timelapse" {
+        return match seconds {
+            Some("30") => Ok((30_000_000, "ARMED seconds=30 interval_ms=2000".into())),
+            Some("60") => Ok((60_000_000, "ARMED seconds=60 interval_ms=5000".into())),
+            _ => Err("unsupported timelapse interval".into()),
+        };
+    }
     let Some(seconds) = seconds else {
         return Ok((7_000_000, "ARMED".into()));
     };
@@ -36,6 +43,13 @@ fn bounded_recording_interval() {
         interval("record", None).unwrap(),
         (7_000_000, "ARMED".into())
     );
+    assert_eq!(
+        interval("timelapse", Some("30")).unwrap(),
+        (30_000_000, "ARMED seconds=30 interval_ms=2000".into())
+    );
+    for arg in [None, Some("7"), Some("31")] {
+        assert!(interval("timelapse", arg).is_err());
+    }
     for n in [7, 12, 60] {
         assert_eq!(
             interval("record", Some(&n.to_string())).unwrap(),
@@ -253,6 +267,35 @@ fn manual_pair(c: &Camera, o: &pb::Settings, wb: bool) -> Result<String> {
     Ok(token)
 }
 
+// X5 can acknowledge STOP_LAPSE with an empty URI. Accept only a
+// unique new main file and still check its trailer, lens and profile.
+fn lapse_original<'a>(before: &[String], files: &'a [String], reply: &str) -> Result<&'a str> {
+    let mut added = files
+        .iter()
+        .filter(|f| !before.contains(f) && f.to_ascii_lowercase().ends_with(".insv"));
+    let main = added.next().ok_or("no new timelapse")?;
+    check(added.next().is_none(), "ambiguous timelapse")?;
+    check(
+        reply.is_empty() || reply == main,
+        "unexpected timelapse path",
+    )?;
+    Ok(main)
+}
+
+#[test]
+fn timelapse_requires_one_new_original() {
+    let old = vec!["old.insv".to_owned()];
+    let mut now = old.clone();
+    now.push("new.lrv".to_owned());
+    assert!(lapse_original(&old, &now, "").is_err());
+    now.push("new.INSV".to_owned());
+    assert_eq!(lapse_original(&old, &now, "").unwrap(), "new.INSV");
+    assert!(lapse_original(&old, &now, "new.INSV").is_ok());
+    assert!(lapse_original(&old, &now, "old.insv").is_err());
+    now.push("second.insv".to_owned());
+    assert!(lapse_original(&old, &now, "new.INSV").is_err());
+}
+
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
@@ -308,7 +351,41 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     } else {
         None
     };
+    let lapse = o.video_mode() == V::VideoTimelapse;
+    let verify_lapse = || -> Result<u32> {
+        check(o.lens() == pb::Lens::Both && lapse, "select 360 timelapse")?;
+        let p = c
+            .params(&[pb::Param::Resolution], pb::Profile::VideoTimelapse)
+            .wait()?;
+        check(
+            p.keys.contains(&(pb::Param::Resolution as i32))
+                && p.params.ok_or("no profile")?.resolution == 167,
+            "select 8K30",
+        )?;
+        let opts = c
+            .call::<pb::ReadLapseReply>(
+                link::code::READ_LAPSE,
+                &pb::ReadLapse {
+                    mode: pb::LapseMode::Video as i32,
+                },
+                Duration::from_secs(4),
+            )
+            .wait()?
+            .options;
+        let opts = opts.ok_or("missing interval")?;
+        check(
+            matches!(opts.interval_ms, 2000 | 5000)
+                && opts
+                    == pb::LapseOptions {
+                        interval_ms: opts.interval_ms,
+                        ..Default::default()
+                    },
+            "select 2 or 5 s spacing with default duration, speed and output",
+        )?;
+        Ok(opts.interval_ms)
+    };
     let video = match o.video_mode() {
+        V::VideoTimelapse => None,
         V::VideoNone if photo.is_some() => None,
         V::VideoGimbal => Some((R::Gimbal, C::GimbalRecording)),
         V::VideoNormal => Some((R::Normal, C::Recording)),
@@ -342,6 +419,13 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             if c.is_x6() { "x6" } else { "x5" },
             p.timer,
             p.photo_resolution,
+            before.len()
+        );
+    } else if lapse {
+        let ms = verify_lapse()?;
+        println!(
+            "READY {} timelapse interval_ms={ms} res=167 files={}",
+            if c.is_x6() { "x6" } else { "x5" },
             before.len()
         );
     } else if let Some((mode, _)) = video {
@@ -429,6 +513,17 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 action == "photo" && photo_params(c)? == p,
                 "photo action or profile changed",
             )?;
+        } else if lapse {
+            check(action == "timelapse", "timelapse action required")?;
+            check(
+                verify_lapse()?
+                    == if duration_us == 30_000_000 {
+                        2000
+                    } else {
+                        5000
+                    },
+                "spacing changed",
+            )?;
         } else {
             check(
                 action == "preview" || (action == "record" && !gimbal),
@@ -501,8 +596,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             )?;
             return Ok(());
         }
-        let (mode, state) = video.ok_or("video setup missing")?;
         if action == "preview" {
+            let (mode, _) = video.ok_or("video setup missing")?;
             let mut first = None;
             let mut times = vec![];
             let mut bytes = 0;
@@ -606,7 +701,15 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
 
         let initial = initial.ok_or("missing clock")?;
         // Do not write to stdout until stopped, even if the coordinator disconnects.
-        let ack = c.start_capture(mode).wait();
+        let (state, ack) = if let Some((mode, state)) = video {
+            (state, c.start_capture(mode).wait())
+        } else {
+            check(lapse, "video setup missing")?;
+            (
+                C::TimelapseRecording,
+                c.start_timelapse(pb::LapseMode::Video).wait(),
+            )
+        };
         let ack_at = us();
         wait(at + 3_000_000);
         let active = c.capture_status().wait();
@@ -627,8 +730,15 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         });
         wait(at + duration_us);
         let stop = us();
+        let finish = || {
+            if let Some((mode, _)) = video {
+                c.stop_capture(mode).wait()
+            } else {
+                c.stop_timelapse(pb::LapseMode::Video).wait()
+            }
+        };
         let mut file = if ack.is_ok() || active.as_ref().is_ok_and(|s| s.state == state as i32) {
-            c.stop_capture(mode).wait()
+            finish()
         } else {
             Err(link::Error::Changed)
         };
@@ -642,7 +752,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             pause(1300);
             let again = c.capture_status().wait()?;
             if again.state == after.state && again.elapsed > after.elapsed {
-                file = c.stop_capture(mode).wait();
+                file = finish();
                 pause(2500);
                 after = c.capture_status().wait()?;
             }
@@ -666,8 +776,28 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         check(after.state == 0, "check camera recording state")?;
         ack?;
         check(active?.state == state as i32, "unexpected state")?;
-        let uri = file?.uri;
-        let files = list()?;
+        let mut uri = file?.uri;
+        let mut files = list()?;
+        if lapse {
+            for _ in 0..10 {
+                if files
+                    .iter()
+                    .any(|f| !before.contains(f) && f.to_ascii_lowercase().ends_with(".insv"))
+                {
+                    break;
+                }
+                pause(500);
+                idle()?;
+                files = list()?;
+            }
+            let main = lapse_original(&before, &files, &uri)?;
+            println!(
+                "LAPSE reply_empty={} reply_matches={}",
+                uri.is_empty(),
+                uri == main
+            );
+            uri = main.to_owned();
+        }
         check(
             !uri.is_empty() && !before.contains(&uri) && files.contains(&uri),
             "missing new clip",
@@ -704,6 +834,24 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 m.first_frame as i64 + initial.1 - at as i64,
                 m.first_frame as i64 + post.1 - at as i64
             );
+        }
+        if lapse {
+            check(
+                m.group.kind == 2
+                    && m.stream == 4
+                    && m.dimension == [3840, 3840]
+                    && m.first_frame > 0,
+                "unexpected timelapse metadata",
+            )?;
+            check(
+                verify_lapse()?
+                    == if duration_us == 30_000_000 {
+                        2000
+                    } else {
+                        5000
+                    },
+                "spacing changed",
+            )?;
         }
         let saved_mark = if let Some((late, sent)) = mark {
             sent.ok_or("highlight skipped, check saved recording")?
@@ -760,6 +908,17 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                     tr.meta.first_frame == m.first_frame && rate > 0.,
                     "file mismatch",
                 )?;
+                if lapse {
+                    let mut data = vec![];
+                    tr.get(media::insv::EXPOSURE, &mut data)?;
+                    check(data.len() % 16 == 0, "truncated exposure data")?;
+                    let samples = media::insv::exposure(&data);
+                    let elapsed = samples
+                        .iter()
+                        .filter_map(|q| q.t.checked_sub(m.first_frame))
+                        .collect::<Vec<_>>();
+                    println!("LAPSE exposure_us={elapsed:?}");
+                }
                 if let Some(stamp) = saved_mark {
                     let mut data = vec![];
                     tr.get(media::insv::HIGHLIGHT, &mut data)?;

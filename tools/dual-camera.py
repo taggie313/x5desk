@@ -260,6 +260,8 @@ def check_shutters(manual, outputs):
 
 def cue_plan(log, indices):
     """Align the two frames showing a shared visible event. Ignore camera clocks."""
+    if " timelapse interval_ms=" in log or "LAPSE exposure_us=" in log:
+        raise ValueError("Use standard recording logs for event alignment.")
     sections = re.split(r"^(x[56]) TIMING ", log, flags=re.M)
     if len(indices) != 2 or sections[1::2] != ["x5", "x6"]:
         raise ValueError("Supply a log from one paired recording.")
@@ -308,16 +310,35 @@ def cue_main(argv):
     print("FRAME_MAP", f"pairs={count}")
 
 
+def lapse_summary(text, spacing):
+    """Keep encoded frame count distinct from the optional exposure sample count."""
+    tracks = re.findall(r"^TRACK 3840x3840 frames=(\d+) secs=", text, re.M)
+    if len(tracks) != 2 or tracks[0] != tracks[1] or not int(tracks[0]):
+        raise ValueError("Expected two equally long 8K timelapse tracks.")
+    values = re.findall(r"^LAPSE exposure_us=(\[.*\])$", text, re.M)
+    if len(values) != 1:
+        raise ValueError("Missing or duplicate timelapse exposure report.")
+    samples = json.loads(values[0])
+    if any(type(t) is not int or t < 0 for t in samples):
+        raise ValueError("Invalid exposure timestamp.")
+    gaps = [b - a for a, b in zip(samples, samples[1:])]
+    frames = int(tracks[0])
+    regular = (len(samples) == frames and len(samples) > 1 and samples[0] <= 100
+               and all(abs(g - spacing * 1000) <= 20000 for g in gaps))
+    return dict(frames=frames, samples=len(samples), regular=regular,
+                min_gap_us=min(gaps, default=None), max_gap_us=max(gaps, default=None))
+
+
 def main():
     if sys.argv[1:2] == ["cue"]:
         return cue_main(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__, epilog="For offline alignment from a shared event, run dual-camera.py cue --help")
-    parser.add_argument("action", choices=["check", "record", "preview", "photo"])
+    parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
-    parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
+    parser.add_argument("--seconds", type=int, help="Video interval 7–60 s (default 7). Timelapse 30 s at 2 s spacing or 60 s at 5 s spacing")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
     parser.add_argument("--match-manual", action="store_true",
@@ -341,7 +362,13 @@ def main():
         if args.action != "record" or not 4 <= args.highlight_at <= args.seconds - 3:
             parser.error("highlight needs record, at least 4 seconds after start and 3 before stop")
     suffix, armed = "", "ARMED"
-    if args.seconds is not None:
+    if args.action == "timelapse":
+        if args.seconds not in (None, 30, 60) or args.x5_delay_us:
+            parser.error("timelapse requires 30 or 60 seconds and zero delay")
+        seconds = args.seconds or 30
+        spacing = 2000 if seconds == 30 else 5000
+        suffix, armed = f" {seconds}", f"ARMED seconds={seconds} interval_ms={spacing}"
+    elif args.seconds is not None:
         if args.action != "record" or not 7 <= args.seconds <= 60:
             parser.error("--seconds requires record and a value from 7 to 60")
         suffix = f" {args.seconds}"
@@ -362,7 +389,7 @@ def main():
             command = shlex.split(cmd)
             if not command:
                 raise ValueError(f"Missing {model} worker command")
-            if args.frame_map is not None and "--measure" not in command:
+            if (args.frame_map is not None or args.action == "timelapse") and "--measure" not in command:
                 command.append("--measure")
             if args.match_manual:
                 command.append("--match-manual")
@@ -386,6 +413,9 @@ def main():
         if args.action == "photo":
             if not all(" photo timer=0 " in row[0] for row in results):
                 raise RuntimeError("Select 360 Single Photo with timers off on both cameras.")
+        if args.action == "timelapse" and not all(
+                f" timelapse interval_ms={spacing} res=167 " in row[0] for row in results):
+            raise RuntimeError(f"Select 360 Timelapse 8K30 at {spacing // 1000} s spacing on both cameras.")
         target = now() + 2500000
         for model, (ready, rtt, offset) in zip(processes, results):
             print(model, ready, "min_rtt_us", rtt, flush=True)
@@ -413,13 +443,18 @@ def main():
             failed |= proc.wait() != 0
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
-        if args.action == "photo":
+        if args.action == "timelapse":
+            a, b = [lapse_summary(out, spacing) for out in outputs]
+            print("TIMELAPSE", json.dumps(dict(x5=a, x6=b), sort_keys=True))
+            if not a["regular"] or not b["regular"] or a["frames"] != b["frames"]:
+                print("WARNING Check timelapse frame counts and spacing before pairing.")
+        if args.action in ("photo", "timelapse"):
             stamps = [relative_start(text, 20_000_000) for text in outputs]
             if None in stamps:
-                print("Photos saved. No reliable timestamp comparison.")
+                print("Capture saved. No reliable timestamp comparison.")
             else:
                 delta = stamps[0] + args.x5_delay_us - stamps[1]
-                print("PHOTO_CLOCK", f"x5_minus_x6_us={delta}")
+                print("PHOTO_CLOCK" if args.action == "photo" else "TIMELAPSE_CLOCK", f"x5_minus_x6_us={delta}")
         if args.action == "record":
             if args.match_manual:
                 audit = check_shutters(manual, outputs)

@@ -227,7 +227,36 @@ for line in sys.stdin:
         for other in ("ARMED seconds=9", "ARMED seconds=9 manual=400/20000"):
             self.record_pair(ack, other, 9, False, manual=True)
 
-    def record_pair(self, first, second, seconds, success, highlight=None, manual=False):
+    def test_lapse_count_and_gap_checks(self):
+        def report(frames, stamps):
+            text = f"TRACK 3840x3840 frames={frames} secs=0.4\n" * 2
+            return tool["lapse_summary"](text + f"LAPSE exposure_us={stamps}", 2000)
+        self.assertTrue(report(3, [0, 2000000, 4001000])["regular"])
+        self.assertFalse(report(3, [0, 2000000, 6001000])["regular"])
+        self.assertFalse(report(2, [0, 1600000, 3200000])["regular"])
+        self.assertFalse(report(12, [])["regular"])
+
+    def test_timelapse_requires_both_intervals(self):
+        ack = "ARMED seconds=30 interval_ms=2000"
+        self.record_pair(ack, ack, None, True, lapse=True)
+        long = "ARMED seconds=60 interval_ms=5000"
+        self.record_pair(long, long, 60, True, lapse=True)
+        self.record_pair(long, ack, 60, False, lapse=True)
+        for other in ("ARMED", "ARMED seconds=30", "ARMED seconds=30 interval_ms=500"):
+            self.record_pair(ack, other, None, False, lapse=True)
+
+    def test_timelapse_rejects_other_profiles_before_arming(self):
+        sent = []
+        with patch.dict(tool["main"].__globals__,
+                        prepare=lambda _: ("READY x5 timelapse interval_ms=500 res=167 files=1", 1, 0),
+                        send=lambda _, line: sent.append(line)), \
+                patch("sys.argv", ["dual-camera.py", "timelapse", "--x5", "a", "--x6", "b"]), \
+                patch("subprocess.Popen"):
+            with self.assertRaisesRegex(SystemExit, "2 s spacing"):
+                tool["main"]()
+        self.assertEqual(sent, [])
+
+    def record_pair(self, first, second, seconds, success, highlight=None, manual=False, lapse=False):
         class Worker:
             def __init__(self, response):
                 self.stdout = io.StringIO(response)
@@ -244,6 +273,16 @@ for line in sys.stdin:
             argv.append("--match-manual")
             ready += " manual=400/5000"
         expected = []
+        if lapse:
+            for w, ack in zip(workers, (first, second)):
+                w.stdout = io.StringIO(ack + "\n" + clip(1000)
+                                      + "TRACK 3840x3840 frames=2 secs=0.07\n" * 2
+                                      + "LAPSE exposure_us=[0, 2000000]\n")
+            argv[1] = "timelapse"
+            spacing = 5000 if seconds == 60 else 2000
+            ready += f" timelapse interval_ms={spacing} res=167 files=20"
+            if seconds is None:
+                expected.append("30")
         if seconds:
             argv += ["--seconds", str(seconds)]
             expected.append(str(seconds))
