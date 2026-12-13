@@ -764,6 +764,14 @@ fn extra_cuts_require_tested_rate_and_respect_explicit_denial() {
             ..Default::default()
         });
         assert_eq!(s.video_photo().is_some(), m != "VIDEO_PURE");
+        if m == "VIDEO_SUPER" {
+            s.freeframe_still = Some(Instant::now());
+            assert!(s.video_photo().is_none());
+            assert!(s.recording_lens().is_none());
+            s.freeframe_still = Some(Instant::now() - Duration::from_secs(6));
+            assert!(s.video_photo().is_some());
+            assert_eq!(s.recording_lens(), Some(Front));
+        }
         s.cap = C::Recording as i32;
         assert!(s.video_photo().is_none());
         s.cap = cap as i32;
@@ -915,7 +923,12 @@ fn x5_supported_recording_profiles() {
     let pure = [
         49, 48, 24, 126, 125, 124, 51, 50, 39, 136, 135, 134, 53, 52, 29, 85, 71, 64,
     ];
-    let freeframe = [49, 48, 24, 126, 125, 124];
+    let freeframe = [
+        49, 48, 24, 126, 125, 124, 51, 50, 39, 100, 38, 136, 135, 134, 133, 132, 53, 52, 29, 81,
+        40, 85, 71, 64, 82, 68, 31, 54, 55, 311, 312, 313, 215, 216, 67, 294, 65, 296, 297, 278,
+        279, 280, 41, 56, 57, 308, 309, 62, 218, 42, 58, 59, 167, 166, 165, 291, 292, 293, 288,
+        289, 299, 300, 302, 303, 304,
+    ];
     for (mode, rates) in [
         ("VIDEO_NORMAL", video.as_slice()),
         ("VIDEO_LOOPRECORDING", &video),
@@ -930,6 +943,12 @@ fn x5_supported_recording_profiles() {
                 .unwrap();
             assert!(s.single_rate(mode, name, true), "{mode} {name}");
             assert_eq!(conf::val(conf::Slot::Res, name), Some(f64::from(id)));
+            let still = match mode {
+                "VIDEO_PURE" => false,
+                "VIDEO_SUPER" => true,
+                _ => pure.contains(&id),
+            };
+            assert_eq!(s.still_rate(mode, name), still, "{mode} {name}");
         }
     }
     assert!(s.single_rate("VIDEO_LOOPRECORDING", "1080_1920_120", true));

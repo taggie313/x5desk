@@ -2,6 +2,27 @@
 use super::*;
 
 impl St {
+    pub(super) fn saving_freeframe_still(&self) -> bool {
+        self.x5_usb
+            && self.cap == pb::CaptureState::SuperRecording as i32
+            && self
+                .freeframe_still
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+    }
+
+    pub(super) fn still_rate(&self, mode: &str, rate: &str) -> bool {
+        if !self.x5_usb || !self.single_rate(mode, rate, false) {
+            return false;
+        }
+        match mode {
+            "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING" => {
+                matches!(rate.rsplit_once('_'), Some((_, "24" | "25" | "30")))
+            }
+            "VIDEO_SUPER" => true,
+            _ => false,
+        }
+    }
+
     /// Require an explicit capability for the reported rate. A queued
     /// request belongs to the exact capture the operator saw.
     pub fn video_photo(&self) -> Option<(pb::Lens, Instant)> {
@@ -15,6 +36,7 @@ impl St {
             _ => return None,
         };
         if !self.x5_usb
+            || self.saving_freeframe_still()
             || self.both
             || self.vals != self.mode
             || !matches!(lens, pb::Lens::Front | pb::Lens::Rear)
@@ -35,8 +57,7 @@ impl St {
         let key = mode.keys.iter().find(|k| k.name == "shoot_on_video")?;
         let current = |k: &str| self.cur(mode, k);
         let rate = current("record_resolution")?;
-        if !self.single_rate(m, &rate, false)
-            || !matches!(rate.rsplit_once('_'), Some((_, "24" | "25" | "30")))
+        if !self.still_rate(m, &rate)
             || key.dep.iter().any(|k| current(k).is_none())
             || !key.allowed(&current).iter().any(|v| v == "true")
         {
@@ -90,6 +111,12 @@ impl W {
                 Duration::from_secs(4),
             )
             .wait();
+        // Even a timed-out request can save an image. Keep Stop available
+        // throughout the settling window, without sleeping in the worker.
+        let freeframe = cap == pb::CaptureState::SuperRecording as i32;
+        if freeframe {
+            self.st.freeframe_still = Some(Instant::now());
+        }
         let after = c.capture_status().wait()?;
         self.cap(after.state, after.elapsed as u64);
         if after.state != cap || after.elapsed < before.elapsed {
@@ -100,7 +127,12 @@ impl W {
         }
         match result {
             Ok(_) => {
-                self.note("Photo requested. Check the Library after recording.", false);
+                let message = if freeframe {
+                    "INSP requested. Allow five seconds before switching lenses. Check the Library after recording."
+                } else {
+                    "Photo requested. Check the Library after recording."
+                };
+                self.note(message, false);
                 Ok(Out::Sent(None))
             }
             Err(link::Error::Timeout) => {

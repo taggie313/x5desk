@@ -119,6 +119,8 @@ pub struct St {
     pub cap: i32,
     /// capturing since (this computer's clock); the camera's capture time then, s
     pub since: Option<Instant>,
+    /// Give a FreeFrame still time to finish before another shutter or lens change.
+    pub freeframe_still: Option<Instant>,
     pub stop_timer: Option<StopTimer>,
     pub temp: Option<pb::TempNote>,
     /// calibration string and the option it came from
@@ -453,19 +455,25 @@ impl St {
             };
             let low = matches!(fps, "24" | "25" | "30");
             let regular = low || matches!(fps, "50" | "60");
-            let normal_or_loop = matches!(mode, "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING");
-            return match size {
-                "3840_2160" | "2160_3840" | "2720_1530" | "1530_2720" | "1920_1080"
-                | "1080_1920" => match mode {
-                    "VIDEO_PURE" => low,
-                    "VIDEO_SUPER" => matches!(size, "3840_2160" | "2160_3840") && low,
-                    _ => {
-                        normal_or_loop
-                            && (regular
-                                || matches!(size, "1920_1080" | "1080_1920")
-                                    && matches!(fps, "100" | "120"))
+            if mode == "VIDEO_SUPER" {
+                return match size {
+                    "3840_2160" | "2160_3840" | "4000_3000" | "3000_4000" | "3840_3840" => low,
+                    "2720_1530" | "1530_2720" | "1920_1080" | "1080_1920" | "2720_2040"
+                    | "2040_2720" | "1920_1440" | "1440_1920" | "2720_2720" | "1920_1920" => {
+                        regular
                     }
-                },
+                    _ => false,
+                };
+            }
+            let hd = matches!(size, "1920_1080" | "1080_1920");
+            if !hd && !matches!(size, "3840_2160" | "2160_3840" | "2720_1530" | "1530_2720") {
+                return false;
+            }
+            return match mode {
+                "VIDEO_PURE" => low,
+                "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING" => {
+                    regular || hd && matches!(fps, "100" | "120")
+                }
                 _ => false,
             };
         }
@@ -512,7 +520,8 @@ impl St {
             Lens::{Front, Rear},
         };
         let m = self.mode.as_deref()?;
-        if !self.sensor_controls()
+        if self.saving_freeframe_still()
+            || !self.sensor_controls()
             || self.both
             || self.vals != self.mode
             || !conf::active(&self.o, m, self.x6)
@@ -1346,6 +1355,7 @@ impl W {
             let x = c.capture_status().wait()?;
             let same_run = previous_mode == s.mode && s.cap == x.state;
             if !same_run {
+                s.freeframe_still = None;
                 s.stop_timer = None;
             }
             // Interval field 2 cycles between shots. Preserve the desktop clock
@@ -2053,6 +2063,7 @@ impl W {
         let s = &mut self.st;
         let (was, now) = (running(s.cap), running(state));
         if was && s.cap != state {
+            s.freeframe_still = None;
             s.stop_timer = None;
         }
         (s.cap, s.cap_at) = (state, Some(Instant::now()));

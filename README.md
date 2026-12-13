@@ -65,15 +65,27 @@ Me Mode and Loop Recording. Single Photo supports PureShot or PureShot RAW.
 Keep HDR and the camera timer off for single-lens photos. In 360° mode,
 AEB saves 3, 5 or 7 INSP/DNG pairs.
 
-In standard Video, wait at least three camera seconds before switching Front
-and Rear during a clip. Tested in landscape and portrait at 4K and 2.7K 24/25/30/50/60 fps
-and at 1080p 24/25/30/50/60/100/120 fps. PureVideo, Loop Recording and
-FreeFrame also support switching at landscape 4K30. Check framing after portrait mode. Returning to
-landscape can leave Ultrawide selected.
+Wait at least three camera seconds before switching Front and Rear during
+a clip. The following modes support switching on this firmware.
 
-In single-lens standard Video at 24, 25 or 30 fps, choose **Take JPEG while
-recording** at 4K, 2.7K or 1080p in either orientation. Check the Library after stopping. The X5
-may list an unavailable `.raw` file beside the JPEG.
+| Single-lens mode | Profiles tested | Frame rates |
+| --- | ---: | --- |
+| Video and Loop Recording | 34 each | 24/25/30/50/60 fps at 4K, 2.7K and 1080p, plus 100/120 fps at 1080p |
+| PureVideo | 18 | 24/25/30 fps in both orientations |
+| FreeFrame | 65 | 24/25/30 fps at the largest sizes, plus 50/60 fps at smaller sizes, including square |
+
+Check framing after portrait mode. Returning to landscape can leave
+Ultrawide selected. In Video and Loop Recording at 24, 25 or 30 fps,
+choose **Take JPEG while recording**. FreeFrame offers **Take INSP while
+recording** on [verified profiles](docs/x5-11421.md#stills-during-recording).
+After a FreeFrame still, the app waits five seconds before
+offering another still or lens change. Stop remains available.
+Check the Library after stopping. A listed `.raw` entry may be unavailable
+over USB.
+
+In 360° standard Video, Active HDR is available at regular 5.7K and 4K
+at 24/25/30/48/50/60 fps. Check exposure and AdaptiveTone after changing
+HDR or frame rate.
 
 Loop duration, 360° lapse intervals, desktop timed stops and 360° photo
 sequences are available on the [tested profiles](docs/x5-11421.md).
