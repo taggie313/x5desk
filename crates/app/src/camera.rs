@@ -233,9 +233,30 @@ fn skew(s: i64) -> String {
     }
 }
 
+fn remote_label(kind: Option<i32>) -> String {
+    match kind {
+        Some(1) => t("Remote without GPS").into(),
+        Some(2) => t("Remote with GPS").into(),
+        Some(code) => tr!("Unknown ({code})", code = code),
+        None => t("not reported by the camera").into(),
+    }
+}
+
+fn storage_tip(s: &pb::Storage) -> String {
+    match pb::Volume::try_from(s.volume) {
+        Ok(pb::Volume::Internal) => tr!("Internal storage: {state}", state = storage(s)),
+        Ok(pb::Volume::Sd) => tr!("SD card: {state}", state = storage(s)),
+        _ => tr!("Storage: {state}", state = storage(s)),
+    }
+}
+
 pub fn storage(s: &pb::Storage) -> String {
     use pb::Card::*;
+    let internal = s.volume == pb::Volume::Internal as i32;
     match s.card() {
+        Missing if internal => t("internal storage unavailable").into(),
+        Full if internal => t("internal storage full").into(),
+        Unformatted if internal => t("internal storage needs formatting").into(),
         Ok => tr!(
             "{free} free of {total}",
             free = mb(s.free),
@@ -980,7 +1001,7 @@ impl Cam {
                                 Lead::Bar(used),
                                 &f,
                                 c,
-                                &tr!("SD card: {state}", state = storage(s)),
+                                &storage_tip(s),
                             )
                         }
                         _ => chip(ui, Lead::No, &storage(s), DANGER, ""),
@@ -1269,7 +1290,11 @@ impl Cam {
                     (pb::Volume::Sd, "SD card"),
                 ] {
                     if let Some(s) = i.storages.iter().find(|s| s.volume == vol as i32) {
-                        kv(ui, label, &storage(s), TEXT);
+                        let mut state = storage(s);
+                        if i.storage.as_ref().is_some_and(|active| active.volume == s.volume) {
+                            state = tr!("{state} · active", state = state);
+                        }
+                        kv(ui, label, &state, TEXT);
                     }
                 }
                 if ui
@@ -1304,6 +1329,10 @@ impl Cam {
                 );
             }
             if id.model == "Insta360 X6" {
+                kv(ui, "Bluetooth remote", &remote_label(i.remote_type), TEXT);
+                if let Some(version) = &i.remote_version {
+                    kv(ui, "Remote firmware", version, TEXT);
+                }
                 return;
             }
             // the X5 leaves the clock out of its answer (fw v1.13.21)

@@ -19,6 +19,8 @@ message Settings {
   PhotoMode photo_mode   = 40;
   VideoMode video_mode   = 41;
   string model           = 48;
+  optional string remote_version = 49;
+  optional int32 remote_type = 50;
   int32 temp             = 77;
   string calib_v3        = 81;
   Lens lens              = 82;
@@ -68,6 +70,8 @@ enum Setting {
   SETTING_PHOTO_MODE  = 40;
   SETTING_VIDEO_MODE  = 41;
   SETTING_MODEL       = 48;
+  SETTING_REMOTE_VERSION = 49;
+  SETTING_REMOTE_TYPE = 50;
   SETTING_TEMP        = 77;
   SETTING_CALIB_V3    = 81;
   SETTING_LENS        = 82;

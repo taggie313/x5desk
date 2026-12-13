@@ -946,3 +946,28 @@ fn x6_storage() {
     i.plug = Some(Plug::App);
     assert_eq!(status(&i), "X5 found");
 }
+
+#[test]
+fn volume_labels_respect_camera_routing() {
+    let mut s = pb::Storage {
+        volume: pb::Volume::Internal as i32,
+        card: pb::Card::Full as i32,
+        ..Default::default()
+    };
+    assert_eq!(storage(&s), "internal storage full");
+    s.card = pb::Card::Ok as i32;
+    assert!(storage_tip(&s).starts_with("Internal storage:"));
+    s.volume = pb::Volume::Sd as i32;
+    assert!(storage_tip(&s).starts_with("SD card:"));
+    s.volume = 99;
+    assert!(storage_tip(&s).starts_with("Storage:"));
+}
+
+#[test]
+fn remote_status_keeps_missing_and_unknown_distinct() {
+    assert_eq!(remote_label(None), "not reported by the camera");
+    assert_eq!(remote_label(Some(0)), "Unknown (0)");
+    assert_eq!(remote_label(Some(1)), "Remote without GPS");
+    assert_eq!(remote_label(Some(2)), "Remote with GPS");
+    assert_eq!(remote_label(Some(99)), "Unknown (99)");
+}

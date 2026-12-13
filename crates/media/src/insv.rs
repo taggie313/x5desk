@@ -49,6 +49,9 @@ pub struct Meta {
     pub serial: String,   // #1
     pub camera: String,   // #2 "Insta360 X5"
     pub firmware: String, // #3
+    /// #68. On X6, 0 was observed without guards and 5 with premium guards.
+    /// Retain unknown values and distinguish missing data from explicit zero.
+    pub guard_code: Option<u32>,
     /// #7 local date and time as the decimal number YYYYMMDDhhmmss.
     pub created: u64,
     /// #117 seconds east of GMT.
@@ -343,6 +346,7 @@ impl Meta {
                 (1, F::Bytes(b)) => m.serial = s(b),
                 (2, F::Bytes(b)) => m.camera = s(b),
                 (3, F::Bytes(b)) => m.firmware = s(b),
+                (68, F::Int(x)) => m.guard_code = u32::try_from(x).ok(),
                 (5, F::Bytes(b)) => v1 = Some(b),
                 (54, F::Bytes(b)) => v3 = Some(b),
                 (111, F::Bytes(b)) => v6 = Some(b),
@@ -477,6 +481,15 @@ fn fields(mut b: &[u8]) -> impl Iterator<Item = (u64, F<'_>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guard_code_requires_a_present_integer() {
+        assert_eq!(Meta::parse(&[]).guard_code, None);
+        assert_eq!(Meta::parse(&[0xa2, 4, 0]).guard_code, None);
+        for code in [0, 5, 17] {
+            assert_eq!(Meta::parse(&[0xa0, 4, code]).guard_code, Some(code.into()));
+        }
+    }
     use crate::{mp4::Mp4, tests::samples};
 
     /// A HIGHLIGHT record in the X5's block order (kinds 1, 2, 3, 4, 16, 17, 18): two marks, a pair in kind 2 passed

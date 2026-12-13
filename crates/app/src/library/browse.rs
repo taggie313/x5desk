@@ -97,6 +97,7 @@ pub struct Tr {
     marks: Option<Vec<f64>>,
     /// #132 1 H.264, 2 H.265, 3 MJPEG
     codec: u32,
+    x6_guard: Option<u32>,
 }
 
 /// A local file: its size and modification time (a change reads it again), its trailer if it has one.
@@ -126,6 +127,7 @@ fn trailer(p: &Path) -> Option<Tr> {
         group: (m.group.kind, m.group.index, m.group.identify.clone()),
         marks: video.then(|| t.marks().ok()).flatten(),
         codec: m.codec,
+        x6_guard: m.guard_code.filter(|_| m.camera == "Insta360 X6"),
     })
 }
 
@@ -2528,6 +2530,14 @@ impl Library {
                 let s = tr!("{n} at {fps} fps", n = x.frames, fps = rate(x.fps));
                 v.push(("Frames", s));
             }
+        }
+        if let Some(code) = tr.and_then(|t| t.x6_guard) {
+            let label = match code {
+                0 => t("Off (0)").to_owned(),
+                5 => t("Premium (5)").to_owned(),
+                _ => tr!("Unknown ({code})", code = code),
+            };
+            v.push(("Recorded lens guard setting", label));
         }
         if bytes > 0 {
             v.push(("Size", camera::mb(bytes)));

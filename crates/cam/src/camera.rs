@@ -79,6 +79,9 @@ pub struct Info {
     pub battery: Option<pb::Battery>,
     pub storage: Option<pb::Storage>,
     pub storages: Vec<pb::Storage>,
+    /// Absent values are common even on a successful settings read.
+    pub remote_type: Option<i32>,
+    pub remote_version: Option<String>,
     /// A separate, read-only inventory. A path may also exist on the SD card.
     pub internal_files: Option<Arc<Vec<String>>>,
     /// SSID and password of the camera's access point
@@ -830,7 +833,7 @@ impl W {
         let Some(c) = &self.cam else { return };
         use pb::Setting::*;
         let keys: &[_] = if c.is_x6() {
-            &[Battery, Storage, Storages]
+            &[Battery, Storage, Storages, RemoteVersion, RemoteType]
         } else {
             &[Battery, Storage, Wifi, Clock]
         };
@@ -843,6 +846,8 @@ impl W {
                     i.internal_files = None;
                 }
                 i.storages = o.storages;
+                i.remote_type = o.remote_type;
+                i.remote_version = o.remote_version.filter(|v| !v.trim().is_empty());
                 i.wifi = o.wifi.map(|w| (w.ssid, w.password));
                 i.skew = (o.clock > 0).then(|| (o.clock as i64).saturating_sub(clock().0 as i64));
             }
