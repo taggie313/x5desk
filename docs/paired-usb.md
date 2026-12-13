@@ -15,6 +15,9 @@ and a local X6. Replace the host and paths as appropriate.
 
 ```sh
 cargo build -p cam --example dual_usb
+python3 tools/dual-camera.py check \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5" \
+  --x6 "target/debug/examples/dual_usb x6"
 python3 tools/dual-camera.py preview \
   --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5" \
   --x6 "target/debug/examples/dual_usb x6"
@@ -22,6 +25,18 @@ python3 tools/dual-camera.py record \
   --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5 --measure" \
   --x6 "target/debug/examples/dual_usb x6 --measure"
 ```
+
+Start with `check`. It opens each USB session, checks the active
+profile, idle state, power and storage, reads the album count and
+measures the host connection. It sends only pings after READY, then
+closes both sessions. Passing this check does not guarantee a specific
+action is available. Each action rechecks its own requirements.
+
+The coordinator allows 30 seconds for both initial handshakes. Both
+workers must confirm arming at least 100 ms before the earliest scheduled
+command. A stalled worker is closed before go. Once either go may have
+been sent, the coordinator waits for the workers to finish because each
+owns its camera's stop. Do not automatically retry a partial take.
 
 Preview collects about six seconds of packet statistics. Record schedules
 a seven-second start-to-stop interval in the active video modes by default.

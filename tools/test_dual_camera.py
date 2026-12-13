@@ -81,6 +81,63 @@ class Timing(unittest.TestCase):
                 tool["main"]()
         self.assertEqual(commands, [])
 
+    def test_check_only_pings(self):
+        sent = []
+        with patch("sys.argv", ["dual-camera.py", "check", "--x5", "a", "--x6", "b"]), \
+                patch("subprocess.Popen") as start, patch("builtins.print"), \
+                patch.dict(tool["main"].__globals__, send=lambda proc, line: sent.append(line)):
+            from unittest.mock import MagicMock
+            workers = [MagicMock(), MagicMock()]
+            for model, worker in zip(("x5", "x6"), workers):
+                worker.stdout = io.StringIO(f"READY {model} res=1\n" + "100\n" * 20)
+                worker.returncode = worker.wait.return_value = 0
+            start.side_effect = workers
+            tool["main"]()
+            self.assertEqual(sent, ["ping"] * 40)
+
+    def test_stalled_worker_before_go(self):
+        import shlex
+        import sys
+        import tempfile
+        worker = """
+import sys, time
+model, phase, path = sys.argv[1:]
+if phase == "preflight":
+    print("REA", flush=True, end="")
+    time.sleep(10)
+print("READY", model, "res=1", flush=True)
+for line in sys.stdin:
+    with open(path, "a") as log:
+        log.write(line)
+    if line.strip() == "ping":
+        print("100", flush=True)
+    elif phase == "arming":
+        time.sleep(10)
+    else:
+        print("ARMED", flush=True)
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            for phase in ("preflight", "arming"):
+                def command(model, stage):
+                    return shlex.join([sys.executable, "-c", worker, model, stage,
+                                       str(Path(folder) / model)])
+                argv = ["dual-camera.py", "record", "--x5", command("x5", "ok"),
+                        "--x6", command("x6", phase), "--x5-delay-us", "-1000000"]
+                with patch("sys.argv", argv), patch("builtins.print"), \
+                        patch.dict(tool["main"].__globals__, PREFLIGHT_SECONDS=1, CLOSE_SECONDS=0.15):
+                    with self.assertRaisesRegex(SystemExit, "x6 " + phase + " timed out"):
+                        tool["main"]()
+                for log in Path(folder).iterdir():
+                    self.assertNotIn("go", log.read_text().splitlines())
+
+    def test_never_terminate_after_go(self):
+        from unittest.mock import MagicMock
+        worker = MagicMock()
+        tool["close_workers"]({"x5": worker}, True)
+        worker.wait.assert_called_once_with()
+        worker.terminate.assert_not_called()
+        worker.kill.assert_not_called()
+
     def test_bad_duration_before_usb(self):
         for action, value in [("preview", "12"), ("photo", "12"), ("record", "6"),
                               ("record", "61"), ("record", "7.5")]:
@@ -117,7 +174,7 @@ class Timing(unittest.TestCase):
                 self.stdin = io.StringIO()
                 self.sent = []
 
-            def wait(self):
+            def wait(self, timeout=None):
                 return 0
 
         workers = [Worker(reply + "\n" + clip(1000) if reply else "") for reply in (first, second)]

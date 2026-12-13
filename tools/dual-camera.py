@@ -9,6 +9,10 @@ import subprocess
 import time
 
 
+PREFLIGHT_SECONDS = 30
+CLOSE_SECONDS = 4
+
+
 def now():
     return time.monotonic_ns() // 1000
 
@@ -22,7 +26,7 @@ def prepare(item):
     model, proc = item
     ready = proc.stdout.readline().strip()
     if not ready.startswith(f"READY {model} "):
-        raise RuntimeError("USB preflight failed")
+        raise RuntimeError(f"{model} USB preflight failed")
     samples = []
     for _ in range(20):
         start = now()
@@ -32,7 +36,7 @@ def prepare(item):
         samples.append((end - start, remote - (start + end) // 2))
     rtt, offset = min(samples)
     if rtt > 20000:
-        raise RuntimeError("minimum host round trip exceeded 20 ms")
+        raise RuntimeError(f"{model} minimum host round trip exceeded 20 ms")
     return ready, rtt, offset
 
 
@@ -101,9 +105,44 @@ def frame_plan(outputs, estimate):
     return plan
 
 
+def both(pool, processes, action, timeout, phase):
+    # Stop waiting on the other host as soon as either host fails.
+    tasks = {model: pool.submit(action, (model, proc)) for model, proc in processes.items()}
+    done, pending = concurrent.futures.wait(
+        tasks.values(), timeout=max(0, timeout), return_when=concurrent.futures.FIRST_EXCEPTION)
+    for future in done:
+        future.result()
+    if pending:
+        missing = ", ".join(model for model, job in tasks.items() if job in pending)
+        raise RuntimeError(f"{missing} {phase} timed out. Pair cancelled before go.")
+    return [job.result() for job in tasks.values()]
+
+
+def close_workers(processes, committed):
+    for proc in processes.values():
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+    for proc in processes.values():
+        # After even one go, a worker may own the only scheduled stop.
+        if committed:
+            proc.wait()
+            continue
+        try:
+            proc.wait(timeout=CLOSE_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=CLOSE_SECONDS)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["record", "preview", "photo"])
+    parser.add_argument("action", choices=["check", "record", "preview", "photo"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
@@ -128,15 +167,26 @@ def main():
         armed += marker
     if abs(args.x5_delay_us) > 1000000:
         parser.error("delay exceeds one second")
+    if args.action == "check" and args.x5_delay_us:
+        parser.error("check does not schedule a capture")
     processes = {}
+    checked = committed = False
+    pool = concurrent.futures.ThreadPoolExecutor(2)
     try:
         for model, cmd in (("x5", args.x5), ("x6", args.x6)):
+            command = shlex.split(cmd)
+            if not command:
+                raise ValueError(f"Missing {model} worker command")
             processes[model] = subprocess.Popen(
-                shlex.split(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                 start_new_session=True,
             )
-        with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            results = list(pool.map(prepare, processes.items()))
+        results = both(pool, processes, prepare, PREFLIGHT_SECONDS, "preflight")
+        if args.action == "check":
+            for model, (ready, rtt, _) in zip(processes, results):
+                print(model, ready, "min_rtt_us", rtt, flush=True)
+            checked = True
+            return
         if args.action == "photo":
             if not all(" photo timer=0 " in row[0] for row in results):
                 raise RuntimeError("Select 360 Single Photo with timers off on both cameras.")
@@ -146,11 +196,17 @@ def main():
             delay = args.x5_delay_us if model == "x5" else 0
             print(model, "delay_us", delay, flush=True)
             send(processes[model], f"{args.action} {target + offset + delay}{suffix}")
-        for proc in processes.values():
+
+        def confirm(item):
+            model, proc = item
             if proc.stdout.readline().strip() != armed:
-                raise RuntimeError("One host could not arm. Pair cancelled.")
-        if target + min(0, args.x5_delay_us) - now() < 100000:
+                raise RuntimeError(f"{model} could not arm. Pair cancelled.")
+
+        cutoff = target + min(0, args.x5_delay_us) - 100000
+        both(pool, processes, confirm, (cutoff - now()) / 1e6, "arming")
+        if now() > cutoff:
             raise RuntimeError("Insufficient scheduling lead. Pair cancelled.")
+        committed = True
         for proc in processes.values():
             send(proc, "go")
         outputs = []
@@ -176,16 +232,18 @@ def main():
             plan = frame_plan(outputs, pair)
             if plan is not None:
                 print("FRAMES", json.dumps(plan, sort_keys=True))
-    except (BrokenPipeError, RuntimeError, ValueError) as error:
+    except (OSError, RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from error
     finally:
+        # Close the pipes before joining threads blocked in readline().
+        close_workers(processes, committed)
+        pool.shutdown()
         for proc in processes.values():
-            try:
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass
-        for proc in processes.values():
-            proc.wait()
+            proc.stdout.close()
+        if checked:
+            for model, proc in processes.items():
+                if proc.returncode != 0:
+                    raise SystemExit(f"{model} did not close cleanly after check.")
 
 
 if __name__ == "__main__":
