@@ -2536,7 +2536,7 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
         mode:Some("VIDEO_SUPER".into()),
         vals:Some("VIDEO_SUPER".into()),
         conf:Some(Arc::new(Conf::parse(37,br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
-            "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30","3840_2160_30","3840_2160_25"]}},
+            "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30","3840_2160_30","3840_2160_25","3840_2160_50","3840_2160_60"]}},
             "fov_type":{"list":{"default":["MEGA_VIEW"]}},
             "white_balance":{"list":{"default":["0","3200","4800","4900","5000","5600","6400"]}},
             "exposure_bias":{"list":{"default":["-1","-0.9","-0.3","0","0.3","1"]}},
@@ -2599,6 +2599,26 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
     slow.po.resolution = 24;
     assert!(!slow.shutter_fits(0.04));
     assert!(slow.shutter_fits(0.033333333));
+    for lens in [pb::Lens::Front, pb::Lens::Rear] {
+        let mut fast = thirty.clone();
+        fast.o.lens = lens as i32;
+        for (rate, allow_50) in [(92, true), (23, false)] {
+            fast.po.resolution = rate;
+            assert!(fast.freeframe_exposure_controls());
+            assert_eq!(
+                fast.allowed("exposure_shutter_speed")
+                    .contains(&"1/50".into()),
+                allow_50
+            );
+            assert!(fast.shutter_fits(0.016666667));
+            assert_eq!(fast.shutter_fits(0.02), allow_50);
+            assert!(!fast.shutter_fits(0.025));
+            fast.po.video_exposure.as_mut().unwrap().shutter = 0.02;
+            assert!(!fast.single_rate("VIDEO_SUPER", "3840_2160_60", false));
+            assert!(fast.single_rate("VIDEO_SUPER", "3840_2160_50", false));
+            fast.po.video_exposure.as_mut().unwrap().shutter = 0.01;
+        }
+    }
     reject(&|x| x.po.resolution = 416);
     reject(&|x| x.o.lens = pb::Lens::Rear as i32);
     reject(&|x| x.o.firmware.clear());
@@ -2717,6 +2737,8 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
     assert!(slow.shutter_fits(0.033333333));
     for edit in [
         |x: &mut St| x.po.resolution = 418,
+        |x: &mut St| x.po.resolution = 23,
+        |x: &mut St| x.po.resolution = 92,
         |x: &mut St| x.o.lens = pb::Lens::Both as i32,
         |x: &mut St| x.o.firmware.clear(),
         |x: &mut St| x.vals = None,

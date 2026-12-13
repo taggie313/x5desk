@@ -432,6 +432,8 @@ impl St {
                 || !self.freeframe_profile(match (self.o.lens(), self.po.resolution) {
                     (pb::Lens::Front | pb::Lens::Rear, 24) => "3840_2160_30",
                     (pb::Lens::Front | pb::Lens::Rear, 48) => "3840_2160_25",
+                    (pb::Lens::Front | pb::Lens::Rear, 92) => "3840_2160_50",
+                    (pb::Lens::Front | pb::Lens::Rear, 23) => "3840_2160_60",
                     (pb::Lens::Front, 417) => "6016_3384_30",
                     (pb::Lens::Front, 418) => "6016_3384_25",
                     _ => return None,
@@ -647,6 +649,8 @@ impl St {
         let fps = match self.po.resolution {
             418 | 48 => 25,
             417 | 24 => 30,
+            92 => 50,
+            23 => 60,
             _ => return false,
         };
         link::x6::freeframe_denominator(seconds).is_some_and(|d| d >= fps)

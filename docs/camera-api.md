@@ -89,9 +89,9 @@ manual exposure on the tested X6.
 ## FreeFrame exposure
 
 X6 FreeFrame landscape MegaView uses profile 16. Confirm
-resolution 418 (6K25 Front), 417 (6K30 Front), 48 (4K25 either lens)
-or 24 (4K30 either lens),
-FOV 14 and horizon 1. Field 100 selects Normal (1)
+resolution 418 (6K25 Front), 417 (6K30 Front), or a 4K landscape rate on
+either lens (48 for 25 fps, 24 for 30, 92 for 50 and 23 for 60).
+Require FOV 14 and horizon 1. Field 100 selects Normal (1)
 or Pro (2). While idle in Pro, write only field 21 as the complete
 program, ISO and shutter triple. Use zero for each automatic axis.
 Programs 0, 1, 2, 3 mean Auto, ISO priority, shutter priority and
@@ -115,6 +115,8 @@ means automatic. For a fixed axis use one of the following values.
 * Shutter in seconds is 1 divided by 8000, 6400, 5000, 4000, 3200,
   2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 240,
   200, 160, 120, 100, 80, 60, 50, 40 or 30. Allow 25 at 4K25 and 6K25.
+  Filter out denominators below the frame rate, including 40 at 50 fps
+  and 50 at 60 fps.
 
 The X5 returned the transmitted doubles. X6 returned the nearest
 nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
@@ -128,7 +130,8 @@ reported 39.960 ms. At 1/50 on Rear both returned 20 ms. See the
 [paired verification procedure](paired-usb.md#verify-the-shutter-in-both-recordings).
 
 Each supported 30 fps profile passed 84 individual changes, and
-4K25 and 6K25 passed 86 each. Each ISO was checked in ISO priority and at 1/100 s
+4K25 and 6K25 passed 86 each. Each X6 lens passed 80 at 4K50
+and 78 at 4K60. Each ISO was checked in ISO priority and at 1/100 s
 in Manual. Each shutter was checked in shutter priority and at ISO
 400 in Manual. Other combinations remain untested outside the earlier
 16-value matrix. Readback alone does not establish light integration
@@ -164,7 +167,8 @@ That full sweep covered both 4K30 lenses on both cameras and X6
 Front 6K25 and 6K30. At 4K25 on both lenses, both cameras confirmed
 automatic WB and 3200, 5000, 5600 and 6400 K in Auto and Manual,
 −0.3, 0 and +0.3 EV in Auto, and a 400 ceiling followed by reset.
-X6 also confirmed 800 and 1600. These are settings readbacks. See [preview measurements](preview-telemetry.md#visible-changes-in-the-preview)
+X6 also confirmed 800 and 1600. The same X6 subset passed
+on each lens at 4K50 and 4K60. These are settings readbacks. See [preview measurements](preview-telemetry.md#visible-changes-in-the-preview)
 for the subset checked against live pictures.
 
 ### Repeat the FreeFrame checks

@@ -1123,3 +1123,32 @@ In contrast, at 1/200 s shutter priority, limits 400 and 800 read back
 correctly but the matching preview medians were ISO 1360 and 1351.
 Keep this control restricted to Auto. Rear 4K60 Auto at +0.3 EV stayed
 below ISO 230, too low to test the ceiling. All settings restored.
+
+
+### FreeFrame 4K exposure across rates
+
+On 2026-12-13, v1.4.165 configuration 37 returned the following
+results for landscape MegaView, horizon on. Each row was tested on
+both Front and Rear with Pro enabled. Field 21 was compared with
+the complete requested exposure and the other profile values after
+each write. Each pass restored Front 6K25 Full Auto.
+
+| Resolution ID | Rate | Slowest accepted | ISO values | Shutter choices | Checks per lens |
+|---|---|---|---|---|---|
+| 48 | 25 | 1/25 | 17 | 26 | 86 |
+| 24 | 30 | 1/30 | 17 | 25 | 84 |
+| 92 | 50 | 1/50 | 17 | 23 | 80 |
+| 23 | 60 | 1/60 | 17 | 22 | 78 |
+
+Each axis was varied twice, once in its priority program and once
+in Manual. See the [value list](camera-api.md#manual-iso-and-shutter-choices).
+These are accepted settings. Verify actual recording metadata separately,
+especially at 1/25 where Front reported 33.333 ms throughout a 25 fps
+file. The [paired results](paired-usb.md#verify-the-shutter-in-both-recordings)
+include clock and exposure measurements.
+
+The Capture worker independently switched to Manual on each lens at
+4K50 and 4K60, set the slowest allowed shutter, set ISO 400 and
+selected 5000 K before restoring automatic white balance. Independent
+reads agreed, including 0.016666667 s at 60 fps. The worker excluded
+1/40 at both rates and 1/50 at 60 fps. These checks were idle.
