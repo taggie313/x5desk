@@ -108,13 +108,24 @@ def main():
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
     parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
+    parser.add_argument("--highlight-at", type=int, metavar="SECOND",
+                        help="Request one saved bookmark this many seconds after each start command")
     args = parser.parse_args()
+    if args.highlight_at is not None:
+        if args.seconds is None:
+            args.seconds = 7
+        if args.action != "record" or not 4 <= args.highlight_at <= args.seconds - 3:
+            parser.error("highlight needs record, at least 4 seconds after start and 3 before stop")
     suffix, armed = "", "ARMED"
     if args.seconds is not None:
         if args.action != "record" or not 7 <= args.seconds <= 60:
             parser.error("--seconds requires record and a value from 7 to 60")
         suffix = f" {args.seconds}"
         armed = f"ARMED seconds={args.seconds}"
+    if args.highlight_at is not None:
+        marker = f" highlight={args.highlight_at}"
+        suffix += marker
+        armed += marker
     if abs(args.x5_delay_us) > 1000000:
         parser.error("delay exceeds one second")
     processes = {}

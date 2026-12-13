@@ -29,7 +29,7 @@ Use `record --seconds 12` to request a longer interval. Both workers
 must echo the requested number of seconds before either receives go.
 An older worker responding with just ARMED cancels an explicit request.
 Omit the option to retain the original handshake. The current test tool
-accepts whole seconds from 7 to 60. Only 7 and 12 have hardware results.
+accepts whole seconds from 7 to 60. Only 7, 8 and 12 have hardware results.
 The saved clips are shorter because the camera takes time to start.
 
 Tested
@@ -259,3 +259,25 @@ separated the marks by four seconds. Relative to media-clock estimates
 the X5 marked about 0.71–0.74 s early and the X6 about 0.11–0.13 s
 early. Treat highlights as bookmarks. Using them to align two timelines
 would introduce a large systematic error. Read back each actual position.
+
+Use `record --seconds 8 --highlight-at 5` with the worker commands
+above to request one bookmark on each camera. This option requires
+the two tested profiles above. Specify whole seconds from each
+scheduled start command, at least four seconds after start and three
+before stop. An X5 delay shifts that camera's entire schedule.
+Both hosts must echo the same interval and highlight time before go.
+
+The worker checks for recording at three seconds, sends the mark at
+the requested time and collects its reply after stopping. A missing
+or failed mark still permits the stop and file checks. Inspect
+`HIGHLIGHT offset_us` for the position relative to each first frame.
+With `--measure`, `verified_in_file=true` confirms that the downloaded
+trailer matches USB. A failure can leave a valid unmarked clip.
+
+| Take | Interval | Request | X5 offset µs | X6 offset µs |
+|---|---:|---:|---:|---:|
+| 16 | 7 s | 4 s | 1566651 | 2231320 |
+| 17 | 8 s | 5 s | 2599974 | 3231295 |
+
+Both cameras returned to idle and kept their original modes in all
+four takes. All twelve marks matched between USB and file.

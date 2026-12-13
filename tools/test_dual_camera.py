@@ -98,7 +98,19 @@ class Timing(unittest.TestCase):
             self.record_pair("ARMED seconds=12", other, 12, other == "ARMED seconds=12")
         self.record_pair("ARMED", "ARMED", None, True)
 
-    def record_pair(self, first, second, seconds, success):
+    def test_highlight_requires_two_matching_replies(self):
+        reply = "ARMED seconds=12 highlight=5"
+        self.record_pair(reply, reply, 12, True, 5)
+        self.record_pair(reply, "ARMED seconds=12", 12, False, 5)
+        self.record_pair(reply, "ARMED seconds=12 highlight=4", 12, False, 5)
+        for value in ("3", "5"):
+            with patch("sys.argv", ["dual-camera.py", "record", "--highlight-at", value,
+                                    "--x5", "a", "--x6", "b"]), patch("subprocess.Popen") as start, \
+                 patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                tool["main"]()
+            start.assert_not_called()
+
+    def record_pair(self, first, second, seconds, success, highlight=None):
         class Worker:
             def __init__(self, response):
                 self.stdout = io.StringIO(response)
@@ -110,8 +122,13 @@ class Timing(unittest.TestCase):
 
         workers = [Worker(reply + "\n" + clip(1000) if reply else "") for reply in (first, second)]
         argv = ["dual-camera.py", "record", "--x5", "a", "--x6", "b"]
+        expected = []
         if seconds:
             argv += ["--seconds", str(seconds)]
+            expected.append(str(seconds))
+        if highlight:
+            argv += ["--highlight-at", str(highlight)]
+            expected.append(f"highlight={highlight}")
         def send(worker, msg):
             worker.sent.append(msg)
 
@@ -124,7 +141,7 @@ class Timing(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "could not arm"):
                     tool["main"]()
         for w in workers:
-            self.assertEqual(w.sent[0].split()[2:], [str(seconds)] if seconds else [])
+            self.assertEqual(w.sent[0].split()[2:], expected)
             self.assertEqual(w.sent[1:], ["go"] if success else [])
 
 

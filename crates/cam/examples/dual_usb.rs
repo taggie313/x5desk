@@ -50,6 +50,47 @@ fn bounded_recording_interval() {
     }
 }
 
+fn highlight_time(
+    action: &str,
+    token: Option<&str>,
+    duration_us: u64,
+    supported: bool,
+) -> Result<Option<u64>> {
+    let Some(value) = token else {
+        return Ok(None);
+    };
+    let sec = value
+        .strip_prefix("highlight=")
+        .ok_or("expected highlight")?
+        .parse::<u64>()?;
+    check(
+        action == "record" && supported && (4..=duration_us / 1_000_000 - 3).contains(&sec),
+        "unsupported highlight time or profile",
+    )?;
+    Ok(Some(sec))
+}
+
+#[test]
+fn highlight_requires_supported_recording_and_stop_margin() {
+    assert_eq!(
+        highlight_time("record", Some("highlight=4"), 7_000_000, true).unwrap(),
+        Some(4)
+    );
+    assert_eq!(
+        highlight_time("photo", None, 7_000_000, false).unwrap(),
+        None
+    );
+    for (action, token, ok) in [
+        ("preview", "highlight=4", true),
+        ("record", "highlight=4", false),
+        ("record", "highlight=3", true),
+        ("record", "highlight=5", true),
+        ("record", "4", true),
+    ] {
+        assert!(highlight_time(action, Some(token), 7_000_000, ok).is_err());
+    }
+}
+
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms))
 }
@@ -241,6 +282,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         Ok(best)
     };
     use pb::{Param as P, Profile as F};
+    let mut supports_mark = false;
     if let Some(p) = photo {
         println!(
             "READY {} photo timer={} res={} files={}",
@@ -273,6 +315,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             )
             .wait()?;
         let p = params.params.ok_or("no params")?;
+        supports_mark = matches!(
+            (c.is_x6(), o.lens(), mode, p.resolution),
+            (true, pb::Lens::Front, R::Super, 418) | (false, pb::Lens::Both, R::Pure, 167)
+        );
         print!(
             "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
             if c.is_x6() { "x6" } else { "x5" },
@@ -307,7 +353,11 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let mut args = line.split_whitespace();
         let action = args.next().ok_or("action")?;
         let at = args.next().ok_or("deadline")?.parse::<u64>()?;
-        let (duration_us, armed) = interval(action, args.next())?;
+        let (duration_us, mut armed) = interval(action, args.next())?;
+        let highlight = highlight_time(action, args.next(), duration_us, supports_mark)?;
+        if let Some(sec) = highlight {
+            armed.push_str(&format!(" highlight={sec}"));
+        }
         check(args.next().is_none(), "unexpected arguments")?;
         let gimbal = matches!(video, Some((R::Gimbal, _)));
         if let Some(p) = photo {
@@ -485,6 +535,21 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let ack_at = us();
         wait(at + 3_000_000);
         let active = c.capture_status().wait();
+        // Collect the reply after the stop. A mark timeout can exceed the remaining interval.
+        let mark = highlight.map(|sec| {
+            let target = at + sec * 1_000_000;
+            wait(target);
+            let late = us() - target;
+            let sent = if late < 50_000
+                && ack.is_ok()
+                && active.as_ref().is_ok_and(|s| s.state == state as i32)
+            {
+                Some(c.highlight(sec * 1000))
+            } else {
+                None
+            };
+            (late, sent)
+        });
         wait(at + duration_us);
         let stop = us();
         let mut file = if ack.is_ok() || active.as_ref().is_ok_and(|s| s.state == state as i32) {
@@ -565,6 +630,28 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 m.first_frame as i64 + post.1 - at as i64
             );
         }
+        let saved_mark = if let Some((late, sent)) = mark {
+            sent.ok_or("highlight skipped, check saved recording")?
+                .wait()?;
+            let data = c.file_extra(&uri, media::insv::HIGHLIGHT.into()).wait()?;
+            let marks = media::insv::marks(&data);
+            let [stamp] = marks.as_slice() else {
+                return Err("expected one saved highlight".into());
+            };
+            check(
+                m.first_frame > 0 && *stamp >= m.first_frame as u64,
+                "invalid highlight timestamp",
+            )?;
+            let offset = stamp - m.first_frame as u64;
+            check(
+                offset < m.duration_ms as u64 * 1000,
+                "highlight outside clip",
+            )?;
+            println!("HIGHLIGHT late_us={late} offset_us={offset}");
+            Some(*stamp)
+        } else {
+            None
+        };
         if std::env::args().any(|a| a == "--measure") {
             let dir = std::env::temp_dir().join(format!("dual-usb-{}", std::process::id()));
             let mut builder = std::fs::DirBuilder::new();
@@ -598,6 +685,15 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                     tr.meta.first_frame == m.first_frame && rate > 0.,
                     "file mismatch",
                 )?;
+                if let Some(stamp) = saved_mark {
+                    let mut data = vec![];
+                    tr.get(media::insv::HIGHLIGHT, &mut data)?;
+                    check(
+                        media::insv::marks(&data) == [stamp],
+                        "saved highlight mismatch",
+                    )?;
+                    println!("HIGHLIGHT verified_in_file=true");
+                }
                 if let Some((scale, ticks, count)) = cadence(&mp.tracks, mp.timescale) {
                     println!(
                         "CADENCE scale={scale} ticks={ticks} count={count} first_us={}",
