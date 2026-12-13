@@ -54,6 +54,15 @@ paired recordings, measurement method and scope.
 - Read remote settings 49 and 50 independently of file metadata. LIST_ENTRIES metadata and trailer record 1 both include guard code 68 on tested X6 originals. Check model field 2 before interpreting the code. Native InstaFrame target selection remains unverified.
 - For measurements, limitations and reproduction steps see [X6 bench results](x6-protocol.md#x6-bench-results-2026-12-13).
 
+### X6 sensor shutter times
+
+For an unambiguous dual-track INSV, read trailer records 1, 4 and 12 via
+READ_EXTRA with preview stopped. Each exposure sample has a little-endian
+u64 timestamp in µs and an f64 duration in seconds. Align both records to
+the first video frame. See [sensor shutter measurements](x6-protocol.md#reading-x6-per-sensor-shutter-times-2026-12-13)
+for validation and limitations. Parameter 61 did not select independent
+manual exposure on the tested X6.
+
 ## Streams and media
 
 Type 1 carries u8 kind and u64 millisecond timestamp before data. Video 0x20 uses Annex B (X6 HEVC, X5 H.264). Get the actual size from 8234 and wait for a keyframe. IMU 0x30 records contain i64 time and six f64 values (56 bytes). Exposure is 0x40. Treat unclassified data as opaque. Keep decoder pressure away from the USB reader. Measure local display latency with a monotonic clock.

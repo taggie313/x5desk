@@ -985,3 +985,50 @@ of 754 paths, while internal returned zero. LIST_ENTRIES reply field 2
 decoded as zero for all three requests. Keep the requested volume with
 the results. Guard codes 0 and 5 both matched their sampled originals.
 The empty internal inventory cannot establish how duplicate URIs resolve.
+
+### Reading X6 per-sensor shutter times (2026-12-13)
+
+Tested on v1.4.165, configuration 37. In Library details, choose **Read
+sensor shutter times** on a camera-only INSV with preview stopped. Local
+dual-track X6 originals show the medians automatically. Sensor order is
+the record order below. Do not assign Front or Rear labels from MP4 track
+order, which can be reversed.
+
+1. Confirm idle. Require the original URI on the active volume and in the
+   default list, absent from the other explicit volume. READ_EXTRA uses
+   only the URI. Recheck idle between requests and storage after reading.
+2. Request READ_EXTRA kind 1. Check model (2), first frame timestamp (24),
+   frame count (40) and dual-track stream type (131, values 3 or 4).
+3. Read kinds 4 and 12 for sensors 0 and 1 respectively. Each sample is
+   16 bytes, little-endian u64 timestamp in microseconds followed by f64
+   shutter duration in seconds. Start at the first frame, use the reported
+   frame count and discard padding. Require increasing timestamps, positive
+   finite durations and aligned sensor pairs within 100 µs. X5Desk limits
+   each exposure record to 16 MiB for this view.
+4. Compute the median time for each sensor, averaging the middle two times
+   for even counts. Multiply by 1000 for milliseconds. This measures shutter
+   duration only. It does not report ISO, gain or total exposure.
+
+The two USB records returned equal sample counts for all 20 short clips
+examined, including the earlier 4K30 / 8K30 / 8K50 HDR and bitrate runs.
+The eight new 360° Normal 4K30 originals each matched the USB medians
+exactly when opened locally. Their largest observed sensor timestamp
+difference was 31 µs. The scene was stationary with different light on
+each side of the camera.
+
+| Test | Readback | Median sensor 0 | Median sensor 1 |
+|---|---|---:|---:|
+| Auto, parameter 61 baseline | 0 | 33.088 ms | 24.990 ms |
+| 61 requested 2, then 1, then 0 | 0 each time | 33.088 ms | 24.990 ms |
+| Manual ISO 400 at 1/100 s | program 3 | 10.000 ms | 10.000 ms |
+| Back to Auto | program 0 | 33.088 ms | 24.990 ms |
+
+The camera acknowledged the legacy panoramic exposure requests but read
+zero both before and during recording. The central grayscale averages on
+the two streams stayed within one level of their original values across
+those four clips. Program 4 (Adaptive) was advertised in Sphere01F and
+acknowledged, but read back as Auto. Only the Auto controls before and
+after that request were recorded. Separate automatic shutter times are
+observable. Independent manual control remains unverified. Neither
+experimental choice is offered in the UI. The original 8K50 I-Log and
+Front FreeFrame 6K25 settings were restored.
