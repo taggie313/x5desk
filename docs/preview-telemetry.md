@@ -87,6 +87,47 @@ Use the [paired preview command](paired-usb.md) to inspect each stream.
 The parser is in `crates/link/src/telemetry.rs`. For offline checks run
 `cargo test -p link --lib telemetry`.
 
+### InstaFrame field of view
+
+USB tests on 2026-12-13 covered the following two configurations. Capture
+checks the model, firmware, lens, active sensor, mode and current values
+before writing. Only offer changes while idle. The raw resolution field
+is a profile identifier here. It does not establish encoded dimensions.
+
+| Camera | /CONF | Lens | Resolution 31 | FOV 33 | Zoom 53 | Horizon 70 | Starting angle 81 |
+|---|---:|---|---:|---:|---:|---:|---:|
+| X5 v1.14.21 | 71 | Both | 0 | 14 | 0 | 2 | 135° |
+| X6 v1.4.165 | 37 | Front | 43 | 14 | 1 | 0 | 110° |
+
+1. Confirm video mode 15, no photo mode, stitching off and capture state 0.
+   Read profile 64 (VideoGimbal) with keys 31, 33, 53, 70 and 81.
+   Require all five keys in the response. Preserve the raw integers,
+   including X5 horizon 2 and X6 resolution 43.
+2. Check the current and requested angles. Both tested profiles offered
+   80°, 110° and 160° in the default list for `fov_type_slide`. The X5
+   also returned 135° on entry and accepted 135° again on restoration.
+   Other aspect ratios have different lists. Avoid writing resolution.
+3. Write profile 64 with **only** key 81 and the angle in degrees.
+   Standard Video uses profile 7 and different choices. Refresh the mode,
+   lens and parameters and check the response. After a timeout, read again
+   without repeating the write. Restore the saved angle before leaving
+   the mode during tests.
+
+In separate tests with restarted and continuous preview, the first two
+floats varied together. These are representative stable readings.
+
+| Setting | X5 offsets 16, 20 | X6 offsets 16, 20 |
+|---|---|---|
+| 80° | 1.396262, 0 | 1.396263, 0 |
+| 110° | 1.628071, 0.199952 | 1.628010, 0.200000 |
+| 135° | 1.631499, 0.486749 | untested |
+| 160° | 1.634897, 0.749971 | 1.634868, 0.750000 |
+
+Converting the first float from radians alone gives incorrect angles at
+110° and above. Both hosts confirmed changes through the Capture worker
+and returned to the original profiles. This confirms camera settings and
+preview metadata. Recorded framing and native subject lock remain open.
+
 ## X5 paired shutter, kind 0x84
 
 On X5 v1.14.21, accept this variant only at 229 bytes with the outer

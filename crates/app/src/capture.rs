@@ -1170,7 +1170,7 @@ impl Capture {
                 ui.label(label);
             }
             let mut count = 0;
-            if s.x6 {
+            if s.x6 || (s.x5_usb && m == "VIDEO_GIMBAL") {
                 use cam::capture::VideoOption::*;
                 let mut option = |title: &str, choices: &[(_, &str)]| {
                     let Some(current) = s.video_option(choices[0].0) else {
@@ -1193,6 +1193,15 @@ impl Capture {
                         }
                     });
                 };
+                if m == "VIDEO_GIMBAL" {
+                    let mut angles =
+                        vec![(InstaFrameAngle(80), "80°"), (InstaFrameAngle(110), "110°")];
+                    if s.x5_usb {
+                        angles.push((InstaFrameAngle(135), "135°"));
+                    }
+                    angles.push((InstaFrameAngle(160), "160°"));
+                    option("InstaFrame field of view", &angles);
+                }
                 option(
                     "Exposure controls",
                     &[(Pro(false), "Normal"), (Pro(true), "Pro")],

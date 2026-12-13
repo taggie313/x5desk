@@ -201,7 +201,7 @@ fn x6_single_rate(mode: &str, value: &str) -> bool {
     }
 }
 
-/// Parameters whose numeric values were verified on X6 v1.4.165.
+/// Verified X6 video parameters and X5 USB InstaFrame framing.
 /// Keep the HDR flag separate from the camera's IQ color profiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoOption {
@@ -210,6 +210,7 @@ pub enum VideoOption {
     Sharpness(u32),
     Hdr(bool),
     Angle(u32),
+    InstaFrameAngle(u32),
     Horizon(bool),
     Zoom(u8),
     Normal,
@@ -261,7 +262,7 @@ impl VideoOption {
                     ..V::default()
                 },
             ),
-            Self::Angle(n) => (
+            Self::Angle(n) | Self::InstaFrameAngle(n) => (
                 P::ViewAngle,
                 V {
                     view_angle: Some(n),
@@ -357,9 +358,66 @@ impl St {
         }
     }
 
+    fn instaframe_angle(&self, requested: u32) -> Option<u32> {
+        use pb::{Lens, Param};
+        let cf = self.conf.as_ref()?;
+        let tested = match (
+            self.x6,
+            self.x5_usb,
+            self.o.lens(),
+            self.both,
+            self.po.resolution,
+        ) {
+            (true, false, Lens::Front, false, 43) => {
+                cf.version == 37 && self.o.model == "Insta360 X6" && self.o.firmware == "v1.4.165"
+            }
+            (false, true, Lens::Both, true, 0) => {
+                cf.version == 71 && self.o.model == "Insta360 X5" && self.o.firmware == "v1.14.21"
+            }
+            _ => false,
+        };
+        if !tested
+            || self.o.stitching
+            || self.cap != 0
+            || self.mode.as_deref() != Some("VIDEO_GIMBAL")
+            || self.mode != self.vals
+            || !conf::active(&self.o, "VIDEO_GIMBAL", self.x6)
+            || ![
+                Param::Resolution,
+                Param::ViewAngle,
+                Param::Fov,
+                Param::Horizon,
+                Param::Zoom,
+            ]
+            .iter()
+            .all(|&key| self.param_keys.contains(&(key as i32)))
+            || self.po.fov != 14
+            || self.po.horizon != if self.x6 { 0 } else { 2 }
+            || !conf::same(self.po.zoom, if self.x6 { 1. } else { 0. })
+        {
+            return None;
+        }
+        let slide = cf
+            .block(self.both)?
+            .mode("VIDEO_GIMBAL")?
+            .keys
+            .iter()
+            .find(|k| k.name == "fov_type_slide")?;
+        let list = slide.allowed(&|_| None);
+        // X5 also returned 135 on entry and accepted it again on restoration.
+        let valid = |n| {
+            matches!(n, 80 | 110 | 160) && list.contains(&n.to_string()) || self.x5_usb && n == 135
+        };
+        let current = self.po.view_angle?;
+        (valid(current) && valid(requested)).then_some(current)
+    }
+
     /// Return the current value only if this transition is reversible.
     pub fn video_option(&self, target: VideoOption) -> Option<VideoOption> {
         use VideoOption::*;
+        if let InstaFrameAngle(n) = target {
+            return self.instaframe_angle(n).map(InstaFrameAngle);
+        }
         if !self.x6
             || self.cap != 0
             || self.mode.as_deref() != Some("VIDEO_NORMAL")
@@ -1420,7 +1478,7 @@ impl W {
                 Temp,
             ];
             if c.is_x6() {
-                keys.extend([Storages, Firmware]);
+                keys.extend([Storages, Model, Firmware]);
             }
             if c.is_x5_usb() {
                 keys.extend([Model, Firmware]);
@@ -1505,6 +1563,14 @@ impl W {
         }
         if s.x5_usb && !s.both && m == "VIDEO_NORMAL" && !ts.contains(&pb::Param::Horizon) {
             ts.push(pb::Param::Horizon);
+        }
+        if m == "VIDEO_GIMBAL" && s.sensor_controls() {
+            use pb::Param::*;
+            for k in [Resolution, ViewAngle, Zoom, Fov, Horizon] {
+                if !ts.contains(&k) {
+                    ts.push(k);
+                }
+            }
         }
         if s.x6 && m == "VIDEO_NORMAL" {
             for k in [
@@ -1738,13 +1804,18 @@ impl W {
         target: VideoOption,
     ) -> link::Result<Out> {
         let valid = |s: &St| s.o.lens() == lens && s.video_option(target) == Some(before);
-        if !c.is_x6() || self.sid != sid || before == target || !valid(&self.st) {
+        let gimbal = matches!(target, VideoOption::InstaFrameAngle(_));
+        if !(c.is_x6() || gimbal && c.is_x5_usb())
+            || self.sid != sid
+            || before == target
+            || !valid(&self.st)
+        {
             return Ok(Out::No("Video setting unavailable".into()));
         }
         self.load();
         if !valid(&self.st) || c.active_sensor().wait()?.device != lens as i32 {
             self.note(
-                "The X6 video settings changed. Check the current values.",
+                "The video settings changed. Check the current values.",
                 true,
             );
             return Ok(Out::No("Video settings changed".into()));
@@ -1753,7 +1824,12 @@ impl W {
             return Ok(no);
         }
         let (k, p) = target.value(self.st.both);
-        let sent = c.set_params(&[k], p, pb::Profile::VideoNormal).wait();
+        let profile = if gimbal {
+            pb::Profile::VideoGimbal
+        } else {
+            pb::Profile::VideoNormal
+        };
+        let sent = c.set_params(&[k], p, profile).wait();
         if !matches!(sent, Ok(_) | Err(link::Error::Timeout)) {
             sent?;
         }
@@ -1765,7 +1841,7 @@ impl W {
                 return Ok(Out::Sent(None));
             }
         }
-        self.note("The X6 did not confirm the video setting.", true);
+        self.note("The camera did not confirm the video setting.", true);
         Ok(Out::No("Video setting unconfirmed".into()))
     }
 

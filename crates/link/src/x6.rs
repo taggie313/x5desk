@@ -263,8 +263,13 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
-            if normal && key(P::ViewAngle) {
-                return matches!(params.view_angle, Some(88 | 110 | 154))
+            if key(P::ViewAngle) {
+                let allowed = match profile {
+                    VideoNormal => matches!(params.view_angle, Some(88 | 110 | 154)),
+                    pb::Profile::VideoGimbal => matches!(params.view_angle, Some(80 | 110 | 160)),
+                    _ => false,
+                };
+                return allowed
                     && params
                         == pb::Params {
                             view_angle: params.view_angle,
@@ -688,7 +693,16 @@ fn pro_write_boundaries() {
         assert!(ok(F::VideoSlowMotion, &[P::Resolution], v));
         assert!(!ok(F::VideoNormal, &[P::Resolution], v));
     }
-    for view_angle in [None, Some(0), Some(88), Some(110), Some(154), Some(155)] {
+    for view_angle in [
+        None,
+        Some(0),
+        Some(80),
+        Some(88),
+        Some(110),
+        Some(154),
+        Some(155),
+        Some(160),
+    ] {
         let v = V {
             view_angle,
             ..Default::default()
@@ -697,6 +711,12 @@ fn pro_write_boundaries() {
             ok(F::VideoNormal, &[P::ViewAngle], v),
             matches!(view_angle, Some(88 | 110 | 154))
         );
+        assert_eq!(
+            ok(F::VideoGimbal, &[P::ViewAngle], v),
+            matches!(view_angle, Some(80 | 110 | 160))
+        );
+        assert!(!ok(F::VideoGimbal, &[P::ViewAngle], V { zoom: 1.0, ..v }));
+        assert!(!ok(F::VideoGimbal, &[P::ViewAngle, P::Zoom], v));
         assert!(!ok(F::VideoPure, &[P::ViewAngle], v));
         assert!(!ok(F::VideoNormal, &[P::ViewAngle], V { zoom: 1.0, ..v }));
     }

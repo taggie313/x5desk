@@ -2338,3 +2338,88 @@ fn x6_single_slots_require_live_pro_settings() {
     s.param_keys.pop();
     assert!(s.preset().is_none());
 }
+
+#[test]
+fn instaframe_requires_the_measured_usb_profile() {
+    use VideoOption::{Angle, InstaFrameAngle as A};
+    use pb::{Lens, Param::*};
+    for x6 in [false, true] {
+        let (version, block, model, firmware, lens, res, start) = if x6 {
+            (
+                37,
+                "Fisheyes01F",
+                "Insta360 X6",
+                "v1.4.165",
+                Lens::Front,
+                43,
+                110,
+            )
+        } else {
+            (
+                71,
+                "Sphere06C",
+                "Insta360 X5",
+                "v1.14.21",
+                Lens::Both,
+                0,
+                135,
+            )
+        };
+        let fixture = r#"{"BLOCK":{"VIDEO_GIMBAL":{"fov_type_slide":{"depend_on":["record_resolution_wide_angle"],"list":{"default":["160","110","80"]}}}}}"#.replace("BLOCK", block);
+        let conf = |v| Some(Arc::new(Conf::parse(v, fixture.as_bytes()).unwrap()));
+        let s = St {
+            x6,
+            x5_usb: !x6,
+            both: !x6,
+            conf: conf(version),
+            mode: Some("VIDEO_GIMBAL".into()),
+            vals: Some("VIDEO_GIMBAL".into()),
+            o: pb::Settings {
+                model: model.into(),
+                firmware: firmware.into(),
+                lens: lens as i32,
+                video_mode: pb::VideoMode::VideoGimbal as i32,
+                photo_mode: pb::PhotoMode::PhotoNone as i32,
+                ..Default::default()
+            },
+            po: pb::Params {
+                resolution: res,
+                fov: 14,
+                horizon: if x6 { 0 } else { 2 },
+                zoom: if x6 { 1. } else { 0. },
+                view_angle: Some(start),
+                ..Default::default()
+            },
+            param_keys: [Resolution, ViewAngle, Fov, Zoom, Horizon]
+                .map(|k| k as i32)
+                .to_vec(),
+            ..Default::default()
+        };
+        for n in [80, 110, 160] {
+            assert_eq!(s.video_option(A(n)), Some(A(start)));
+        }
+        assert_eq!(s.video_option(A(135)), (!x6).then_some(A(start)));
+        for v in [A(88), A(154), Angle(110)] {
+            assert_eq!(s.video_option(v), None);
+        }
+        let reject = |change: &dyn Fn(&mut St)| {
+            let mut t = s.clone();
+            change(&mut t);
+            assert_eq!(t.video_option(A(80)), None);
+        };
+        reject(&|t| t.vals = None);
+        reject(&|t| t.conf = conf(version + 1));
+        reject(&|t| t.o.firmware.clear());
+        reject(&|t| t.o.model.clear());
+        reject(&|t| t.o.stitching = true);
+        reject(&|t| t.cap = 1);
+        reject(&|t| t.o.lens = Lens::Rear as i32);
+        reject(&|t| t.po.resolution += 1);
+        reject(&|t| t.po.zoom = 2.);
+        reject(&|t| t.po.view_angle = Some(120));
+        reject(&|t| t.o.video_mode = pb::VideoMode::VideoNormal as i32);
+        for key in &s.param_keys {
+            reject(&|t| t.param_keys.retain(|k| k != key));
+        }
+    }
+}

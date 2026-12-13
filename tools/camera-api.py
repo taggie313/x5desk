@@ -46,6 +46,10 @@ configuration|LOCATE_FILE|kind: 3
 state|READ_SETTINGS|keys: 40 keys: 41 keys: 82 keys: 11 keys: 20 keys: 176
 remote-status|READ_SETTINGS|keys: 49 keys: 50
 instaframe-reference|READ_PARAMS|keys: 31 keys: 35 keys: 78 keys: 81 profile: 64
+instaframe-framing|READ_PARAMS|keys: 31 keys: 33 keys: 53 keys: 70 keys: 81 profile: 64
+instaframe-angle-80|WRITE_PARAMS|keys: 81 params { view_angle: 80 } profile: 64
+instaframe-angle-110|WRITE_PARAMS|keys: 81 params { view_angle: 110 } profile: 64
+instaframe-angle-160|WRITE_PARAMS|keys: 81 params { view_angle: 160 } profile: 64
 hdr-read|READ_PARAMS|keys: 31 keys: 32 keys: 35 keys: 63 profile: 7
 hdr-preference-on|WRITE_PARAMS|keys: 63 params { hdr: true } profile: 7
 hdr-preference-off|WRITE_PARAMS|keys: 63 params { hdr: false } profile: 7
