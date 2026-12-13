@@ -325,6 +325,15 @@ recording test to avoid changing the starting setup for that test.
 
     X6_PREVIEW=1 X6_FREEFRAME_RATES=1 X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
 
+The final live run on v1.4.165 confirmed all 30 rates and all six
+landscape 4K30 FOV values, then restored Front 6K25 MegaView. A fresh
+USB session verified 31 = 418 and 33 = 14. A previous rapid change to
+MaxView left Dewarp selected. The test now waits for the matching
+command response, ten new displayed frames and at least one second
+before the next change. This is a test interval, not a firmware limit.
+A new HEVC sequence header on a keyframe can resize the preview without
+a reconnect. Replace the decoder and its display bindings together.
+
 Allow the camera to finish saving after Stop returns
 a path. On X6 FreeFrame and Loop Recording, the worker retries a timed-out
 Stop once only if a new capture status still shows the expected recording

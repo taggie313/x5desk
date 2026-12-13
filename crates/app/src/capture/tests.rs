@@ -665,12 +665,29 @@ fn real_camera() {
         );
     };
     if x6 && std::env::var("X6_FREEFRAME_RATES").as_deref() == Ok("1") {
-        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
-        assert_eq!(c.st.o.lens(), pb::Lens::Rear);
         assert_eq!(c.st.cap, 0);
-        check_mode(&mut c, "VIDEO_SUPER");
-        assert_eq!((c.st.po.resolution, c.st.po.fov), (24, 10));
-        let set = |c: &mut Capture, key: &str, value: &str| {
+        let photo = c.st.mode.as_deref() == Some("PHOTO_SINGLE");
+        if photo {
+            assert_eq!(c.st.o.lens(), pb::Lens::Rear);
+            check_mode(&mut c, "VIDEO_SUPER");
+        }
+        assert_eq!(c.st.mode.as_deref(), Some("VIDEO_SUPER"));
+        let md =
+            c.st.conf
+                .as_ref()
+                .unwrap()
+                .block(false)
+                .unwrap()
+                .mode("VIDEO_SUPER")
+                .unwrap();
+        let rate = "record_resolution";
+        let initial = (c.st.po.resolution, c.st.po.fov);
+        let original_rate = c.st.cur(md, rate).unwrap();
+        let original_fov = c.st.cur(md, "fov_type").unwrap();
+        assert!(c.st.allowed(rate).contains(&original_rate));
+        assert!(c.st.allowed("fov_type").contains(&original_fov));
+        let mut n = 0;
+        let mut set = |c: &mut Capture, key: &str, value: &str| {
             let current = |c: &Capture| {
                 let md = c.st.conf.as_ref()?.block(false)?.mode("VIDEO_SUPER")?;
                 c.st.cur(md, key)
@@ -681,21 +698,63 @@ fn real_camera() {
             if !c.st.allowed(key).iter().any(|v| v == value) {
                 return false;
             }
-            c.w.tx.send(Cmd::Set(key.into(), value.into())).unwrap();
+            // A periodic snapshot can arrive while the change is still in flight.
+            // Wait for this command's readback before accepting the displayed value.
+            n += 1;
+            c.w.tx
+                .send(Cmd::Ask {
+                    n,
+                    c: Box::new(Cmd::Set(key.into(), value.into())),
+                    seen: cam::capture::Seen::of(&c.st),
+                })
+                .unwrap();
             let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(10) {
+            let mut confirmed = None;
+            while start.elapsed() < Duration::from_secs(60) {
                 c.tick();
-                if current(c).as_deref() == Some(value) {
-                    eprintln!("FreeFrame confirmed {key} {value}");
-                    return true;
+                if let Some(feed) = &c.feed {
+                    let mut feed = feed.lock().unwrap();
+                    feed.show(&v, [tw, th], false);
+                    if let Some((seq, outcome)) = &c.st.out
+                        && *seq == n
+                    {
+                        if !matches!(outcome, cam::capture::Out::Sent(_))
+                            || current(c).as_deref() != Some(value)
+                        {
+                            eprintln!(
+                                "FreeFrame {key} {value} returned {outcome:?}, current {:?}",
+                                current(c)
+                            );
+                            return false;
+                        }
+                        // A rate readback can precede the first stable preview
+                        // at the new shape. Give the encoder time to settle before
+                        // requesting another change.
+                        let (before, since) =
+                            *confirmed.get_or_insert((feed.stats.shown, Instant::now()));
+                        if feed.stats.shown >= before + 10
+                            && since.elapsed() >= Duration::from_secs(1)
+                        {
+                            eprintln!(
+                                "FreeFrame confirmed {key} {value}, preview {:?}",
+                                feed.err()
+                            );
+                            return true;
+                        }
+                    }
                 }
                 thread::sleep(Duration::from_millis(20));
             }
-            eprintln!("FreeFrame {key} {value} failed {:?}", c.st.note);
+            eprintln!(
+                "FreeFrame {key} {value} failed {:?}, reply {:?}, current {:?}",
+                c.st.note,
+                c.st.out,
+                current(c)
+            );
             false
         };
-        let rate = "record_resolution";
-        let mut ok = set(&mut c, "fov_type", "ULTRAWIDE");
+        // Dewarp is shared by every FreeFrame crop on configuration 37.
+        let mut ok = set(&mut c, "fov_type", "DEWARP");
         let rates = c.st.allowed(rate);
         if ok {
             for name in &rates {
@@ -705,10 +764,37 @@ fn real_camera() {
                 }
             }
         }
-        let back = set(&mut c, rate, "3840_2160_30") && set(&mut c, "fov_type", "MAX_VIEW");
-        check_mode(&mut c, "PHOTO_SINGLE");
+        if ok && set(&mut c, rate, "3840_2160_30") {
+            let fovs = c.st.allowed("fov_type");
+            ok = fovs.len() == 6 && fovs.iter().all(|value| set(&mut c, "fov_type", value));
+        } else {
+            ok = false;
+        }
+        let back = set(&mut c, "fov_type", "DEWARP")
+            && set(&mut c, rate, &original_rate)
+            && set(&mut c, "fov_type", &original_fov);
+        // Check both values in one fresh response, even if the UI already
+        // displayed the original value when the restore started.
+        let camera = c.tap.lock().unwrap().cam.clone().unwrap();
+        let actual = camera
+            .params(
+                &[pb::Param::Resolution, pb::Param::Fov],
+                pb::Profile::VideoSuper,
+            )
+            .wait()
+            .unwrap();
+        let back = back
+            && actual.keys.contains(&(pb::Param::Resolution as i32))
+            && actual.keys.contains(&(pb::Param::Fov as i32))
+            && actual
+                .params
+                .is_some_and(|p| (p.resolution, p.fov) == initial);
+        if photo {
+            check_mode(&mut c, "PHOTO_SINGLE");
+        }
         eprintln!("FreeFrame rates {} restored {back}", rates.len());
-        assert!(back && ok && rates.len() == 15);
+        assert!(back && ok && rates.len() == 30);
+        assert!(c.feed.as_ref().unwrap().lock().unwrap().err().is_none());
     }
     if x6 && let Ok(mode) = std::env::var("X6_RECORD_LENS") {
         use pb::Lens::{Front, Rear};
