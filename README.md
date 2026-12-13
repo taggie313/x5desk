@@ -136,7 +136,13 @@ During **single-lens landscape 4K** (3840 × 2160), select **Front lens** or
 | --- | --- |
 | Video and PureVideo | 24, 25, 30, 50, 60 fps |
 | Loop Recording | 25, 30, 50, 60 fps |
-| FreeFrame | 30 fps on v1.4.165 with stitching off, after three recording seconds |
+| FreeFrame | 25/30/50/60 fps in landscape or portrait 16:9, 25/30 fps in 4:3 and 25/30/50 fps in square |
+
+For FreeFrame on X6 v1.4.165, turn off in-camera stitching. Choose Ultrawide
+before selecting 4:3 or square. Return to 16:9 to restore MaxView. Wait for
+three recording seconds before switching. For smoother FreeFrame cuts, try
+50 or 60 fps. All eight tested 25/30 fps profiles had brief gaps during cuts.
+See the [paired recordings](docs/x6-protocol.md#freeframe-rate-and-field-of-view-checks).
 
 A cut can briefly pause the picture. At 50 and 60 fps the longest video frame
 interval in standard Video was about 0.18 s. Audio timestamps stayed continuous.

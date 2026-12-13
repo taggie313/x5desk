@@ -999,21 +999,32 @@ fn instaframe_resolution_guard() {
 }
 
 #[test]
-fn loop_stop_retry_requires_progress() {
-    let status = |elapsed| pb::CaptureStatus {
-        state: pb::CaptureState::LoopRecording as i32,
+fn x6_stop_retry_requires_mode_and_progress() {
+    use pb::{CaptureState as C, RecordMode as R};
+    let status = |state: C, elapsed| pb::CaptureStatus {
+        state: state as i32,
         elapsed,
     };
-    assert!(same_loop(&status(3), &status(14)));
-    assert!(!same_loop(&status(3), &status(3)));
-    assert!(!same_loop(&status(3), &status(1)));
-    assert!(!same_loop(&status(3), &pb::CaptureStatus::default()));
-    assert!(!same_loop(
-        &status(3),
-        &pb::CaptureStatus {
-            state: pb::CaptureState::Recording as i32,
-            elapsed: 14
+    for (mode, state) in [
+        (R::Looprecording, C::LoopRecording),
+        (R::Super, C::SuperRecording),
+    ] {
+        let before = status(state, 3);
+        assert!(retry_x6_stop(mode, &before, &status(state, 14)));
+        for after in [
+            status(state, 3),
+            status(state, 1),
+            status(C::Idle, 0),
+            status(C::Recording, 14),
+        ] {
+            assert!(!retry_x6_stop(mode, &before, &after));
         }
+        assert!(!retry_x6_stop(R::Normal, &before, &status(state, 14)));
+    }
+    assert!(!retry_x6_stop(
+        R::Super,
+        &status(C::LoopRecording, 3),
+        &status(C::LoopRecording, 14)
     ));
 }
 
@@ -2004,7 +2015,12 @@ mod x5;
 fn x6_freeframe_cut_requires_observed_profile() {
     use pb::{CaptureState as C, Lens::*};
     let cfg = |flag: &str| {
-        Some(Arc::new(Conf::parse(37,r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{"record_resolution":{"list":{"default":["3840_2160_30","3840_2160_25"]}}FLAG}}}"#.replace("FLAG",flag).as_bytes()).unwrap()))
+        let json = r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
+            "record_resolution":{"list":{"default":["3840_2160_60","3840_2160_30","3840_2160_25","3840_2160_50","2160_3840_60","2160_3840_50","2160_3840_30","2160_3840_25","3840_3840_25","3840_3840_30","3840_2880_30","3840_2880_25","3840_3840_50","3840_2160_24"]}},
+            "fov_type":{"depend_on":["record_resolution"],"list":{
+                "3840_2880_30":["ULTRAWIDE","LINEAR"],"default":["MAX_VIEW","ULTRAWIDE","LINEAR"]}}FLAG
+        }}}"#.replace("FLAG",flag);
+        Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
     };
     let mut s = St {
         x6: true,
@@ -2022,15 +2038,52 @@ fn x6_freeframe_cut_requires_observed_profile() {
     s.po.resolution = 24;
     assert_eq!(s.recording_lens(), None);
     s.param_keys.push(pb::Param::Resolution as i32);
+    assert_eq!(s.recording_lens(), None);
+    s.po.fov = 10;
+    s.param_keys.push(pb::Param::Fov as i32);
+    assert!(
+        !s.allowed("record_resolution")
+            .iter()
+            .any(|v| v == "3840_2880_30")
+    );
+    assert_eq!(s.allowed("fov_type"), ["MAX_VIEW", "ULTRAWIDE"]);
+    s.po.fov = 2;
     assert_eq!(s.recording_lens(), Some(Front));
     s.o.lens = Front as i32;
     assert_eq!(s.recording_lens(), Some(Rear));
-    s.po.resolution = 48;
+    assert!(conf::x6_control(false, "VIDEO_SUPER", "record_resolution"));
+    assert!(!conf::x6_control(true, "VIDEO_SUPER", "record_resolution"));
+    for (id, name) in [
+        (23, "3840_2160_60"),
+        (24, "3840_2160_30"),
+        (48, "3840_2160_25"),
+        (92, "3840_2160_50"),
+        (122, "2160_3840_60"),
+        (123, "2160_3840_50"),
+        (124, "2160_3840_30"),
+        (125, "2160_3840_25"),
+        (166, "3840_3840_25"),
+        (167, "3840_3840_30"),
+        (203, "3840_2880_30"),
+        (204, "3840_2880_25"),
+        (402, "3840_3840_50"),
+    ] {
+        s.po.resolution = id;
+        assert!(s.allowed("record_resolution").iter().any(|v| v == name));
+        assert_eq!(s.recording_lens(), Some(Rear), "{name}");
+    }
+    s.po.resolution = 49;
     assert_eq!(s.recording_lens(), None);
+    assert!(s.allowed("record_resolution").is_empty());
     s.po.resolution = 24;
     s.conf = cfg(r#","recording_switch_lens":{"list":{"default":["false"]}}"#);
     assert_eq!(s.recording_lens(), None);
     s.conf = cfg("");
+    s.o.stitching = true;
+    assert!(s.allowed("record_resolution").is_empty());
+    assert_eq!(s.recording_lens(), None);
+    s.o.stitching = false;
     s.o.firmware.clear();
+    assert!(s.allowed("record_resolution").is_empty());
     assert_eq!(s.recording_lens(), None);
 }

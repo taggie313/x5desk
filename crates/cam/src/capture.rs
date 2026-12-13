@@ -143,10 +143,17 @@ pub struct St {
     pub cap_at: Option<Instant>,
 }
 
-fn same_loop(before: &pb::CaptureStatus, after: &pb::CaptureStatus) -> bool {
-    before.state == pb::CaptureState::LoopRecording as i32
-        && after.state == before.state
-        && after.elapsed > before.elapsed
+fn retry_x6_stop(
+    mode: pb::RecordMode,
+    before: &pb::CaptureStatus,
+    after: &pb::CaptureStatus,
+) -> bool {
+    let expected = match mode {
+        pb::RecordMode::Looprecording => pb::CaptureState::LoopRecording,
+        pb::RecordMode::Super => pb::CaptureState::SuperRecording,
+        _ => return false,
+    };
+    before.state == expected as i32 && after.state == before.state && after.elapsed > before.elapsed
 }
 
 /// X5 standard Video can ignore ISO priority when shutter is nonzero.
@@ -443,6 +450,49 @@ impl St {
         }
     }
 
+    // Changing aspect alone can retain an incompatible FOV. The X6
+    // reads back the requested resolution but then refuses to record.
+    fn freeframe_profile(&self, rate: &str) -> bool {
+        if !self.x6
+            || self.both
+            || self.o.firmware != "v1.4.165"
+            || self.o.stitching
+            || ![pb::Param::Resolution, pb::Param::Fov]
+                .iter()
+                .all(|&k| self.param_keys.contains(&(k as i32)))
+            || !matches!(self.po.fov, 2 | 10)
+        {
+            return false;
+        }
+        let Some(cf) = self.conf.as_ref().filter(|cf| cf.version == 37) else {
+            return false;
+        };
+        let Some(md) = cf.block(false).and_then(|b| b.mode("VIDEO_SUPER")) else {
+            return false;
+        };
+        let Some(id) = pb::Resolution::from_str_name(&format!("RESOLUTION_{rate}")) else {
+            return false;
+        };
+        let Some(fov) = self.cur(md, "fov_type") else {
+            return false;
+        };
+        link::x6::freeframe_rate(id as i32)
+            && md
+                .keys
+                .iter()
+                .find(|k| k.name == "fov_type")
+                .is_some_and(|k| {
+                    k.allowed(&|dep| {
+                        if dep == "record_resolution" {
+                            Some(rate.to_owned())
+                        } else {
+                            self.cur(md, dep)
+                        }
+                    })
+                    .contains(&fov)
+                })
+    }
+
     /// Extended standard Video rates are conditional on the camera's current
     /// horizon and color settings. Live cuts were tested with Normal only.
     fn single_rate(&self, mode: &str, value: &str, cut: bool) -> bool {
@@ -476,6 +526,9 @@ impl St {
                 }
                 _ => false,
             };
+        }
+        if mode == "VIDEO_SUPER" {
+            return self.freeframe_profile(value);
         }
         if x6_single_rate(mode, value) {
             return true;
@@ -528,14 +581,7 @@ impl St {
         {
             return None;
         }
-        // X6 configuration 37 omits recording_switch_lens for FreeFrame.
-        // Only the observed 4K30 profile has a verified saved transition.
-        let x6_freeframe = self.x6
-            && m == "VIDEO_SUPER"
-            && self.o.firmware == "v1.4.165"
-            && !self.o.stitching
-            && self.conf.as_ref()?.version == 37
-            && self.po.resolution == 24;
+        let x6_freeframe = self.x6 && m == "VIDEO_SUPER";
         if (self.x5_usb || x6_freeframe)
             && (!self.param_keys.contains(&(pb::Param::Resolution as i32))
                 || self
@@ -557,11 +603,11 @@ impl St {
         let md = self.conf.as_ref()?.block(false)?.mode(m)?;
         let cur = |k: &str| self.cur(md, k);
         let rate = cur("record_resolution")?;
-        // X5 configuration 71 omits the key in three modes where saved
-        // clips prove the transition. Never override explicit false.
-        let extra =
-            self.x5_usb && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER");
-        if !x6_freeframe && !self.single_rate(m, &rate, true) {
+        // These profiles omit recording_switch_lens. Require a tested
+        // rate and honor any explicit denial from the camera.
+        let extra = x6_freeframe
+            || (self.x5_usb && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER"));
+        if !self.single_rate(m, &rate, true) {
             return None;
         }
         match md.keys.iter().find(|k| k.name == "recording_switch_lens") {
@@ -744,6 +790,16 @@ impl St {
             }
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
+                "fov_type" if md.name == "VIDEO_SUPER" => {
+                    if self
+                        .cur(md, "record_resolution")
+                        .is_some_and(|rate| self.freeframe_profile(&rate))
+                    {
+                        values.retain(|v| matches!(v.as_str(), "MAX_VIEW" | "ULTRAWIDE"));
+                    } else {
+                        values.clear();
+                    }
+                }
                 "record_duration" => {
                     values.retain(|v| {
                         matches!(
@@ -1959,7 +2015,11 @@ impl W {
             || self.st.x5_usb && !self.st.both
         {
             use pb::Setting::*;
-            let o = c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait()?;
+            let read = || c.settings(&[VideoMode, PhotoMode, Lens, Battery]).wait();
+            let o = match read() {
+                Err(link::Error::Timeout) if !on && c.is_x6() && m == "VIDEO_SUPER" => read()?,
+                other => other?,
+            };
             // A lens change may have succeeded despite a lost reply. Allow
             // Stop on the other single lens in the same recording mode.
             let flipped = !on
@@ -2036,12 +2096,18 @@ impl W {
             (Shot::Rec(x), true) => return started(c.start_capture(x).wait(), self),
             (Shot::Lapse(x), true) => return started(c.start_timelapse(x).wait(), self),
             (Shot::Rec(mode), false) => match c.stop_capture(mode).wait() {
-                // A short X6 loop can still be recording after its first stop times out.
-                // Retry once only if the same loop appears to be advancing.
-                Err(link::Error::Timeout) if c.is_x6() && mode == pb::RecordMode::Looprecording => {
+                // X6 Loop and FreeFrame can still be recording after a stop
+                // timeout. Retry once only on a fresh, advancing status.
+                Err(link::Error::Timeout)
+                    if c.is_x6()
+                        && matches!(
+                            mode,
+                            pb::RecordMode::Looprecording | pb::RecordMode::Super
+                        ) =>
+                {
                     let now = c.capture_status().wait()?;
                     self.cap(now.state, now.elapsed as u64);
-                    if !same_loop(&x, &now) {
+                    if !retry_x6_stop(mode, &x, &now) {
                         return Err(link::Error::Timeout);
                     }
                     c.stop_capture(mode).wait()?

@@ -265,7 +265,7 @@ a two-cut file. The tool returns nonzero for gaps or failed validation.
 
 FreeFrame (`VIDEO_SUPER`, state 17) omits `recording_switch_lens` in
 configuration 37. Method 65 worked on the tested 4K30 profile. The app
-requires confirmed resolution 24, at least three seconds of recording and
+requires a confirmed supported rate, at least three seconds of recording and
 the firmware above. An explicit denial still wins. Repeat with
 `X6_RECORD_LENS=VIDEO_SUPER` in the preview command above. The live
 preview test saved 419 frames with cuts at 5.906 and 10.644 s. Both cuts
@@ -276,6 +276,53 @@ In a separate 4K30 standard Video run, TAKE_PHOTO with PureShot (format
 3) returned an empty photo and only the MP4 and proxy appeared. The
 X5 Plain request was refused locally before transmission. No X6 still
 button is enabled by these results.
+
+#### FreeFrame rate and field of view checks
+
+On 2026-12-12, 13 of the 30 rates listed by Fisheyes01F VIDEO_SUPER
+had known resolution IDs. The app restricts writes and in-recording lens
+selection to those IDs on configuration 37, v1.4.165, stitching off.
+Each pair below used a stationary Rear control and a Rear → Front → Rear
+clip without preview. All 26 originals were 3840 × 3840, 10-bit and
+decoded completely (14,185 frames). The selected crop is separate from
+the encoded dimensions. The FOV column identifies the recording setup.
+
+| ID | Profile | FOV | Control frames | Cut clip frames | Control max ms | Cut clip max ms | Gaps |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 48 | 3840_2160_25 | MaxView | 346 | 348 | 40.0 | 80.0 | 2 |
+| 24 | 3840_2160_30 | MaxView | 411 | 418 | 33.367 | 66.734 | 2 |
+| 92 | 3840_2160_50 | MaxView | 683 | 708 | 20.0 | 20.0 | 0 |
+| 23 | 3840_2160_60 | MaxView | 821 | 847 | 16.684 | 16.684 | 0 |
+| 125 | 2160_3840_25 | MaxView | 344 | 348 | 40.0 | 80.0 | 2 |
+| 124 | 2160_3840_30 | MaxView | 412 | 416 | 33.367 | 66.733 | 2 |
+| 123 | 2160_3840_50 | MaxView | 685 | 706 | 20.0 | 20.0 | 0 |
+| 122 | 2160_3840_60 | MaxView | 829 | 847 | 16.684 | 16.684 | 0 |
+| 204 | 3840_2880_25 | Ultrawide | 390 | 392 | 40.0 | 80.0 | 2 |
+| 203 | 3840_2880_30 | Ultrawide | 470 | 474 | 33.367 | 66.733 | 3 |
+| 166 | 3840_3840_25 | Ultrawide | 389 | 393 | 40.0 | 80.0 | 2 |
+| 167 | 3840_3840_30 | Ultrawide | 465 | 474 | 33.367 | 66.734 | 3 |
+| 402 | 3840_3840_50 | Ultrawide | 776 | 793 | 20.0 | 20.0 | 0 |
+
+No control clip had a video gap. There were 18 gaps across the eight
+25/30 fps switched clips. All five 50/60 fps switched clips passed the
+same timing check. Audio intervals peaked at 21.334 ms. This is one pair
+per profile. It does not establish a guaranteed gap-free rate.
+
+Use a single parameter per write. Select Ultrawide (33 = 2) before
+changing resolution (31) to 4:3 or square. Return to 3840_2160_30
+(31 = 24) before restoring MaxView (33 = 10). The camera retained
+MaxView after accepting 203, 167 or 402, then failed to produce a
+recording. Ultrawide worked. Check the target rate's `fov_type` list
+against the current setting before offering it. The rate selection test
+also checked all 13 readbacks with Ultrawide and preview active.
+
+To repeat, start idle in rear Single Photo with FreeFrame at 3840_2160_30
+MaxView. Set `X6_FREEFRAME_RATES=1` in the preview command above with
+`X6_RECORD_LENS=VIDEO_SUPER`. The test changes and restores the rate and
+FOV before recording. Allow the camera to finish saving after Stop returns
+a path. On X6 FreeFrame and Loop Recording, the worker retries a timed-out
+Stop once only if a new capture status still shows the expected recording
+state and the elapsed time has increased.
 
 #### Single-lens capture coverage
 

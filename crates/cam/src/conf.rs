@@ -479,6 +479,7 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
         ),
         "VIDEO_PURE" => matches!(k, "white_balance" | "record_resolution"),
         "VIDEO_LOOPRECORDING" => k == "record_resolution",
+        "VIDEO_SUPER" => matches!(k, "record_resolution" | "fov_type"),
         _ => false,
     }
 }

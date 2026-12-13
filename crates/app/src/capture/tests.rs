@@ -664,6 +664,52 @@ fn real_camera() {
             c.st.params.as_ref().map(|p| (p.width, p.height))
         );
     };
+    if x6 && std::env::var("X6_FREEFRAME_RATES").as_deref() == Ok("1") {
+        assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));
+        assert_eq!(c.st.o.lens(), pb::Lens::Rear);
+        assert_eq!(c.st.cap, 0);
+        check_mode(&mut c, "VIDEO_SUPER");
+        assert_eq!((c.st.po.resolution, c.st.po.fov), (24, 10));
+        let set = |c: &mut Capture, key: &str, value: &str| {
+            let current = |c: &Capture| {
+                let md = c.st.conf.as_ref()?.block(false)?.mode("VIDEO_SUPER")?;
+                c.st.cur(md, key)
+            };
+            if current(c).as_deref() == Some(value) {
+                return true;
+            }
+            if !c.st.allowed(key).iter().any(|v| v == value) {
+                return false;
+            }
+            c.w.tx.send(Cmd::Set(key.into(), value.into())).unwrap();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
+                c.tick();
+                if current(c).as_deref() == Some(value) {
+                    eprintln!("FreeFrame confirmed {key} {value}");
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            eprintln!("FreeFrame {key} {value} failed {:?}", c.st.note);
+            false
+        };
+        let rate = "record_resolution";
+        let mut ok = set(&mut c, "fov_type", "ULTRAWIDE");
+        let rates = c.st.allowed(rate);
+        if ok {
+            for name in &rates {
+                if !set(&mut c, rate, name) {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        let back = set(&mut c, rate, "3840_2160_30") && set(&mut c, "fov_type", "MAX_VIEW");
+        check_mode(&mut c, "PHOTO_SINGLE");
+        eprintln!("FreeFrame rates {} restored {back}", rates.len());
+        assert!(back && ok && rates.len() == 13);
+    }
     if x6 && let Ok(mode) = std::env::var("X6_RECORD_LENS") {
         use pb::Lens::{Front, Rear};
         assert!(matches!(
@@ -733,7 +779,7 @@ fn real_camera() {
         }
         c.w.tx.send(Cmd::Stop).unwrap();
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(12) {
+        while start.elapsed() < Duration::from_secs(30) {
             c.tick();
             if c.st.cap == 0
                 && c.st
@@ -750,7 +796,15 @@ fn real_camera() {
         if cam.capture_status().wait().unwrap().state != 0 && c.st.mode.as_ref() == Some(&mode) {
             eprintln!("fallback stop {:?}", cam.stop_capture(rec).wait());
         }
-        assert_eq!(cam.capture_status().wait().unwrap().state, 0);
+        // Saving can continue briefly after Stop returns a path.
+        let settling = Instant::now();
+        while cam.capture_status().wait().unwrap().state != 0 {
+            assert!(
+                settling.elapsed() < Duration::from_secs(12),
+                "camera did not settle"
+            );
+            thread::sleep(Duration::from_millis(250));
+        }
         check_mode(&mut c, "PHOTO_SINGLE");
         assert_eq!(verified, 2);
         assert!(note.is_some_and(|(n, _)| n.starts_with("recorded ")));

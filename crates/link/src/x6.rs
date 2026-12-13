@@ -2,6 +2,15 @@
 use crate::{Camera, Error, Event, Result, pb};
 use std::sync::mpsc::Receiver;
 
+/// X6 FreeFrame wire IDs verified with saved single-lens recordings.
+/// The caller must also check the connected camera's configuration.
+pub fn freeframe_rate(id: i32) -> bool {
+    matches!(
+        id,
+        23 | 24 | 48 | 92 | 122 | 123 | 124 | 125 | 166 | 167 | 203 | 204 | 402
+    )
+}
+
 /// X6 standard Video returns the estimates for both storage devices in one
 /// photography response. Decode that same packet twice to keep Params copyable.
 pub fn video_params(
@@ -173,10 +182,14 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             if key(P::Resolution)
                 && matches!(
                     profile,
-                    VideoPure | pb::Profile::VideoLooprecording | pb::Profile::VideoSlowMotion
+                    VideoPure
+                        | pb::Profile::VideoSuper
+                        | pb::Profile::VideoLooprecording
+                        | pb::Profile::VideoSlowMotion
                 )
             {
                 let valid = match profile {
+                    pb::Profile::VideoSuper => freeframe_rate(params.resolution),
                     VideoPure => matches!(params.resolution, 23 | 24 | 48 | 49 | 92),
                     pb::Profile::VideoLooprecording => {
                         matches!(params.resolution, 23 | 24 | 48 | 92)
@@ -200,6 +213,14 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                         duration: params.duration,
                         ..Default::default()
                     };
+            }
+            if profile == pb::Profile::VideoSuper && key(P::Fov) {
+                return matches!(params.fov, 2 | 10)
+                    && params
+                        == pb::Params {
+                            fov: params.fov,
+                            ..Default::default()
+                        };
             }
             if normal && key(P::Sharpness) {
                 return params.sharpness <= 2
@@ -604,6 +625,47 @@ fn pro_write_boundaries() {
             F::VideoNormal,
             &[P::Resolution],
             V { hdr: true, ..value }
+        ));
+    }
+    for fov in [2, 10] {
+        let v = V {
+            fov,
+            ..Default::default()
+        };
+        assert!(ok(F::VideoSuper, &[P::Fov], v));
+        assert!(!ok(
+            F::VideoSuper,
+            &[P::Fov],
+            V {
+                resolution: 24,
+                ..v
+            }
+        ));
+    }
+    assert!(!ok(
+        F::VideoSuper,
+        &[P::Fov],
+        V {
+            fov: 14,
+            ..Default::default()
+        }
+    ));
+    for resolution in [23, 24, 48, 92, 122, 123, 124, 125, 166, 167, 203, 204, 402] {
+        let v = V {
+            resolution,
+            ..Default::default()
+        };
+        assert!(ok(F::VideoSuper, &[P::Resolution], v));
+        assert!(!ok(F::VideoSuper, &[P::Resolution], V { hdr: true, ..v }));
+    }
+    for resolution in [0, 49, 126, 165, 205, 999] {
+        assert!(!ok(
+            F::VideoSuper,
+            &[P::Resolution],
+            V {
+                resolution,
+                ..Default::default()
+            }
         ));
     }
     for resolution in [250, 348, 410] {
