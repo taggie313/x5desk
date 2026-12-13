@@ -138,6 +138,7 @@ where
 /// Shared by the decode thread and the consumers.
 #[derive(Default)]
 struct Hold {
+    exposures: link::telemetry::History,
     q: VecDeque<Pic>,
     held: Option<Pic>,
     /// the held picture was drawn (replacing it before drops it)
@@ -386,6 +387,7 @@ fn run(
             last = 0;
         }
         match fr.kind {
+            stream::EXPOSURE | stream::AUX => lock().exposures.push(&fr),
             stream::GYRO => {
                 let mut h = lock();
                 for s in fr.imu() {
@@ -801,6 +803,11 @@ impl Feed {
             self.stats.t0.get_or_insert_with(Instant::now);
         }
         n
+    }
+
+    pub fn exposure(&self) -> Option<link::telemetry::Reading> {
+        let h = self.h.lock().unwrap();
+        h.exposures.at(h.held?.ts)
     }
 
     pub fn ready(&self) -> bool {

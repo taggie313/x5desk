@@ -19,18 +19,6 @@ fn check(ok: bool, msg: &str) -> Result<()> {
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms))
 }
-/// Observed InstaFrame 0x83 layout. Keep the two words opaque until a
-/// controlled target-selection test establishes what they mean.
-fn frame_header(ts: u64, data: &[u8]) -> Option<(u32, u32)> {
-    if data.len() != 72 || u64::from_le_bytes(data[..8].try_into().ok()?) != ts {
-        return None;
-    }
-    Some((
-        u32::from_le_bytes(data[8..12].try_into().ok()?),
-        u32::from_le_bytes(data[12..16].try_into().ok()?),
-    ))
-}
-
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
@@ -185,6 +173,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             let mut packets = std::collections::BTreeSet::new();
             let mut headers = std::collections::BTreeSet::new();
             let mut unknown = 0;
+            let mut history = link::telemetry::History::default();
             let mut video = std::collections::BTreeSet::new();
             match c.live_start().wait() {
                 Err(link::Error::Status(500, _)) if c.is_x6() => {
@@ -202,8 +191,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 match rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(link::Event::Frame(f)) => {
                         *kinds.entry(f.kind).or_insert(0usize) += 1;
-                        if f.kind == 0x83 {
-                            if let Some(header) = frame_header(f.ts, &f.data) {
+                        history.push(&f);
+                        if f.kind == link::stream::INSTAFRAME {
+                            if let Some(header) = f.instaframe().map(|v| v.header) {
                                 headers.insert(header);
                                 packets.insert(f.ts);
                             } else {
@@ -239,6 +229,13 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                     packets.len(),
                     packets.len() - matched
                 );
+            }
+            if let Some((ts, value)) = video
+                .iter()
+                .rev()
+                .find_map(|&t| history.at(t).map(|v| (t, v)))
+            {
+                println!("LIVE ts_ms={ts} {value:?}");
             }
             let span = times.last().unwrap().duration_since(times[0]).as_secs_f64();
             println!(
@@ -395,13 +392,4 @@ fn main() -> Result<()> {
     let close = c.close().wait();
     result?;
     Ok(close?)
-}
-#[test]
-fn instaframe_header_requires_exact_length_and_clock() {
-    let mut data = [0u8; 72];
-    data[..8].copy_from_slice(&57359818u64.to_le_bytes());
-    data[8] = 6;
-    assert_eq!(frame_header(57359818, &data), Some((6, 0)));
-    assert!(frame_header(57359819, &data).is_none());
-    assert!(frame_header(57359818, &data[..71]).is_none());
 }

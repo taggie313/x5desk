@@ -1,0 +1,212 @@
+//! Live preview telemetry. Stream positions do not identify physical lenses.
+//! See docs/preview-telemetry.md for firmware, modes and byte layouts.
+use crate::{Frame, stream};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Exposure {
+    pub ms: f64,
+    pub iso: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reading {
+    X5Shutter(f64),
+    X6Shutter(f64),
+    X6Pair([Exposure; 2]),
+}
+
+fn valid(ms: f64) -> bool {
+    ms.is_finite() && ms > 0. && ms <= 1000.
+}
+
+fn word(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+}
+
+fn stamp(b: &[u8]) -> u64 {
+    u64::from_le_bytes(b[..8].try_into().unwrap())
+}
+
+/// Only call after checking the length, revision and outer timestamp.
+fn channel(b: &[u8]) -> Option<Exposure> {
+    let ms = f32::from_bits(word(b, 0)) as f64;
+    let iso = word(b, 12);
+    // A second copy of time and ISO in sixteenths cross-check the layout.
+    (valid(ms) && word(b, 0) == word(b, 8) && iso > 0 && iso.checked_mul(16) == Some(word(b, 4)))
+        .then_some(Exposure { ms, iso })
+}
+
+impl Frame {
+    pub fn preview_exposure(&self) -> Option<Reading> {
+        let b = self.data.as_slice();
+        if self.ts == 0 {
+            return None;
+        }
+        match (self.kind, b.len()) {
+            (stream::EXPOSURE, 32)
+                if stamp(&b[8..]) == self.ts && b[..8] == [0x75, 0x35, 0x0d, 0, 0, 0, 0, 0] =>
+            {
+                let ms = f64::from_bits(stamp(&b[16..])) * 1000.;
+                valid(ms).then_some(Reading::X5Shutter(ms))
+            }
+            (stream::EXPOSURE, 8) => {
+                let ms = f64::from_bits(stamp(b)) * 1000.;
+                valid(ms).then_some(Reading::X6Shutter(ms))
+            }
+            (stream::AUX, 1353)
+                if stamp(b) == self.ts && b[8..12] == [0, 2, 0x40, 5] && word(b, 16) == 5 =>
+            {
+                Some(Reading::X6Pair([
+                    channel(&b[20..36])?,
+                    channel(&b[44..60])?,
+                ]))
+            }
+            _ => None,
+        }
+    }
+
+    /// Keep the header words and unit vector opaque. No subject-lock semantics established.
+    pub fn instaframe(&self) -> Option<InstaFrame> {
+        let b = self.data.as_slice();
+        if self.kind != stream::INSTAFRAME || b.len() != 72 || self.ts == 0 || stamp(b) != self.ts {
+            return None;
+        }
+        let values: [f32; 14] = std::array::from_fn(|i| f32::from_bits(word(b, 16 + 4 * i)));
+        if values.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        Some(InstaFrame {
+            header: (word(b, 8), word(b, 12)),
+            values,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InstaFrame {
+    pub header: (u32, u32),
+    pub values: [f32; 14],
+}
+
+/// Match only the current picture. Packets can arrive on either side of the video packet.
+#[derive(Default)]
+pub struct History(std::collections::VecDeque<(u64, std::time::Instant, Reading)>);
+
+impl History {
+    pub fn push(&mut self, f: &Frame) {
+        let Some(value) = f.preview_exposure() else {
+            return;
+        };
+        if self.0.len() >= 96 {
+            self.0.pop_front();
+        }
+        self.0.push_back((f.ts, f.at, value));
+    }
+    pub fn at(&self, ts: u64) -> Option<Reading> {
+        let mut found = None;
+        for &(t, when, r) in self.0.iter().rev() {
+            if ts != t || when.elapsed() > std::time::Duration::from_millis(500) {
+                continue;
+            }
+            if matches!(r, Reading::X6Pair(_)) {
+                return Some(r);
+            }
+            found.get_or_insert(r);
+        }
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn frame(kind: u8, len: usize) -> Frame {
+        Frame {
+            kind,
+            ts: 63890501,
+            data: vec![0; len],
+            at: std::time::Instant::now(),
+        }
+    }
+    #[test]
+    fn exact_frame_only_and_prefer_full_reading() {
+        let mut h = History::default();
+        let mut f = frame(stream::EXPOSURE, 8);
+        f.data.copy_from_slice(&0.01f64.to_le_bytes());
+        let pair = Reading::X6Pair([Exposure { ms: 10., iso: 400 }; 2]);
+        h.0.push_back((f.ts, f.at, pair));
+        h.push(&f);
+        assert_eq!(h.at(f.ts), Some(pair));
+        assert_eq!(h.at(f.ts + 1), None);
+        for _ in 0..100 {
+            f.ts += 1;
+            h.push(&f);
+        }
+        assert_eq!(h.0.len(), 96);
+        assert_eq!(h.at(f.ts - 100), None);
+        f.ts += 1;
+        f.at -= std::time::Duration::from_secs(1);
+        h.push(&f);
+        assert_eq!(h.at(f.ts), None);
+    }
+
+    #[test]
+    fn preview_shutters() {
+        let mut f = frame(stream::EXPOSURE, 8);
+        f.data.copy_from_slice(&0.01f64.to_le_bytes());
+        assert_eq!(f.preview_exposure(), Some(Reading::X6Shutter(10.)));
+        for ms in [0., -0.1, f64::INFINITY, f64::NAN] {
+            f.data.copy_from_slice(&ms.to_le_bytes());
+            assert_eq!(f.preview_exposure(), None);
+        }
+        f.data = vec![0; 32];
+        f.data[..3].copy_from_slice(&[0x75, 0x35, 0x0d]);
+        f.data[8..16].copy_from_slice(&f.ts.to_le_bytes());
+        f.data[16..24].copy_from_slice(&0.005f64.to_le_bytes());
+        assert_eq!(f.preview_exposure(), Some(Reading::X5Shutter(5.)));
+        f.ts += 1;
+        assert_eq!(f.preview_exposure(), None);
+    }
+    #[test]
+    fn x6_requires_two_complete_channels() {
+        let mut f = frame(stream::AUX, 1353);
+        f.data[..8].copy_from_slice(&f.ts.to_le_bytes());
+        assert_eq!(f.preview_exposure(), None);
+        f.data[8..12].copy_from_slice(&[0, 2, 0x40, 5]);
+        f.data[16] = 5;
+        for (at, ms, iso) in [(20, 10f32, 400u32), (44, 5., 800)] {
+            for (i, value) in [ms.to_bits(), iso * 16, ms.to_bits(), iso]
+                .into_iter()
+                .enumerate()
+            {
+                f.data[at + i * 4..at + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        assert_eq!(
+            f.preview_exposure(),
+            Some(Reading::X6Pair([
+                Exposure { ms: 10., iso: 400 },
+                Exposure { ms: 5., iso: 800 }
+            ]))
+        );
+        for i in [0, 9, 10, 16, 20, 24, 28, 32, 44, 48, 52, 56] {
+            f.data[i] ^= 1;
+            assert_eq!(f.preview_exposure(), None);
+            f.data[i] ^= 1;
+        }
+        f.data.truncate(1009);
+        assert_eq!(f.preview_exposure(), None);
+    }
+    #[test]
+    fn instaframe_header_requires_exact_length_and_clock() {
+        let mut f = frame(stream::INSTAFRAME, 72);
+        f.data[..8].copy_from_slice(&f.ts.to_le_bytes());
+        f.data[8] = 6;
+        assert_eq!(f.instaframe().unwrap().header, (6, 0));
+        f.ts += 1;
+        assert!(f.instaframe().is_none());
+        f.ts -= 1;
+        f.data.pop();
+        assert!(f.instaframe().is_none());
+    }
+}

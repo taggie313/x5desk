@@ -72,6 +72,8 @@ manual exposure on the tested X6.
 
 ## Streams and media
 
+See [live preview telemetry](preview-telemetry.md) for byte layouts, per-frame shutter and ISO, and validation on both models.
+
 Type 1 carries u8 kind and u64 millisecond timestamp before data. Video 0x20 uses Annex B (X6 HEVC, X5 H.264). Get the actual size from 8234 and wait for a keyframe. IMU 0x30 records contain i64 time and six f64 values (56 bytes). Exposure is 0x40. Treat unclassified data as opaque. Keep decoder pressure away from the USB reader. Measure local display latency with a monotonic clock.
 
 Stop preview for X6 imports. Serialize transfers. Type 7 has u32 stream ID, u16 flags, u64 window then bytes. Open with 0x2d and 10 MiB window, wait for the peer before continuing with 0x0d. Send 0x08 updates after 2 MiB with cumulative bytes plus 10 MiB. Close with 0x02. Send HTTP/1.1 GET for the returned camera path with Host 127.0.0.1, Connection close and Range bytes=start-. For resume require 206 and a matching Content-Range before appending. Verify length and source identity. Volume 0 follows the camera, 2 is internal and 3 SD. Empty internal storage does not prove internal downloads work.

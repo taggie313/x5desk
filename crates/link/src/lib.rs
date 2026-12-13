@@ -12,6 +12,7 @@ mod io;
 #[cfg(feature = "sim")]
 mod sim;
 mod tcp;
+pub mod telemetry;
 mod ucd2;
 mod usb;
 mod wire;
@@ -75,6 +76,8 @@ pub mod stream {
     pub const GYRO: u8 = 0x30;
     /// Per-frame exposure record.
     pub const EXPOSURE: u8 = 0x40;
+    pub const INSTAFRAME: u8 = 0x83;
+    pub const AUX: u8 = 0x84;
 }
 
 #[derive(Debug)]

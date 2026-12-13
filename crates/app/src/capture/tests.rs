@@ -2662,3 +2662,39 @@ fn x6_verified_settings_require_current_values() {
         ["exposure_bias", "white_balance"]
     );
 }
+
+#[test]
+fn live_exposure_follows_camera_and_mode() {
+    use link::telemetry::{Exposure as Sample, Reading::*};
+    let mut s = St {
+        both: true,
+        mode: Some("VIDEO_NORMAL".to_owned()),
+        ..Default::default()
+    };
+    let pair = X6Pair([
+        Sample {
+            ms: 24.99,
+            iso: 117,
+        },
+        Sample {
+            ms: 33.048,
+            iso: 154,
+        },
+    ]);
+    s.x6 = true;
+    assert_eq!(live_exposure(&s, pair), None);
+    s.o.firmware = "v1.4.165".into();
+    let label = live_exposure(&s, pair).unwrap();
+    assert!(label.contains("24.99 ms   ISO 117") && label.contains("33.05 ms   ISO 154"));
+    s.both = false;
+    assert_eq!(live_exposure(&s, pair), None);
+    s.mode = Some("VIDEO_SUPER".into());
+    assert!(live_exposure(&s, X6Shutter(10.)).is_some());
+    assert_eq!(live_exposure(&s, X5Shutter(10.)), None);
+    s.x6 = false;
+    s.x5_usb = true;
+    s.both = true;
+    s.mode = Some("VIDEO_PURE".into());
+    assert_eq!(live_exposure(&s, pair), None);
+    assert!(live_exposure(&s, X5Shutter(10.)).is_some());
+}

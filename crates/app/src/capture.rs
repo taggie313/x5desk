@@ -1157,6 +1157,18 @@ impl Capture {
         let mut y2 = None;
         viewer::section(ui, true, |ui| {
             caps(ui, "Settings");
+            if s.live
+                && !self.switching
+                && self.src == Src::Preview
+                && s.mode == s.vals
+                && let Some(reading) = self
+                    .feed
+                    .as_ref()
+                    .and_then(|f| f.lock().unwrap().exposure())
+                && let Some(label) = live_exposure(&s, reading)
+            {
+                ui.label(label);
+            }
             let mut count = 0;
             if s.x6 {
                 use cam::capture::VideoOption::*;
@@ -1994,6 +2006,31 @@ struct Row {
     cur: Option<String>,
     wired: bool,
     ok: bool,
+}
+
+fn live_exposure(s: &St, reading: link::telemetry::Reading) -> Option<String> {
+    use link::telemetry::Reading::*;
+    let x6 = s.x6 && s.o.firmware == "v1.4.165";
+    let normal = s.both && s.mode.as_deref() == Some("VIDEO_NORMAL");
+    match reading {
+        X5Shutter(ms)
+            if s.x5_usb && (normal || (s.both && s.mode.as_deref() == Some("VIDEO_PURE"))) =>
+        {
+            Some(format!("{}  {ms:.2} ms", t("Live shutter")))
+        }
+        X6Shutter(ms) if x6 && (normal || s.mode.as_deref() == Some("VIDEO_SUPER")) => {
+            Some(format!("{}  {ms:.2} ms", t("Live shutter")))
+        }
+        X6Pair([a, b]) if x6 && normal => Some(format!(
+            "{}\nA  {:.2} ms   ISO {}\nB  {:.2} ms   ISO {}",
+            t("Live exposure"),
+            a.ms,
+            a.iso,
+            b.ms,
+            b.iso
+        )),
+        _ => None,
+    }
 }
 
 /// Show measured dimensions, since X5 advertises the sensor size even

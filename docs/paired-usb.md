@@ -108,9 +108,11 @@ Join by timestamp, never by arrival order. No verified subject-selection
 command or lock indicator emerged. A controlled lock and release with a
 moving subject is still needed.
 
+See [live preview telemetry](preview-telemetry.md) for details on shutter and ISO fields.
+
 ## Offline tests
 
 ```sh
 python3 tools/test_dual_camera.py
-cargo test -p cam --example dual_usb
+cargo test -p link --lib telemetry
 ```
