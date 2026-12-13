@@ -1,6 +1,21 @@
 # Camera USB API • implementation guide
 
-Scope as of 2026-12-12. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. The X4 and phone transports remain unverified. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
+Scope as of 2026-12-13. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. The X4 and phone transports remain unverified. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
+
+## Offline checks
+
+Run `python3 tools/camera-api.py target/api` from the repository with
+protoc on PATH. Then run `python3 tools/verify-camera-api.py target/api`
+to validate the generated UCD2 examples and captured preview prefixes.
+Append `--protobuf` to decode and re-encode each nonempty protobuf request
+using only the generated descriptor set. In the standalone kit the checker
+defaults to its own directory. Neither check opens a camera.
+
+For a new client start with the captured identity reply. Compare its
+transaction ID, status, model and firmware before implementing any writes.
+Use the framing examples only with the profile and lens constraints in
+[preview telemetry](preview-telemetry.md). The examples do not form a
+command sequence.
 
 ## From cable to a read-only session
 
