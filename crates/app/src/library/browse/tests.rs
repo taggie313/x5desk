@@ -587,3 +587,17 @@ fn series_by_directory_kind_and_id() {
     assert_eq!(keys, ["/d/a", "/d/b"]);
     assert!(b.sequence(b.ents[2], &[]).is_none());
 }
+
+#[test]
+fn x6_original_metadata() {
+    let Some(path) = std::env::var_os("X6_PREMIUM_CLIP") else {
+        return;
+    };
+    let tr = trailer(Path::new(&path)).expect("original X6 clip");
+    assert_eq!(tr.x6_guard, Some(5));
+    let actual = tr.video_mbps.unwrap();
+    println!("Video payload {actual:.2} Mbps");
+    if let Ok(value) = std::env::var("X6_EXPECT_MBPS") {
+        assert!((actual - value.parse::<f64>().unwrap()).abs() < 0.02);
+    }
+}

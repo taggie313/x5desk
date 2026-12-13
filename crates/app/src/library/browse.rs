@@ -98,6 +98,7 @@ pub struct Tr {
     /// #132 1 H.264, 2 H.265, 3 MJPEG
     codec: u32,
     x6_guard: Option<u32>,
+    video_mbps: Option<f64>,
 }
 
 /// A local file: its size and modification time (a change reads it again), its trailer if it has one.
@@ -106,6 +107,21 @@ pub struct Fact {
     pub len: u64,
     at: SystemTime,
     tr: Option<Tr>,
+}
+
+// Sum the video payload of each lens over its own media duration. Exclude
+// sound, the camera trailer and container overhead. Computed once per file change.
+fn video_mbps(p: &Path) -> Option<f64> {
+    let movie = media::mp4::Mp4::open(p).ok()?;
+    let mut rate = 0.;
+    for track in movie.tracks.iter().filter(|t| &t.handler == b"vide") {
+        if track.duration == 0 || track.timescale == 0 || track.samples.is_empty() {
+            return None;
+        }
+        let bytes: u64 = track.samples.iter().map(|s| u64::from(s.size)).sum();
+        rate += bytes as f64 * 8e-6 / track.secs();
+    }
+    (rate > 0.).then_some(rate)
 }
 
 fn trailer(p: &Path) -> Option<Tr> {
@@ -128,6 +144,11 @@ fn trailer(p: &Path) -> Option<Tr> {
         marks: video.then(|| t.marks().ok()).flatten(),
         codec: m.codec,
         x6_guard: m.guard_code.filter(|_| m.camera == "Insta360 X6"),
+        video_mbps: if video && m.camera == "Insta360 X6" && ext(p) != "lrv" {
+            video_mbps(p)
+        } else {
+            None
+        },
     })
 }
 
@@ -2525,6 +2546,9 @@ impl Library {
             }
             if it.ms > 0 {
                 v.push(("Duration", cs(it.ms)));
+            }
+            if let Some(rate) = tr.and_then(|t| t.video_mbps) {
+                v.push(("Average video bitrate", format!("{rate:.2} Mbps")));
             }
             if let Some(x) = tr.filter(|t| t.frames > 0) {
                 let s = tr!("{n} at {fps} fps", n = x.frames, fps = rate(x.fps));
