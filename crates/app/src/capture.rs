@@ -1592,11 +1592,10 @@ impl Capture {
             .size()
             .x;
         let tw = tw.max(sw);
-        let marks = conf::marks(m) && (!s.x6 || s.both && m == "VIDEO_NORMAL");
+        let marks = s.highlights(m);
         let beside = marks && ui.available_width() - d - 12.0 >= tw + 116.0;
         let hl = |ui: &mut Ui| {
-            let tip =
-                "While recording: flags this moment in the recording. Auto edit always keeps it.";
+            let tip = "The camera chooses a nearby frame for the highlight. Auto edit keeps it.";
             btn(ui, Some(FLAG), "Highlight", false, false, None, run)
                 .on_hover_text(crate::l10n::t(tip))
                 .clicked()

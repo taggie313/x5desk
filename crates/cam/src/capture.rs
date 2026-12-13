@@ -620,6 +620,39 @@ impl St {
         }
     }
 
+    /// Keep existing controls and add only profiles with saved record-10 marks.
+    pub fn highlights(&self, m: &str) -> bool {
+        use pb::{CaptureState as C, Lens};
+        if conf::marks(m) && (!self.x6 || self.both && m == "VIDEO_NORMAL") {
+            return true;
+        }
+        if self.mode.as_deref() != Some(m)
+            || self.vals != self.mode
+            || self.o.stitching
+            || !conf::active(&self.o, m, self.x6)
+        {
+            return false;
+        }
+        match (
+            self.x6,
+            self.x5_usb,
+            m,
+            self.both,
+            self.o.lens(),
+            self.po.resolution,
+        ) {
+            (false, true, "VIDEO_PURE", true, Lens::Both, 167) => {
+                self.cap == 0 || self.cap == C::PureRecording as i32
+            }
+            (true, false, "VIDEO_SUPER", false, Lens::Front, 418) => {
+                self.o.model == "Insta360 X6"
+                    && self.o.firmware == "v1.4.165"
+                    && (self.cap == 0 || self.cap == C::SuperRecording as i32)
+            }
+            _ => false,
+        }
+    }
+
     /// Only the tested USB paths can select sensors. Other X5 transports
     /// retain their existing controls.
     pub fn sensor_controls(&self) -> bool {
@@ -1210,13 +1243,8 @@ impl W {
             Cmd::Mark => {
                 let ms = self.st.since.map_or(0, |t| t.elapsed().as_millis() as u64);
                 cam.highlight(ms).wait().map(|_| {
-                    self.note(
-                        format!(
-                            "highlight marked at {s} s",
-                            s = format_args!("{:.1}", ms as f64 / 1e3)
-                        ),
-                        false,
-                    );
+                    // Firmware chooses the saved frame, even when we send a timestamp.
+                    self.note("highlight request accepted", false);
                     sent
                 })
             }

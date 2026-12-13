@@ -2423,3 +2423,72 @@ fn instaframe_requires_the_measured_usb_profile() {
         }
     }
 }
+
+#[test]
+fn saved_highlight_profiles() {
+    use pb::{CaptureState as C, Lens, VideoMode as V};
+    for (x6, mode, video, lens, res, active) in [
+        (
+            false,
+            "VIDEO_PURE",
+            V::VideoPure,
+            Lens::Both,
+            167,
+            C::PureRecording,
+        ),
+        (
+            true,
+            "VIDEO_SUPER",
+            V::VideoSuper,
+            Lens::Front,
+            418,
+            C::SuperRecording,
+        ),
+    ] {
+        let mut st = St {
+            x6,
+            x5_usb: !x6,
+            both: !x6,
+            mode: Some(mode.into()),
+            vals: Some(mode.into()),
+            o: pb::Settings {
+                model: if x6 { "Insta360 X6" } else { "Insta360 X5" }.into(),
+                firmware: if x6 { "v1.4.165" } else { "v1.14.21" }.into(),
+                photo_mode: pb::PhotoMode::PhotoNone as i32,
+                video_mode: video as i32,
+                lens: lens as i32,
+                ..Default::default()
+            },
+            po: pb::Params {
+                resolution: res,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(st.highlights(mode));
+        st.cap = active as i32;
+        assert!(st.highlights(mode));
+        let reject = |change: &dyn Fn(&mut St)| {
+            let mut other = st.clone();
+            change(&mut other);
+            assert!(!other.highlights(mode));
+        };
+        reject(&|s| s.cap = C::Recording as i32);
+        reject(&|s| s.vals = None);
+        reject(&|s| s.o.stitching = true);
+        reject(&|s| s.po.resolution += 1);
+        reject(&|s| s.o.lens = Lens::Rear as i32);
+        reject(&|s| s.o.video_mode = V::VideoNormal as i32);
+        if x6 {
+            reject(&|s| s.o.firmware.clear());
+        } else {
+            reject(&|s| s.x5_usb = false);
+        }
+    }
+    let mut st = St::default();
+    assert!(st.highlights("VIDEO_SUPER"));
+    st.x6 = true;
+    assert!(!st.highlights("VIDEO_SUPER"));
+    st.both = true;
+    assert!(st.highlights("VIDEO_NORMAL"));
+}

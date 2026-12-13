@@ -240,3 +240,22 @@ python3 tools/test_dual_camera.py
 cargo test -p link --lib telemetry
 cargo test -p cam --example dual_usb
 ```
+
+## Highlight timing
+
+On 2026-12-13 the Capture worker offered Highlight on X5 v1.14.21
+360 PureVideo 8K30 (167) and X6 v1.4.165 Front FreeFrame 6K25 (418).
+Two 12-second takes verified method 60 with the standard highlight tag.
+For each, USB method 11 record 10 and the downloaded original returned
+the same two kind-1 marks. Subtract field 24 to get µs from picture 0.
+
+| Take | Dispatch after start request | Mark.ms values | X5 saved µs | X6 saved µs |
+|---|---|---|---|---|
+| 14 | 4.5 s, 8.5 s | 4500, 8500 | 2099979, 6099939 | 2711297, 6711309 |
+| 15 | 5 s, 9 s | 1500, 2500 | 2566641, 6566601 | 3151360, 7151314 |
+
+On take 15 the requests named times one second apart. Both files still
+separated the marks by four seconds. Relative to media-clock estimates
+the X5 marked about 0.71–0.74 s early and the X6 about 0.11–0.13 s
+early. Treat highlights as bookmarks. Using them to align two timelines
+would introduce a large systematic error. Read back each actual position.
