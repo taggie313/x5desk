@@ -499,6 +499,29 @@ Keep zero as the default. Repeat calibration for a different camera
 pair, profile, host or firmware. A new trial's implied delay is the
 scheduled X5 delay **minus** the measured X5 minus X6 offset.
 
+## Recover a frame map from a log
+
+Save standard output from one `record` run with `--measure` on each
+worker. Keep logs separate. The following command reads that log
+offline, prints JSON and writes a new CSV. No camera is opened.
+
+```sh
+python3 tools/dual-camera.py replay take.log --frame-map recovered.csv
+```
+
+Omit `--frame-map` for JSON only. The version 1 report contains
+`x5_delay_us`, `estimate`, `frames` and `bookmarks`, plus `pairs`
+when a CSV is created. It recomputes from worker measurements, ignoring
+printed edit suggestions. Only highlights with explicit file verification
+appear. Legacy MARKS diagnostic lines lack that flag and are omitted.
+An incomplete take, poor clock, mixed runs or inconsistent track lengths
+prevent CSV creation. An existing destination is never replaced.
+
+The private kit includes the timing lines from take 29 in
+`Minute-example.txt`. Using that file in the extracted directory with
+`python3 dual-camera.py replay Minute-example.txt` should return a
+−12420 µs estimate. Replaying takes 12–30 reproduced 5656 frame pairs.
+
 ## Align by a shared event offline
 
 Capture standard output from a single paired record command in a

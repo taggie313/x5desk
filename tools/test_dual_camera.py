@@ -15,6 +15,48 @@ def clip(start, drift=0, duration=5000):
             f"FIRST relative_us={start} post_us={start + drift}\n")
 
 
+class Replay(unittest.TestCase):
+    LOG = ("x5 delay_us 853169\nx6 delay_us 0\n" + "".join(
+        f"{model} TIMING start=1 active=Ok(17) idle=true\n"
+        "MEDIA rtt_us=5000/6000 drift_us=1\n"
+        "SAVED additions=2 mode_unchanged=true\n"
+        "META ms=2400 fps=25\n"
+        "FIRST relative_us=1200000 post_us=1200001\n"
+        "TRACK 3840x3840 frames=60 secs=2.400000\n"
+        "HIGHLIGHT late_us=0 offset_us=1000000\n"
+        "HIGHLIGHT verified_in_file=true\n"
+        "CADENCE scale=25 ticks=1 count=60 first_us=100\n"
+        for model in ("x5", "x6")))
+
+    def test_recomputes_delayed_take(self):
+        replay = tool["replay"]
+        r = replay(self.LOG + "ESTIMATE x5_minus_x6_us=1\nFRAMES {}\n")
+        self.assertEqual(r["estimate"]["x5_minus_x6_us"], 853169)
+        self.assertEqual(r["frames"]["x6"]["start_frame"], 21)
+        self.assertEqual(len(r["bookmarks"]), 2)
+        self.assertFalse(replay(self.LOG.replace("verified_in_file=true", ""))["bookmarks"])
+
+    def test_bad_inputs(self):
+        for before, after in [("idle=true", "idle=false"), ("SAVED", "MISSING"),
+                              ("x5 delay_us", "missing"), ("853169", "-1000001"),
+                              ("2.400000", "2.300000"),
+                              ("5000/6000", "30000/6000"), ("frames=60", "frames=59"),
+                              ("CADENCE", "MISSING"), ("x6 TIMING", "x5 TIMING")]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                tool["replay"](self.LOG.replace(before, after, 1))
+        with self.assertRaises(ValueError):
+            tool["replay"](self.LOG * 2)
+
+    def test_no_replacement(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "take.log"
+            log.write_text(self.LOG)
+            with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                tool["replay_main"]([str(log), "--frame-map", str(log)])
+            self.assertEqual(log.read_text(), self.LOG)
+
+
 class Cue(unittest.TestCase):
     LOG = ("x5 TIMING idle=true\nSAVED additions=2\n"
            "CADENCE scale=30000 ticks=1001 count=180 first_us=11\n"

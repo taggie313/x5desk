@@ -429,11 +429,78 @@ def read_saved(item):
     raise RuntimeError(f"{model} could not verify the photo. Check both cameras.")
 
 
+def verified_markers(outputs):
+    return [[int(v) for v in re.findall(
+        r"^HIGHLIGHT late_us=-?\d+ offset_us=(\d+)$", text, re.M)]
+        if "HIGHLIGHT verified_in_file=true" in text.splitlines() else []
+        for text in outputs]
+
+
+def replay(log):
+    """Recompute a measured pair from worker lines, ignoring printed edit suggestions."""
+    sections = re.split(r"^(x[56]) TIMING ", log, flags=re.M)
+    if sections[1::2] != ["x5", "x6"] or " timelapse interval_ms=" in log:
+        raise ValueError("Use one ordinary paired recording log.")
+    delays = re.findall(r"^(x[56]) delay_us (-?\d+)$", log, re.M)
+    if ([m for m, _ in delays] != ["x5", "x6"] or int(delays[1][1]) != 0
+            or abs(int(delays[0][1])) > 1_000_000):
+        raise ValueError("Missing or invalid worker delays.")
+    delay = int(delays[0][1])
+    outputs = sections[2::2]
+    for m, text in zip(("x5", "x6"), outputs):
+        def one(pattern):
+            rows = re.findall("^" + pattern + "$", text, re.M)
+            if len(rows) != 1:
+                raise ValueError(f"{m} missing or duplicate {pattern.split()[0]}")
+            return rows[0]
+
+        if not re.search(r"\bactive=Ok\(\d+\) idle=true$", text.partition("\n")[0]):
+            raise ValueError(f"{m} recording or stop unconfirmed.")
+        one(r"SAVED additions=[1-9]\d* mode_unchanged=true")
+        one(r"META ms=[1-9]\d* .*")
+        one(r"FIRST relative_us=-?\d+ post_us=-?\d+")
+        one(r"MEDIA rtt_us=[1-9]\d*/[1-9]\d* drift_us=-?\d+")
+        scale, ticks, n, first = map(int, one(CADENCE[1:-1]))
+        if not (scale and ticks and first and 2 <= n <= 100000):
+            raise ValueError(f"{m} invalid track cadence.")
+        tracks = re.findall(r"^TRACK \d+x\d+ frames=(\d+) secs=(\d+\.\d+)$", text, re.M)
+        if not 1 <= len(tracks) <= 2 or any(
+                int(count) != n or abs(Fraction(secs) - Fraction(n * ticks, scale)) > Fraction(1, 1000)
+                for count, secs in tracks):
+            raise ValueError(f"{m} inconsistent video tracks.")
+    pair = alignment(outputs, delay)
+    plan = frame_plan(outputs, pair)
+    if plan is None:
+        raise ValueError("No reliable media clock alignment. Use cue with a shared event.")
+    markers = verified_markers(outputs)
+    if any(len(values) > 1 for values in markers):
+        raise ValueError("More than one requested highlight per worker.")
+    return dict(version=1, x5_delay_us=delay, estimate=pair, frames=plan,
+                bookmarks=bookmark_pairs(plan, pair, markers))
+
+
+def replay_main(argv):
+    parser = argparse.ArgumentParser(prog=f"{Path(sys.argv[0]).name} replay",
+                                     description="Rebuild a measured recording's timing JSON offline.")
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--frame-map", type=Path, metavar="CSV", help="New file for matched frames")
+    args = parser.parse_args(argv)
+    try:
+        report = replay(args.log.read_text(encoding="utf-8"))
+        if args.frame_map:
+            report["pairs"] = write_frame_map(args.frame_map, report["frames"], report["estimate"])
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, sort_keys=True))
+
+
 def main():
+    if sys.argv[1:2] == ["replay"]:
+        return replay_main(sys.argv[2:])
     if sys.argv[1:2] == ["cue"]:
         return cue_main(sys.argv[2:])
     parser = argparse.ArgumentParser(
-        description=__doc__, epilog="For offline alignment from a shared event, run dual-camera.py cue --help")
+        description=__doc__, epilog="Offline alignment commands include replay --help and cue --help")
     parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse", "interval", "series"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
@@ -632,10 +699,7 @@ def main():
             if plan is not None:
                 print("FRAMES", json.dumps(plan, sort_keys=True))
                 if args.highlight_at is not None:
-                    offsets = [[int(v) for v in re.findall(
-                        r"^HIGHLIGHT late_us=-?\d+ offset_us=(\d+)$", text, re.M)]
-                        if "HIGHLIGHT verified_in_file=true" in text.splitlines() else []
-                        for text in outputs]
+                    offsets = verified_markers(outputs)
                     print("BOOKMARKS", json.dumps(bookmark_pairs(plan, pair, offsets), sort_keys=True))
             if args.frame_map is not None:
                 try:
