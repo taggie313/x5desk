@@ -60,9 +60,34 @@ about 992 ms later. Leave compensation at zero unless actively testing.
 For the final mixed take the estimate was 240 ms of X6 lead and 5.338 s
 of overlap. Use a common visible or audible cue for critical work.
 
+## Choosing the first frame
+
+With `--measure` on both workers, a valid ESTIMATE can also produce
+a FRAMES line containing JSON. The cadence check sorts presentation
+timestamps, accounts for a single leading media edit and requires
+constant spacing and identical video timelines across lens tracks.
+A missing or inconsistent cadence suppresses the frame plan. You can
+still use a valid ESTIMATE for a time-based trim.
+
+* `start_frame` is zero-based in presentation order. Keep this frame.
+  For a two-track original use the same index for both eyes. Do not
+  round the track rate to the integer fps in camera metadata.
+* `rate_num / rate_den` is the measured rate. `frame_count` counts
+  frames per video track. `first_frame_us` is trailer field 24, useful
+  for identifying each original within its camera session.
+* `residual_x5_minus_x6_us` estimates the remaining offset after snapping
+  the earlier clip to its nearest frame. Positive means the first kept
+  X5 picture is later. This excludes uncertainty in clock sampling.
+  Keep audio edits on the same timeline and verify against a shared cue.
+
+In a twelfth take, X5 PureVideo had two tracks with 161 frames each at
+30000/1001 fps. X6 FreeFrame had 140 frames at 25 fps. X5 started an
+estimated 37,151 µs later. Keeping X5 frame 0 and X6 frame 1 leaves an
+estimated −2,849 µs offset. No original was trimmed or transcoded.
+
 ## Measured behavior
 
-Eleven paired takes produced 22 new album paths per camera. Ten pairs
+The initial eleven paired takes produced 22 new album paths per camera. Ten pairs
 were downloaded and parsed. Eight passed timing checks. The initial take
 predated media-clock sampling and two later takes exceeded the clock
 round-trip limit. The final read confirmed X5 Both PureVideo, X6 Front
@@ -124,4 +149,5 @@ picture. A matching angle confirms the preview metadata only.
 ```sh
 python3 tools/test_dual_camera.py
 cargo test -p link --lib telemetry
+cargo test -p cam --example dual_usb
 ```

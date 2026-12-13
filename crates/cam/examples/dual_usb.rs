@@ -19,6 +19,45 @@ fn check(ok: bool, msg: &str) -> Result<()> {
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms))
 }
+/// Only report a cadence for the complete, uncut presentation, including
+/// both eyes when present. Decode order can differ from display order.
+fn cadence(tracks: &[media::mp4::Track], movie_ts: u32) -> Option<(u32, u32, usize)> {
+    let mut result = None;
+    for t in tracks.iter().filter(|t| &t.handler == b"vide") {
+        let delta = t.samples.first()?.dur;
+        if movie_ts == 0
+            || t.timescale == 0
+            || delta == 0
+            || t.samples.len() < 2
+            || t.edits.len() > 1
+            || t.edits.iter().any(|e| e.rate != 1. || e.start < 0)
+            || t.samples.iter().any(|sample| sample.dur != delta)
+            || t.duration != (t.samples.len() as u64).checked_mul(delta as u64)?
+        {
+            return None;
+        }
+        let shift = t.shift(movie_ts);
+        let mut times = t.samples.iter().map(|s| s.pts).collect::<Vec<_>>();
+        times.sort_unstable();
+        if times[0].checked_add(shift)? != 0
+            || !times
+                .windows(2)
+                .all(|w| w[0].checked_add(delta as i64) == Some(w[1]))
+            || t.end(movie_ts).is_some_and(|end| {
+                end.abs_diff(t.duration as i64) > 1 + (t.timescale / movie_ts) as u64
+            })
+        {
+            return None;
+        }
+        let current = (t.timescale, delta, t.samples.len());
+        if result.is_some_and(|v| v != current) {
+            return None;
+        }
+        result = Some(current);
+    }
+    result
+}
+
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
@@ -390,6 +429,12 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                     tr.meta.first_frame == m.first_frame && rate > 0.,
                     "file mismatch",
                 )?;
+                if let Some((scale, ticks, count)) = cadence(&mp.tracks, mp.timescale) {
+                    println!(
+                        "CADENCE scale={scale} ticks={ticks} count={count} first_us={}",
+                        m.first_frame
+                    );
+                }
                 println!(
                     "MEASURE bytes={size} MBps={:.2} video_mbps={rate:.2} shutters={:?}",
                     size as f64 * 1e-6 / dt,
@@ -418,4 +463,52 @@ fn main() -> Result<()> {
     let close = c.close().wait();
     result?;
     Ok(close?)
+}
+
+#[test]
+fn frame_spacing_requires_equal_uncut_video_timelines() {
+    use media::mp4::{Codec, Edit, Sample, Track};
+    let t = Track {
+        id: 1,
+        handler: *b"vide",
+        fourcc: *b"hvc1",
+        codec: Codec::Other(*b"hvc1"),
+        timescale: 30000,
+        duration: 3003,
+        width: 3840,
+        height: 3840,
+        edits: vec![],
+        samples: [0, 2002, 1001]
+            .map(|pts| Sample {
+                pts,
+                dur: 1001,
+                ..Default::default()
+            })
+            .to_vec(),
+    };
+    let pair = |other| cadence(&[t.clone(), other], 1000);
+    assert_eq!(pair(t.clone()), Some((30000, 1001, 3)));
+    let mut delayed = t.clone();
+    for s in &mut delayed.samples {
+        s.pts += 1001;
+    }
+    assert_eq!(pair(delayed.clone()), None);
+    delayed.edits.push(Edit {
+        dur: 100,
+        start: 1001,
+        rate: 1.,
+    });
+    assert_eq!(pair(delayed.clone()), Some((30000, 1001, 3)));
+    delayed.edits[0].dur = 60;
+    assert_eq!(pair(delayed), None);
+    let mut other = t.clone();
+    other.samples[1].pts += 1;
+    assert_eq!(pair(other), None);
+    let mut other = t.clone();
+    other.samples[1].dur -= 1;
+    assert_eq!(pair(other), None);
+    let mut other = t.clone();
+    other.timescale = 25000;
+    assert_eq!(pair(other), None);
+    assert_eq!(cadence(&[], 1000), None);
 }

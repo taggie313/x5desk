@@ -32,6 +32,32 @@ class Timing(unittest.TestCase):
                     clip(6000000), clip(100, duration=0)):
             self.assertIsNone(alignment([clip(100), bad], 0))
 
+    def test_measured_mixed_pair(self):
+        x5 = ("MEDIA rtt_us=10019/10090\nMETA ms=5372 fps=30\n"
+              "FIRST relative_us=1676971 post_us=1680174\n"
+              "TRACK 3840x3840 frames=161 secs=5.372033\n"
+              "TRACK 3840x3840 frames=161 secs=5.372033\n"
+              "CADENCE scale=30000 ticks=1001 count=161 first_us=16945268709\n")
+        x6 = ("MEDIA rtt_us=7867/7733\nMETA ms=5600 fps=25\n"
+              "FIRST relative_us=1640792 post_us=1642050\n"
+              "TRACK 6016x6016 frames=140 secs=5.600000\n"
+              "CADENCE scale=2500 ticks=100 count=140 first_us=65464356766\n")
+        pair = [x5, x6]
+        estimate = alignment(pair, 0)
+        self.assertEqual(estimate["x5_minus_x6_us"], 37151)
+        plan = tool["frame_plan"](pair, estimate)
+        self.assertEqual(plan["x5"]["rate_den"], 1001)
+        self.assertEqual(plan["x5"]["start_frame"], 0)
+        self.assertEqual(plan["x6"]["start_frame"], 1)
+        self.assertEqual(plan["residual_x5_minus_x6_us"], -2849)
+        reverse = tool["frame_plan"](pair, alignment(pair, -70000))
+        self.assertEqual(reverse["x5"]["start_frame"], 1)
+        self.assertEqual(reverse["residual_x5_minus_x6_us"], 518)
+        for bad in ("", x6+x6, x6.replace("2500", "0"), x6.replace("140 first", "1 first")):
+            self.assertIsNone(tool["frame_plan"]([x5, bad], estimate))
+        self.assertIsNone(tool["frame_plan"](pair, None))
+        self.assertIsNone(tool["frame_plan"](pair, alignment(pair, 5600000)))
+
     def test_no_commit_if_other_worker_fails(self):
         class Worker:
             def __init__(self, response):

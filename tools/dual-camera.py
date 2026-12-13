@@ -1,6 +1,8 @@
 """Schedule two USB hosts using monotonic clock offsets. No camera clock writes."""
 import argparse
 import concurrent.futures
+from fractions import Fraction
+import json
 import re
 import shlex
 import subprocess
@@ -62,6 +64,35 @@ def alignment(outputs, delay):
                 x6_trim_us=trims[1], overlap_us=span)
 
 
+def frame_plan(outputs, estimate):
+    """Convert a usable clock estimate to zero-based presentation-frame starts."""
+    if estimate is None or len(outputs) != 2:
+        return None
+    plan = {}
+    residual = Fraction(estimate["x5_minus_x6_us"])
+    for model, text in zip(("x5", "x6"), outputs):
+        cadence = re.findall(
+            r"^CADENCE scale=(\d+) ticks=(\d+) count=(\d+) first_us=(\d+)$", text, re.M)
+        if len(cadence) != 1:
+            return None
+        scale, ticks, count, first = map(int, cadence[0])
+        if not (scale and ticks and first and count >= 2):
+            return None
+        step = Fraction(1_000_000 * ticks, scale)
+        trim = estimate[model + "_trim_us"]
+        start = int(trim / step + Fraction(1, 2))
+        if start >= count or start * step >= trim + estimate["overlap_us"]:
+            return None
+        residual += start * step * (1 if model == "x5" else -1)
+        rate = Fraction(scale, ticks)
+        plan[model] = dict(start_frame=start, rate_num=rate.numerator, rate_den=rate.denominator,
+                           frame_count=count, first_frame_us=first)
+    if abs(residual) >= estimate["overlap_us"]:
+        return None
+    plan["residual_x5_minus_x6_us"] = round(residual)
+    return plan
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["record", "preview"])
@@ -106,6 +137,9 @@ def main():
             if pair is None:
                 raise SystemExit("Recorded. Timing unavailable or unstable. Check alignment manually.")
             print("ESTIMATE", *(f"{k}={v}" for k, v in pair.items()))
+            plan = frame_plan(outputs, pair)
+            if plan is not None:
+                print("FRAMES", json.dumps(plan, sort_keys=True))
     except (BrokenPipeError, RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from error
     finally:
