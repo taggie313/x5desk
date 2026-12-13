@@ -316,10 +316,16 @@ recording. Ultrawide worked. Check the target rate's `fov_type` list
 against the current setting before offering it. The initial preview test
 checked these 13 readbacks with Ultrawide active.
 
-To repeat, start idle in rear Single Photo with FreeFrame at 3840_2160_30
-MaxView. Set `X6_FREEFRAME_RATES=1` in the preview command above with
-`X6_RECORD_LENS=VIDEO_SUPER`. The test changes and restores the rate and
-FOV before recording. Allow the camera to finish saving after Stop returns
+For the rate and FOV test alone, start idle in single-lens FreeFrame
+with stitching off. The test uses Dewarp across all 30 profiles,
+exercises the available FOV choices at landscape 4K30, then restores
+the initial rate and FOV. It checks for new frames after each change
+and reads both restored fields together. Run separately from the
+recording test to avoid changing the starting setup for that test.
+
+    X6_PREVIEW=1 X6_FREEFRAME_RATES=1 X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
+
+Allow the camera to finish saving after Stop returns
 a path. On X6 FreeFrame and Loop Recording, the worker retries a timed-out
 Stop once only if a new capture status still shows the expected recording
 state and the elapsed time has increased.
@@ -411,6 +417,42 @@ on the camera display. For an independent check use the original MP4.
 The example prints the profile, encoded size and frame count in argument
 order. It checks metadata against the MP4 track. Use a full decode and
 a stationary scene with distinct lens views to check recording switches.
+
+#### Recording switches across all 30 profiles
+
+For each of the last 15 rates, a second clip used Front → Rear → Front
+at Dewarp. The controls above were shorter than the switch attempts.
+Every control decoded with no video timing gaps. The table below gives
+the second clip for each ID. The 425 attempt was repeated because of
+motion late in the clip. The table uses the stationary repeat.
+
+| ID | Frames | Visible changes | Max video ms | Gaps |
+| ---: | ---: | ---: | ---: | ---: |
+| 393 | 813 | 2 | 16.684 | 0 |
+| 394 | 678 | 2 | 20.000 | 0 |
+| 397 | 820 | 2 | 16.684 | 0 |
+| 398 | 674 | 2 | 20.000 | 0 |
+| 399 | 403 | 2 | 66.734 | 3 |
+| 400 | 338 | 2 | 80.000 | 2 |
+| 401 | 810 | 2 | 16.684 | 0 |
+| 413 | 405 | 0 | 33.367 | 0 |
+| 414 | 339 | 0 | 40.000 | 0 |
+| 421 | 406 | 0 | 33.367 | 0 |
+| 422 | 340 | 0 | 40.000 | 0 |
+| 425 | 405 | 0 | 33.367 | 0 |
+| 426 | 340 | 0 | 40.000 | 0 |
+| 429 | 405 | 0 | 33.367 | 0 |
+| 430 | 340 | 0 | 40.000 | 0 |
+
+Across the 13 initial pairs, two landscape 6K pairs and these 15 pairs,
+60 clips decoded to 26,135 frames. The separate 4K25 comparison and
+superseded 425 attempt are excluded. All 20 4K profiles showed both
+changes. Ten 50/60 fps switch attempts had no video gaps, while all
+ten 25/30 fps attempts had gaps (23 intervals over 1.5 times the median
+frame interval). This is one run per profile. None of the ten 6K clips
+showed the requested changes, even though both sensor indicators tracked
+the commands. Allow 4K cuts only, subject to firmware, configuration,
+FOV, capture state and any explicit camera denial.
 
 #### Single-lens capture coverage
 

@@ -5,14 +5,18 @@ use std::sync::mpsc::Receiver;
 /// X6 FreeFrame wire IDs verified with saved single-lens recordings.
 /// The caller must also check the connected camera's configuration.
 pub fn freeframe_rate(id: i32) -> bool {
-    freeframe_cut(id) || matches!(id, 417 | 418)
+    freeframe_cut(id)
+        || matches!(
+            id,
+            413 | 414 | 417 | 418 | 421 | 422 | 425 | 426 | 429 | 430
+        )
 }
 
 /// Sensor readback alone does not confirm a visible change in the saved clip.
 pub fn freeframe_cut(id: i32) -> bool {
     matches!(
         id,
-        23 | 24 | 48 | 92 | 122 | 123 | 124 | 125 | 166 | 167 | 203 | 204 | 402
+        23 | 24 | 48 | 92 | 122..=125 | 166 | 167 | 203 | 204 | 393 | 394 | 397..=402
     )
 }
 
@@ -220,7 +224,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                     };
             }
             if profile == pb::Profile::VideoSuper && key(P::Fov) {
-                return matches!(params.fov, 1 | 2 | 10 | 13 | 14)
+                return matches!(params.fov, 1 | 2 | 4 | 10 | 13 | 14)
                     && params
                         == pb::Params {
                             fov: params.fov,
@@ -632,7 +636,7 @@ fn pro_write_boundaries() {
             V { hdr: true, ..value }
         ));
     }
-    for fov in [1, 2, 10, 13, 14] {
+    for fov in [1, 2, 4, 10, 13, 14] {
         let v = V {
             fov,
             ..Default::default()
@@ -651,12 +655,13 @@ fn pro_write_boundaries() {
         F::VideoSuper,
         &[P::Fov],
         V {
-            fov: 4,
+            fov: 3,
             ..Default::default()
         }
     ));
     for resolution in [
-        23, 24, 48, 92, 122, 123, 124, 125, 166, 167, 203, 204, 402, 417, 418,
+        23, 24, 48, 92, 122, 123, 124, 125, 166, 167, 203, 204, 393, 394, 397, 398, 399, 400, 401,
+        402, 413, 414, 417, 418, 421, 422, 425, 426, 429, 430,
     ] {
         let v = V {
             resolution,
@@ -665,7 +670,7 @@ fn pro_write_boundaries() {
         assert!(ok(F::VideoSuper, &[P::Resolution], v));
         assert!(!ok(F::VideoSuper, &[P::Resolution], V { hdr: true, ..v }));
     }
-    for resolution in [0, 49, 126, 165, 205, 416, 419, 999] {
+    for resolution in [0, 49, 126, 165, 205, 395, 396, 403, 416, 419, 999] {
         assert!(!ok(
             F::VideoSuper,
             &[P::Resolution],

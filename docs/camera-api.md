@@ -29,6 +29,24 @@ A 200 acknowledges the request. Require echoed keys and fresh readback to claim 
 - Standard Video uses methods 4 and 5 with mode in fields 1 and 2 respectively. Slow Motion also uses Normal after switching mode. Loop uses profile 17 and record mode 6. Field 29 controls retention. Timelapse, Interval and Starlapse use 22 and 23 with lapse modes 1, 2 and 5. Method 18 changes spacing in ms. See the desktop stop experiments for native duration failures.
 - No X6 clock sync, deletion, formatting or favorite writes. Command 32 did not restart this camera despite acknowledgement. Keep speculative vendor definitions separate from the supported command set.
 
+### X6 FreeFrame (v1.4.165, configuration 37)
+
+Use Fisheyes01F VIDEO_SUPER with stitching off. All 30 profiles have
+verified IDs. For idle changes, save parameters 31 and 33, use Dewarp
+(33 = 13) to move between crops, set 31, then select a field of view
+allowed for that profile. Send one parameter per write and verify each
+readback. Restore the original rate before restoring the original FOV.
+HEVC preview dimensions may change in place. Reconfigure the decoder
+and display surfaces at the new keyframe with its parameter sets.
+
+During recording (state 17), method 65 changed the saved view at 4K.
+In these tests 25/30 fps showed timing gaps, while 50/60 fps had none.
+At 6K, both reported lens indicators changed but the saved view did
+not. Keep live switching disabled at 6K. Check the original MP4 trailer
+field 44 for crop and 20 for nominal fps. See x6-protocol.md for the
+paired recordings, measurement method and scope.
+
+
 ## Streams and media
 
 Type 1 carries u8 kind and u64 millisecond timestamp before data. Video 0x20 uses Annex B (X6 HEVC, X5 H.264). Get the actual size from 8234 and wait for a keyframe. IMU 0x30 records contain i64 time and six f64 values (56 bytes). Exposure is 0x40. Treat unclassified data as opaque. Keep decoder pressure away from the USB reader. Measure local display latency with a monotonic clock.

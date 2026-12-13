@@ -460,7 +460,7 @@ impl St {
             || ![pb::Param::Resolution, pb::Param::Fov]
                 .iter()
                 .all(|&k| self.param_keys.contains(&(k as i32)))
-            || !matches!(self.po.fov, 1 | 2 | 10 | 13 | 14)
+            || !matches!(self.po.fov, 1 | 2 | 4 | 10 | 13 | 14)
         {
             return false;
         }
@@ -799,7 +799,12 @@ impl St {
                         values.retain(|v| {
                             matches!(
                                 v.as_str(),
-                                "MAX_VIEW" | "ULTRAWIDE" | "MEGA_VIEW" | "DEWARP" | "LINEAR"
+                                "MAX_VIEW"
+                                    | "ACTION_VIEW"
+                                    | "ULTRAWIDE"
+                                    | "MEGA_VIEW"
+                                    | "DEWARP"
+                                    | "LINEAR"
                             )
                         });
                     } else {

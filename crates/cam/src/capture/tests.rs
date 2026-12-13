@@ -2014,14 +2014,58 @@ mod x5;
 #[test]
 fn x6_freeframe_cut_requires_observed_profile() {
     use pb::{CaptureState as C, Lens::*};
+    let rates = [
+        (413, "6016_4512_30"),
+        (414, "6016_4512_25"),
+        (393, "3840_2880_60"),
+        (394, "3840_2880_50"),
+        (203, "3840_2880_30"),
+        (204, "3840_2880_25"),
+        (417, "6016_3384_30"),
+        (418, "6016_3384_25"),
+        (23, "3840_2160_60"),
+        (92, "3840_2160_50"),
+        (24, "3840_2160_30"),
+        (48, "3840_2160_25"),
+        (421, "4512_6016_30"),
+        (422, "4512_6016_25"),
+        (397, "2880_3840_60"),
+        (398, "2880_3840_50"),
+        (399, "2880_3840_30"),
+        (400, "2880_3840_25"),
+        (425, "3384_6016_30"),
+        (426, "3384_6016_25"),
+        (122, "2160_3840_60"),
+        (123, "2160_3840_50"),
+        (124, "2160_3840_30"),
+        (125, "2160_3840_25"),
+        (429, "6016_6016_30"),
+        (430, "6016_6016_25"),
+        (401, "3840_3840_60"),
+        (402, "3840_3840_50"),
+        (167, "3840_3840_30"),
+        (166, "3840_3840_25"),
+    ];
     let cfg = |flag: &str| {
+        let mut names = Vec::new();
+        for (id, profile) in rates {
+            assert_eq!(
+                pb::Resolution::try_from(id).unwrap().as_str_name(),
+                format!("RESOLUTION_{profile}")
+            );
+            assert!(link::x6::freeframe_rate(id));
+            names.push(format!("\"{profile}\""));
+        }
+        names.push("\"3840_2160_24\"".to_owned());
         let json = r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
-            "record_resolution":{"list":{"default":["3840_2160_60","3840_2160_30","3840_2160_25","3840_2160_50","2160_3840_60","2160_3840_50","2160_3840_30","2160_3840_25","3840_3840_25","3840_3840_30","3840_2880_30","3840_2880_25","3840_3840_50","3840_2160_24","6016_3384_30","6016_3384_25"]}},
+            "record_resolution":{"list":{"default":[RATES]}},
             "fov_type":{"depend_on":["record_resolution"],"list":{
+                "3840_2160_30":["MAX_VIEW","ACTION_VIEW","MEGA_VIEW","ULTRAWIDE","DEWARP","LINEAR"],
+                "6016_4512_30":["DEWARP","LINEAR"],
                 "6016_3384_30":["MEGA_VIEW","ULTRAWIDE","DEWARP","LINEAR"],
                 "6016_3384_25":["MEGA_VIEW","ULTRAWIDE","DEWARP","LINEAR"],
-                "3840_2880_30":["ULTRAWIDE","LINEAR"],"default":["MAX_VIEW","ULTRAWIDE","LINEAR"]}}FLAG
-        }}}"#.replace("FLAG",flag);
+                "3840_2880_30":["ULTRAWIDE","DEWARP","LINEAR"],"default":["MAX_VIEW","ULTRAWIDE","DEWARP","LINEAR"]}}FLAG
+        }}}"#.replace("RATES",&names.join(",")).replace("FLAG",flag);
         Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
     };
     let mut s = St {
@@ -2048,11 +2092,23 @@ fn x6_freeframe_cut_requires_observed_profile() {
             .iter()
             .any(|v| v == "3840_2880_30")
     );
-    assert_eq!(s.allowed("fov_type"), ["MAX_VIEW", "ULTRAWIDE", "LINEAR"]);
+    assert_eq!(
+        s.allowed("fov_type"),
+        [
+            "MAX_VIEW",
+            "ACTION_VIEW",
+            "MEGA_VIEW",
+            "ULTRAWIDE",
+            "DEWARP",
+            "LINEAR"
+        ]
+    );
+    s.po.fov = 4;
+    assert_eq!(s.allowed("record_resolution"), ["3840_2160_30"]);
     assert!(
         !s.allowed("record_resolution")
             .iter()
-            .any(|v| v.starts_with("6016_"))
+            .any(|v| v == "6016_3384_30" || v == "6016_4512_30")
     );
     s.po.fov = 2;
     assert_eq!(s.recording_lens(), Some(Front));
@@ -2060,25 +2116,16 @@ fn x6_freeframe_cut_requires_observed_profile() {
     assert_eq!(s.recording_lens(), Some(Rear));
     assert!(conf::x6_control(false, "VIDEO_SUPER", "record_resolution"));
     assert!(!conf::x6_control(true, "VIDEO_SUPER", "record_resolution"));
-    for (id, name) in [
-        (23, "3840_2160_60"),
-        (24, "3840_2160_30"),
-        (48, "3840_2160_25"),
-        (92, "3840_2160_50"),
-        (122, "2160_3840_60"),
-        (123, "2160_3840_50"),
-        (124, "2160_3840_30"),
-        (125, "2160_3840_25"),
-        (166, "3840_3840_25"),
-        (167, "3840_3840_30"),
-        (203, "3840_2880_30"),
-        (204, "3840_2880_25"),
-        (402, "3840_3840_50"),
-    ] {
+    s.po.fov = 13;
+    assert_eq!(s.allowed("record_resolution").len(), 30);
+    for (id, name) in rates {
         s.po.resolution = id;
         assert!(s.allowed("record_resolution").iter().any(|v| v == name));
-        assert_eq!(s.recording_lens(), Some(Rear), "{name}");
+        let six_k = name.split('_').any(|n| n == "6016");
+        assert_eq!(s.recording_lens(), (!six_k).then_some(Rear), "{name}");
     }
+    s.po.resolution = 413;
+    assert_eq!(s.allowed("fov_type"), ["DEWARP", "LINEAR"]);
     for (id, name) in [(417, "6016_3384_30"), (418, "6016_3384_25")] {
         s.po.resolution = id;
         s.po.fov = 14;
