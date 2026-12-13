@@ -234,3 +234,52 @@ for an offline parser test. The remainder is unknown and must be ignored.
 The other examples contain the full payload. Run
 `cargo test -p app --bin x5desk captured_preview_packets_match_api_examples`
 to check each example against the Rust decoder.
+
+## Single-lens FreeFrame
+
+On X6 Rear at landscape 4K30, MegaView, horizon on, the 1,353-byte
+0x84 payload can have the same header and duplicate layout as 360
+Video. Channel A tracked the active exposure. Channel B kept reporting
+33.048 ms and ISO 173 as A went through ISO 200, 400, 800 and back to
+200 at 10 ms. Both copies of B agreed, so internal consistency alone
+does not identify a live channel.
+
+For this Rear profile only, join 0x20, 0x40 and validated 0x84 by
+exact outer timestamp. Show A when its shutter agrees with 0x40 to
+within 0.001 ms. Otherwise use only 0x40. Never display channel B in
+this mode. On Front use 0x40 alone. X5 FreeFrame 4K30 also uses only
+0x40. The single-lens path ignores dual-lens packets that previously
+could displace a valid shutter reading in the cache.
+
+On each Rear camera, the final 40 matched readings in each of three
+runs (120 per camera) agreed with manual settings. The combinations
+were 5 ms at ISO 400, 20 ms at ISO 200, and 10 ms at ISO 800.
+These checks validate X5 shutter and X6 shutter plus ISO. Startup
+frames can lack data. The first X6 run had 107 readings for 153
+video timestamps.
+
+### Visible changes in the preview
+
+2026-12-13, landscape 4K30 MegaView, horizon on. Each setting was
+held through a 3.5 s preview. The test decoded access units in memory,
+area-scaled pictures to 32 × 18 RGB and averaged the last 20 frames.
+Brightness below is 0.2126 R + 0.7152 G + 0.0722 B on an 8-bit scale.
+Each camera viewed a different scene. Compare changes within a row.
+These are preview observations, without a calibrated target.
+
+| Body and lens | Brightness at ISO 200 → 400 → 800 → 200 | R/B at 3200 → 5000 → 6400 → 3200 K |
+|---|---|---|
+| X5 Front | 2.59 → 3.20 → 3.76 → 2.59 | 0.81 → 0.99 → 1.28 → 0.81 |
+| X5 Rear | 2.44 → 3.12 → 3.65 → 2.45 | 0.81 → 0.98 → 1.24 → 0.82 |
+| X6 Front | 31.04 → 43.40 → 61.30 → 30.99 | 1.08 → 1.79 → 2.17 → 1.08 |
+| X6 Rear | 26.27 → 34.39 → 49.80 → 25.66 | 1.09 → 1.73 → 1.98 → 1.10 |
+
+Shutter stayed at 10 ms. White balance tests used ISO 200. On Rear
+the test also selected Auto after each extreme. X6 returned to R/B
+1.14 and 1.15. X5 gave 1.10 and 0.64 in the very dark scene, so no
+claim of stable Auto convergence there.
+
+In Auto exposure, setting EV to 0 → −0.3 → +0.3 → 0 yielded
+brightness 93.80 → 90.08 → 98.07 → 93.11 on X6 Front and
+88.49 → 83.31 → 92.46 → 87.80 on Rear. X5 reported the selected
+compensation but its image response was inconclusive in low light.

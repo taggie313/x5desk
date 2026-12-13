@@ -1164,7 +1164,7 @@ impl Capture {
                 && let Some(reading) = self
                     .feed
                     .as_ref()
-                    .and_then(|f| f.lock().unwrap().exposure())
+                    .and_then(|f| f.lock().unwrap().exposure(rear_freeframe_4k30(&s)))
                 && let Some(label) = live_exposure(&s, reading)
             {
                 ui.label(label);
@@ -2031,6 +2031,16 @@ struct Row {
     ok: bool,
 }
 
+fn rear_freeframe_4k30(s: &St) -> bool {
+    s.x6 && s.o.firmware == "v1.4.165"
+        && !s.both
+        && s.o.lens() == pb::Lens::Rear
+        && s.mode.as_deref() == Some("VIDEO_SUPER")
+        && s.po.resolution == 24
+        && s.po.fov == 14
+        && s.po.horizon == 1
+}
+
 fn live_exposure(s: &St, reading: link::telemetry::Reading) -> Option<String> {
     use link::telemetry::Reading::*;
     let x6 = s.x6 && s.o.firmware == "v1.4.165";
@@ -2050,7 +2060,23 @@ fn live_exposure(s: &St, reading: link::telemetry::Reading) -> Option<String> {
             "{}\nA  {a:.2} ms    B  {b:.2} ms",
             t("Live shutter")
         )),
-        X5Shutter(ms) if x5 => Some(format!("{}  {ms:.2} ms", t("Live shutter"))),
+        X6Rear(a) if rear_freeframe_4k30(s) => Some(format!(
+            "{}  {:.2} ms   ISO {}",
+            t("Live exposure"),
+            a.ms,
+            a.iso
+        )),
+        X5Shutter(ms)
+            if x5
+                || (s.x5_usb
+                    && !s.both
+                    && s.o.firmware == "v1.14.21"
+                    && s.mode.as_deref() == Some("VIDEO_SUPER")
+                    && s.po.resolution == 24
+                    && matches!(s.o.lens(), pb::Lens::Front | pb::Lens::Rear)) =>
+        {
+            Some(format!("{}  {ms:.2} ms", t("Live shutter")))
+        }
         X6Shutter(ms) if x6 && (normal || s.mode.as_deref() == Some("VIDEO_SUPER")) => {
             Some(format!("{}  {ms:.2} ms", t("Live shutter")))
         }

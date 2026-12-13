@@ -2691,8 +2691,19 @@ fn live_exposure_follows_camera_and_mode() {
     s.mode = Some("VIDEO_SUPER".into());
     assert!(live_exposure(&s, X6Shutter(10.)).is_some());
     assert_eq!(live_exposure(&s, X5Shutter(10.)), None);
+    let rear = X6Rear(Sample { ms: 10., iso: 400 });
+    s.o.lens = pb::Lens::Rear as i32;
+    s.po.resolution = 24;
+    s.po.fov = 14;
+    s.po.horizon = 1;
+    assert!(live_exposure(&s, rear).unwrap().contains("ISO 400"));
+    assert_eq!(live_exposure(&s, pair), None);
+    s.o.lens = pb::Lens::Front as i32;
+    assert_eq!(live_exposure(&s, rear), None);
+    s.o.firmware = "v1.14.21".into();
     s.x6 = false;
     s.x5_usb = true;
+    assert!(live_exposure(&s, X5Shutter(10.)).is_some());
     s.both = true;
     s.mode = Some("VIDEO_PURE".into());
     assert_eq!(live_exposure(&s, pair), None);
@@ -2744,6 +2755,7 @@ fn captured_preview_packets_match_api_examples() {
         }
         let (model, ms, iso) = match f.preview_exposure().unwrap() {
             X5Shutter(a) => ("X5", vec![a], Value::Null),
+            X6Rear(_) => unreachable!("requires two packets"),
             X6Shutter(a) => ("X6", vec![a], Value::Null),
             X5Pair { ms, words } => ("X5", ms.to_vec(), json!(words)),
             X6Pair([a, b]) => ("X6", vec![a.ms, b.ms], json!([a.iso, b.iso])),

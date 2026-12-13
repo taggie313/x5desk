@@ -805,9 +805,14 @@ impl Feed {
         n
     }
 
-    pub fn exposure(&self) -> Option<link::telemetry::Reading> {
+    pub fn exposure(&self, rear_freeframe_4k30: bool) -> Option<link::telemetry::Reading> {
         let h = self.h.lock().unwrap();
-        h.exposures.at(h.held?.ts)
+        let ts = h.held?.ts;
+        if self.single {
+            h.exposures.single_at(ts, rear_freeframe_4k30)
+        } else {
+            h.exposures.at(ts)
+        }
     }
 
     pub fn ready(&self) -> bool {

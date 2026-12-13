@@ -322,6 +322,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     };
     use pb::{Param as P, Profile as F};
     let mut supports_mark = false;
+    let mut rear_freeframe_4k30 = false;
     if let Some(p) = photo {
         println!(
             "READY {} photo timer={} res={} files={}",
@@ -339,21 +340,26 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             R::Super => F::VideoSuper,
             _ => F::VideoNormal,
         };
-        let params = c
-            .params(
-                &[
-                    P::Resolution,
-                    P::ColorMode,
-                    P::Hdr,
-                    P::Bitrate,
-                    P::LensExposure,
-                    P::Log,
-                    P::VideoExposure,
-                ],
-                profile,
-            )
-            .wait()?;
+        let mut keys = vec![
+            P::Resolution,
+            P::ColorMode,
+            P::Hdr,
+            P::Bitrate,
+            P::LensExposure,
+            P::Log,
+            P::VideoExposure,
+        ];
+        if mode == R::Super {
+            keys.extend([P::Fov, P::Horizon]);
+        }
+        let params = c.params(&keys, profile).wait()?;
         let p = params.params.ok_or("no params")?;
+        rear_freeframe_4k30 = c.is_x6()
+            && mode == R::Super
+            && o.lens() == pb::Lens::Rear
+            && p.resolution == 24
+            && p.fov == 14
+            && p.horizon == 1;
         supports_mark = matches!(
             (c.is_x6(), o.lens(), mode, p.resolution),
             (true, pb::Lens::Front, R::Super, 418) | (false, pb::Lens::Both, R::Pure, 167)
@@ -564,11 +570,14 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                     packets.len() - matched
                 );
             }
-            if let Some((ts, value)) = video
-                .iter()
-                .rev()
-                .find_map(|&t| history.at(t).map(|v| (t, v)))
-            {
+            if let Some((ts, value)) = video.iter().rev().find_map(|&t| {
+                let reading = if o.lens() == pb::Lens::Both {
+                    history.at(t)
+                } else {
+                    history.single_at(t, rear_freeframe_4k30)
+                };
+                reading.map(|v| (t, v))
+            }) {
                 println!("LIVE ts_ms={ts} {value:?}");
             }
             let span = times.last().unwrap().duration_since(times[0]).as_secs_f64();

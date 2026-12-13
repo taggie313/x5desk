@@ -19,6 +19,8 @@ pub enum Reading {
     },
     X6Shutter(f64),
     X6Pair([Exposure; 2]),
+    /// Rear FreeFrame 4K30 only. Channel A corroborated by same-frame 0x40.
+    X6Rear(Exposure),
 }
 
 fn valid(ms: f64) -> bool {
@@ -143,6 +145,32 @@ impl History {
         }
         self.0.push_back((f.ts, f.at, value));
     }
+    /// Single-lens video needs the shutter packet even if a dual packet
+    /// is present. Its unused second channel can repeat an old exposure.
+    pub fn single_at(&self, ts: u64, rear_freeframe_4k30: bool) -> Option<Reading> {
+        let mut shutter = None;
+        let mut channel = None;
+        for &(t, when, r) in self.0.iter().rev() {
+            if ts != t || when.elapsed() > std::time::Duration::from_millis(500) {
+                continue;
+            }
+            match r {
+                Reading::X5Shutter(_) => return Some(r),
+                Reading::X6Shutter(_) if shutter.is_none() => shutter = Some(r),
+                Reading::X6Pair([a, _]) if rear_freeframe_4k30 && channel.is_none() => {
+                    channel = Some(a)
+                }
+                _ => {}
+            }
+        }
+        if let (Some(Reading::X6Shutter(ms)), Some(a)) = (shutter, channel)
+            && (ms - a.ms).abs() <= 0.001
+        {
+            return Some(Reading::X6Rear(a));
+        }
+        shutter
+    }
+
     pub fn at(&self, ts: u64) -> Option<Reading> {
         let mut found = None;
         for &(t, when, r) in self.0.iter().rev() {
@@ -189,6 +217,33 @@ mod tests {
         f.at -= std::time::Duration::from_secs(1);
         h.push(&f);
         assert_eq!(h.at(f.ts), None);
+    }
+
+    #[test]
+    fn rear_requires_independent_shutter_confirmation() {
+        let mut h = History::default();
+        let at = std::time::Instant::now();
+        let a = Exposure { ms: 10., iso: 400 };
+        let b = Exposure {
+            ms: 33.048,
+            iso: 173,
+        };
+        let pair = Reading::X6Pair([a, b]);
+        h.0.push_back((10, at, pair));
+        assert_eq!(h.single_at(10, true), None);
+        h.0.push_back((11, at, Reading::X6Shutter(10.)));
+        assert_eq!(h.single_at(11, true), Some(Reading::X6Shutter(10.)));
+        h.0.push_back((10, at, Reading::X6Shutter(10.)));
+        assert_eq!(h.single_at(10, true), Some(Reading::X6Rear(a)));
+        assert_eq!(h.single_at(10, false), Some(Reading::X6Shutter(10.)));
+        h.0.push_back((11, at, pair));
+        assert_eq!(h.single_at(11, true), Some(Reading::X6Rear(a)));
+        h.0.push_back((12, at, Reading::X6Shutter(33.048)));
+        h.0.push_back((12, at, pair));
+        assert_eq!(h.single_at(12, true), Some(Reading::X6Shutter(33.048)));
+        h.0.push_back((13, at - std::time::Duration::from_secs(1), pair));
+        h.0.push_back((13, at, Reading::X6Shutter(10.)));
+        assert_eq!(h.single_at(13, true), Some(Reading::X6Shutter(10.)));
     }
 
     #[test]
