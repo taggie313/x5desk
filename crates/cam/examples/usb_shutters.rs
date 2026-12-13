@@ -56,19 +56,24 @@ fn check(c: &Camera, model: &str) -> Result<()> {
     }
     for u in paths.iter().rev().take(30) {
         idle()?;
-        let m = media::insv::Meta::parse(&c.file_extra(u, 1).wait()?);
-        if m.camera != model || !matches!(m.stream, 3 | 4) || m.frames == 0 || m.frames > 1800 {
+        let raw = match c.file_extra(u, 1).wait() {
+            Ok(bytes) => bytes,
+            Err(link::Error::Status(500, _)) if c.is_x5_usb() => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let m = media::insv::Meta::parse(&raw);
+        if m.camera != model
+            || if c.is_x6() {
+                !matches!(m.stream, 3 | 4) || m.frames == 0 || m.frames > 1800
+            } else {
+                m.stream != 4 || !(1000..=60000).contains(&m.duration_ms)
+            }
+        {
             continue;
         }
-        let pair = cam::shutter::camera(c, u)?;
-        println!(
-            "sample {}: {} frames, sensor 0 {:.4} ms, sensor 1 {:.4} ms",
-            count + 1,
-            m.frames,
-            pair[0],
-            pair[1]
-        );
+        let reading = cam::shutter::camera(c, u)?;
         count += 1;
+        println!("sample {count} (ms) {reading:?}");
         if count == 4 {
             break;
         }

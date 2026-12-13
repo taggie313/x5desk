@@ -54,6 +54,13 @@ paired recordings, measurement method and scope.
 - Read remote settings 49 and 50 independently of file metadata. LIST_ENTRIES metadata and trailer record 1 both include guard code 68 on tested X6 originals. Check model field 2 before interpreting the code. Native InstaFrame target selection remains unverified.
 - For measurements, limitations and reproduction steps see [X6 bench results](x6-protocol.md#x6-bench-results-2026-12-13).
 
+### X5 sensor shutter times
+
+On X5 v1.14.21, read records 1, 4 and optionally 12. The Library displays
+the median for the first nominal second of stream 4 clips. A missing
+second sensor reading stays unavailable. See [X5 shutter measurements](x5-11421.md#recorded-shutter-times)
+for alignment rules and USB validation.
+
 ### X6 sensor shutter times
 
 For an unambiguous dual-track INSV, read trailer records 1, 4 and 12 via
@@ -95,5 +102,4 @@ The sample uses up to four existing short dual-track originals among the
 last 30 INSV paths in lexical order. No file names or serial numbers are
 printed. No recording, mode change or clock sync is requested. A successful
 run ends with an idle camera and unchanged mode and storage readings.
-The X5 v1.14.21 path is experimental. The X6 v1.4.165 path was verified
-with four originals.
+Verified on X5 v1.14.21 and X6 v1.4.165 with four originals per host.

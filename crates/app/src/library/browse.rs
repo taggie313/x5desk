@@ -99,7 +99,7 @@ pub struct Tr {
     codec: u32,
     x6_guard: Option<u32>,
     video_mbps: Option<f64>,
-    sensor_shutter_ms: Option<[f64; 2]>,
+    sensor_shutter_ms: Option<cam::shutter::Reading>,
 }
 
 /// A local file: its size and modification time (a change reads it again), its trailer if it has one.
@@ -2395,7 +2395,23 @@ impl Library {
             let (uri, pair) = cam.info.shutters.as_ref()?;
             (uri == item.uris.first()?).then_some(*pair)
         });
-        if let Some([a, b]) = pair {
+        use cam::shutter::Reading;
+        if let Some(Reading::FirstSecond {
+            primary_ms,
+            secondary_ms,
+        }) = pair
+        {
+            rows.push((
+                "Median shutter · sensor 0 · first second",
+                format!("{primary_ms:.2} ms"),
+            ));
+            if let Some(ms) = secondary_ms {
+                rows.push((
+                    "Median shutter · sensor 1 · first second",
+                    format!("{ms:.2} ms"),
+                ));
+            }
+        } else if let Some(Reading::Clip([a, b])) = pair {
             rows.push(("Median shutter · sensor 0", format!("{a:.2} ms")));
             rows.push(("Median shutter · sensor 1", format!("{b:.2} ms")));
         }

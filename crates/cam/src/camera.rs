@@ -84,7 +84,7 @@ pub struct Info {
     pub remote_version: Option<String>,
     /// Read-only, separate from the download queue. Paths may overlap across volumes.
     pub inventory: Option<(pb::Volume, Arc<Vec<String>>)>,
-    pub shutters: Option<(String, [f64; 2])>,
+    pub shutters: Option<(String, crate::shutter::Reading)>,
     /// SSID and password of the camera's access point
     pub wifi: Option<(String, String)>,
     /// camera clock minus the computer's, s
@@ -105,10 +105,13 @@ pub struct Info {
 impl Info {
     pub fn can_read_shutters(&self, item: &Item) -> bool {
         self.src.is_none()
-            && self
-                .id
-                .as_ref()
-                .is_some_and(|id| id.model == "Insta360 X6" && id.firmware == "v1.4.165")
+            && !self.net
+            && self.id.as_ref().is_some_and(|id| {
+                matches!(
+                    (id.model.as_str(), id.firmware.as_str()),
+                    ("Insta360 X6", "v1.4.165") | ("Insta360 X5", "v1.14.21")
+                )
+            })
             && item
                 .uris
                 .first()
@@ -644,7 +647,7 @@ impl W {
                 }
             }
             Cmd::ReadShutters(key, uri) => {
-                let Some(c) = self.cam.clone().filter(|c| c.is_x6()) else {
+                let Some(c) = self.cam.clone().filter(|c| c.is_x6() || c.is_x5_usb()) else {
                     return;
                 };
                 if self.info.src.is_some()

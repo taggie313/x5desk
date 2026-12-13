@@ -602,7 +602,9 @@ fn x6_original_metadata() {
     );
     if let Ok(values) = std::env::var("X6_EXPECT_SHUTTER_MS") {
         let (a, b) = values.split_once(',').unwrap();
-        let [x, y] = tr.sensor_shutter_ms.unwrap();
+        let Some(cam::shutter::Reading::Clip([x, y])) = tr.sensor_shutter_ms else {
+            panic!("expected full X6 clip")
+        };
         assert!((x - a.parse::<f64>().unwrap()).abs() < 0.01);
         assert!((y - b.parse::<f64>().unwrap()).abs() < 0.01);
     }
