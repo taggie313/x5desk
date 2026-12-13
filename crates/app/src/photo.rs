@@ -144,42 +144,12 @@ pub fn texture(g: &Gpu, cx: &Ctx, p: &Path) -> Loaded {
         && h >= 8
         && let Ok(t) = media::insv::Trailer::open(p)
         && t.meta.category == 2
-        && let Ok(cal) = stitch::Calib::parse(&t.meta.calib)
+        && let Ok(cal) = export::recorded_calibration(&t.meta)
     {
-        let cal = photo_calibration(&t.meta, cal);
         let out = stitch_photo(g, cx, &src, &t, &cal)?;
         return Ok((out, None));
     }
     Ok((src, flat(p, w, h)))
-}
-
-/// Empirical premium-guard correction for X6 dual-fisheye stills.
-/// The v6 string is shared with bare glass. Keep video and other lenses
-/// on their source calibration. See docs/x6-footage.md for measurements.
-fn photo_calibration(m: &media::insv::Meta, mut cal: stitch::Calib) -> stitch::Calib {
-    if m.camera == "Insta360 X6"
-        && m.firmware == "v1.4.165"
-        && m.category == 2
-        && m.guard_code == Some(5)
-        && cal.version == 6
-        && cal.side == 7744.
-        && cal.lens_type == 193
-        && cal
-            .lens
-            .iter()
-            .all(|l| matches!(&l.model, stitch::Model::Omni { d, .. } if d.len() == 13))
-    {
-        for lens in &mut cal.lens {
-            if let stitch::Model::Omni { fx, fy, d, .. } = &mut lens.model {
-                *fx *= 1.018;
-                *fy *= 1.018;
-                d[0] += 0.056;
-            }
-        }
-        // Keep the projected mask inside the original image circle.
-        cal.fov = 192.;
-    }
-    cal
 }
 
 fn stitch_photo(
@@ -406,66 +376,4 @@ impl Photo {
             }
         });
     }
-}
-
-#[test]
-fn premium_guard_only_affects_qualified_x6_stills() {
-    use stitch::{Calib, Lens, Model};
-    let mut d = vec![0.; 13];
-    d[..4].copy_from_slice(&[1.28638, -0.96828, 1.74476, 10.86609]);
-    let lens = Lens {
-        cx: 3872.,
-        cy: 3872.,
-        rot: glam::DMat3::IDENTITY.to_cols_array_2d(),
-        model: Model::Omni {
-            xi: 2.45543,
-            fx: 7228.,
-            fy: 7228.,
-            d,
-        },
-    };
-    let source = Calib {
-        version: 6,
-        lens_type: 193,
-        side: 7744.,
-        fov: 200.,
-        lens: [lens.clone(), lens],
-    };
-    let m = media::insv::Meta {
-        camera: "Insta360 X6".into(),
-        firmware: "v1.4.165".into(),
-        category: 2,
-        guard_code: Some(5),
-        ..Default::default()
-    };
-    let corrected = photo_calibration(&m, source.clone());
-    let at = |c: &Calib, i, deg: f64| {
-        let t = deg.to_radians();
-        c.project(i, [t.sin(), 0., t.cos()])[0]
-    };
-    for i in 0..2 {
-        assert_eq!(at(&corrected, i, 0.), at(&source, i, 0.));
-        assert!((at(&corrected, i, 55.) - at(&source, i, 56.15)).abs() < 5.);
-        assert!((at(&corrected, i, 75.) - at(&source, i, 76.79)).abs() < 5.);
-        assert!(at(&corrected, i, corrected.fov / 2.) <= at(&source, i, source.fov / 2.));
-        assert!((1..=96).all(|x| at(&corrected, i, x as f64) > at(&corrected, i, x as f64 - 1.)));
-    }
-    let unchanged = |edit: &dyn Fn(&mut media::insv::Meta, &mut Calib)| {
-        let (mut meta, mut raw) = (m.clone(), source.clone());
-        edit(&mut meta, &mut raw);
-        let other = photo_calibration(&meta, raw.clone());
-        assert_eq!(other.fov, raw.fov);
-        for i in 0..2 {
-            assert_eq!(at(&other, i, 80.), at(&raw, i, 80.));
-        }
-    };
-    for code in [None, Some(0), Some(1), Some(6)] {
-        unchanged(&|m, _| m.guard_code = code);
-    }
-    unchanged(&|m, _| m.firmware.clear());
-    unchanged(&|m, _| m.camera = "Insta360 X5".into());
-    unchanged(&|m, _| m.category = 6);
-    unchanged(&|_, c| c.side = 5376.);
-    unchanged(&|_, c| c.version = 3);
-    unchanged(&|_, c| c.lens_type = 113);
 }

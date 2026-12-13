@@ -62,7 +62,7 @@ the seam. The test also decoded a full-size GPano export and a 960 × 540 flat v
 
 ## Repeat the X6 checks
 
-Set `X6_SAMPLES` to a folder containing the original 8K50 `.insv` files and their 25 fps `.lrv` companions.
+Set `X6_SAMPLES` to a folder containing the original 4K30, 8K30 or 8K50 `.insv` files and their `.lrv` companions.
 Use clips with detail for feature matching. The album check also accepts the sample `.insp` photo.
 
 ```sh
@@ -72,7 +72,7 @@ cargo test -p app x6_ -- --nocapture
 cargo test -p link usb_modes
 ```
 
-The player test compares horizon-locked panoramas at 0.4 s (main frame 20 and proxy frame 10, counting from zero).
+The player test compares horizon-locked panoramas at 0.4 s (frames 20 and 10 for 50/25 fps, both frame 12 for 30 fps, counting from zero).
 On macOS the two pairs above differed by 0.101° and 0.093° in fitted rotation. This checks proxy alignment at one
 instant, not absolute calibration or guard correction.
 
@@ -101,8 +101,8 @@ directly from USB album metadata or an original on a mounted card.
 On 2026-12-13 the viewer and panorama exporter gained a correction for
 dual-fisheye stills with all of the following metadata. Require X6 model,
 firmware v1.4.165, category 2, guard field 68 equal to 5, lens type 193
-and v6 calibration with a 7744-pixel side. Keep other files unchanged,
-including video, proxies, in-camera panoramas and missing guard tags.
+and v6 calibration with a 7744-pixel side. Leave in-camera panoramas and files without guard tags unchanged.
+Video has separate eligibility checks below.
 
 The camera thumbnails have different initial headings even on one camera.
 Align longitude separately for each image. Do not bake a constant heading
@@ -150,3 +150,35 @@ To check an original locally, set `X5DESK_INSP` to its path and run
 `cargo test -p app --bin x5desk export::tests::real_insp -- --nocapture`.
 Check for the viewer dimensions and comparison line in the output.
 The same test verifies full-resolution export and a 960 × 540 view.
+
+## Premium guards on recorded video
+
+On 2026-12-13 the same still-photo coefficients were tested without
+refitting on five X6 videos. The player, effects and export read the
+original's metadata through `export::recorded_calibration`. This also
+covers playback from an LRV paired with its original. Live USB preview
+continues to use the camera calibration directly.
+
+The video path requires X6, category 2, stream 4, crop 7680, guard code
+5, v6 lens type 193, side 7744 and two 13-coefficient Omni models.
+The supported firmware and nominal rates are the guarded rows below.
+4K and 8K store 1920 and 3840 square pixels per eye respectively.
+
+Median angular error of matched features against the embedded panorama
+after fitting a rigid rotation, in degrees. Compare at frame 149 for
+the older clips with 3000 ms trim and at frame 0 for the newer clips.
+
+| Firmware | Mode | Guards | Original | Forced correction | Enabled |
+|---|---|---|---:|---:|---|
+| v1.3.59 | 8K50 | Premium | 0.941 | 0.292 | Yes |
+| v1.3.59 | 8K50 | Bare | 0.277 | 1.000 | No |
+| v1.4.165 | 4K30 | Premium | 1.091 | 0.295 | Yes |
+| v1.4.165 | 8K30 | Premium | 1.081 | 0.300 | Yes |
+| v1.4.165 | 8K50 | Premium | 1.096 | 0.298 | Yes |
+
+Playback matched the four corrected reference renders and the unchanged
+bare render byte for byte at 2048 × 1024. Fitted rotation between player
+and JPEG panorama grab was 0.087–0.090°. At 0.4 s, main and proxy differed
+by 0.045–0.101° across these five clips. These checks cover one camera
+and selected frames. They cannot establish absolute optical accuracy or
+predict seam quality with nearby moving subjects.

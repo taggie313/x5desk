@@ -778,8 +778,8 @@ fn seam_cost() {
     }
 }
 
-/// X6_SAMPLES: original 8K50 recordings with their 25 fps proxies. Compare the player's
-/// stabilised panoramas at the same instant, two main frames per proxy frame.
+/// X6_SAMPLES: compare stabilised 4K30, 8K30 or 8K50 originals and their
+/// proxies at the same instant. Only the 50 fps clips halve the proxy rate.
 #[test]
 fn x6_proxy() {
     let Some(dir) = std::env::var_os("X6_SAMPLES") else {
@@ -797,17 +797,23 @@ fn x6_proxy() {
         assert_eq!(m.camera, "Insta360 X6");
         let work = cam::work::pair(&path);
         let proxy = work.lrv.expect("matching X6 proxy");
-        let main = r.src(&work.main, &m, 3840.0, 20);
-        let low = r.src(&[proxy], &m, main.fr.w as f32, 10);
-        assert_eq!((main.fr.w, low.fr.w), (3840, 1024));
+        let side = m.dimension[0];
+        let (k, proxy_k) = match m.fps.round() as u32 {
+            50 => (20, 10),
+            30 => (12, 12),
+            fps => panic!("unexpected X6 frame rate {fps}"),
+        };
+        let main = r.src(&work.main, &m, side as f32, k);
+        let low = r.src(&[proxy], &m, main.fr.w as f32, proxy_k);
+        assert_eq!((main.fr.w, low.fr.w), (side, 1024));
         let st = r.stab(&path, &main, &m, Some(Lock::Horizon));
-        let shot = |s: &Src, k| {
-            let p = r.next(s, k);
-            assert_eq!(st.frame(p.t, s.v.times[0], s.ff), 20);
+        let shot = |s: &Src, index| {
+            let p = r.next(s, index);
+            assert_eq!(st.frame(p.t, s.v.times[0], s.ff), k);
             let pose = st.pose(p.t, s.v.times[0], s.ff);
             vis::Pano::rgba(&r.shot(s, &p, &pose, &t, true), 1024, 512)
         };
-        let (a, b) = (shot(&main, 20), shot(&low, 10));
+        let (a, b) = (shot(&main, k), shot(&low, proxy_k));
         let (rotation, _) = turn(&a, &b, &mut vec![]).expect("matching panorama features");
         let angle = rotation.length().to_degrees();
         eprintln!("X6 main vs proxy: {angle:.3}°");
