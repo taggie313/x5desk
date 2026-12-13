@@ -81,7 +81,24 @@ class Timing(unittest.TestCase):
                 tool["main"]()
         self.assertEqual(commands, [])
 
+    def test_bad_duration_before_usb(self):
+        for action, value in [("preview", "12"), ("photo", "12"), ("record", "6"),
+                              ("record", "61"), ("record", "7.5")]:
+            with patch("sys.argv", ["dual-camera.py", action, "--seconds", value,
+                                    "--x5", "a", "--x6", "b"]), patch("subprocess.Popen") as start, \
+                 patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                tool["main"]()
+            start.assert_not_called()
+
     def test_no_commit_if_other_worker_fails(self):
+        self.record_pair("ARMED", "", None, False)
+
+    def test_both_hosts_must_echo_duration(self):
+        for other in ("ARMED", "ARMED seconds=11", "ARMED seconds=12"):
+            self.record_pair("ARMED seconds=12", other, 12, other == "ARMED seconds=12")
+        self.record_pair("ARMED", "ARMED", None, True)
+
+    def record_pair(self, first, second, seconds, success):
         class Worker:
             def __init__(self, response):
                 self.stdout = io.StringIO(response)
@@ -91,17 +108,24 @@ class Timing(unittest.TestCase):
             def wait(self):
                 return 0
 
-        workers = [Worker("ARMED\n"), Worker("")]
+        workers = [Worker(reply + "\n" + clip(1000) if reply else "") for reply in (first, second)]
+        argv = ["dual-camera.py", "record", "--x5", "a", "--x6", "b"]
+        if seconds:
+            argv += ["--seconds", str(seconds)]
         def send(worker, msg):
             worker.sent.append(msg)
 
         with patch.dict(tool["main"].__globals__, send=send, prepare=lambda _: ("READY", 1, 0)), \
-             patch("sys.argv", ["dual-camera.py", "record", "--x5", "a", "--x6", "b"]), \
+             patch("sys.argv", argv), \
              patch("subprocess.Popen", side_effect=workers), patch("builtins.print"):
-            with self.assertRaisesRegex(SystemExit, "could not arm"):
+            if success:
                 tool["main"]()
+            else:
+                with self.assertRaisesRegex(SystemExit, "could not arm"):
+                    tool["main"]()
         for w in workers:
-            self.assertNotIn("go", w.sent)
+            self.assertEqual(w.sent[0].split()[2:], [str(seconds)] if seconds else [])
+            self.assertEqual(w.sent[1:], ["go"] if success else [])
 
 
 if __name__ == "__main__":

@@ -107,7 +107,14 @@ def main():
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
+    parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     args = parser.parse_args()
+    suffix, armed = "", "ARMED"
+    if args.seconds is not None:
+        if args.action != "record" or not 7 <= args.seconds <= 60:
+            parser.error("--seconds requires record and a value from 7 to 60")
+        suffix = f" {args.seconds}"
+        armed = f"ARMED seconds={args.seconds}"
     if abs(args.x5_delay_us) > 1000000:
         parser.error("delay exceeds one second")
     processes = {}
@@ -127,9 +134,9 @@ def main():
             print(model, ready, "min_rtt_us", rtt, flush=True)
             delay = args.x5_delay_us if model == "x5" else 0
             print(model, "delay_us", delay, flush=True)
-            send(processes[model], f"{args.action} {target + offset + delay}")
+            send(processes[model], f"{args.action} {target + offset + delay}{suffix}")
         for proc in processes.values():
-            if proc.stdout.readline().strip() != "ARMED":
+            if proc.stdout.readline().strip() != armed:
                 raise RuntimeError("One host could not arm. Pair cancelled.")
         if target + min(0, args.x5_delay_us) - now() < 100000:
             raise RuntimeError("Insufficient scheduling lead. Pair cancelled.")

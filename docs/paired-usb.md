@@ -24,7 +24,15 @@ python3 tools/dual-camera.py record \
 ```
 
 Preview collects about six seconds of packet statistics. Record schedules
-a seven-second start-to-stop interval in the active video modes. Tested
+a seven-second start-to-stop interval in the active video modes by default.
+Use `record --seconds 12` to request a longer interval. Both workers
+must echo the requested number of seconds before either receives go.
+An older worker responding with just ARMED cancels an explicit request.
+Omit the option to retain the original handshake. The current test tool
+accepts whole seconds from 7 to 60. Only 7 and 12 have hardware results.
+The saved clips are shorter because the camera takes time to start.
+
+Tested
 combinations were X5 360 PureVideo with X6 Front FreeFrame and both in
 360 standard Video. InstaFrame supports preview statistics only.
 Each recording leaves the original and proxy on the camera. Optional
@@ -120,6 +128,13 @@ In a twelfth take, X5 PureVideo had two tracks with 161 frames each at
 30000/1001 fps. X6 FreeFrame had 140 frames at 25 fps. X5 started an
 estimated 37,151 µs later. Keeping X5 frame 0 and X6 frame 1 leaves an
 estimated −2,849 µs offset. No original was trimmed or transcoded.
+
+Take 13 used `--seconds 12` with the same modes and no delay. Both
+cameras reported idle and kept their modes. X5 stored 310 frames per
+eye (10.344 s), X6 stored 266 (10.640 s). Estimated overlap was
+10.343 s. X5 started 78,401 µs later. Keeping X5 frame 0 and X6 frame
+2 gives a residual estimate of −1,599 µs. The two starts were issued
+411 and 1,047 µs late respectively. These are host scheduling errors.
 
 ## Measured behavior
 

@@ -16,6 +16,40 @@ fn check(ok: bool, msg: &str) -> Result<()> {
         Err(msg.to_owned().into())
     }
 }
+// An explicit interval must be echoed before the coordinator sends go.
+// Preserve the two-word request and bare ARMED response for older clients.
+fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
+    let Some(seconds) = seconds else {
+        return Ok((7_000_000, "ARMED".into()));
+    };
+    let n = seconds.parse::<u64>()?;
+    check(
+        action == "record" && (7..=60).contains(&n),
+        "invalid duration",
+    )?;
+    Ok((n * 1_000_000, format!("ARMED seconds={n}")))
+}
+
+#[test]
+fn bounded_recording_interval() {
+    assert_eq!(
+        interval("record", None).unwrap(),
+        (7_000_000, "ARMED".into())
+    );
+    for n in [7, 12, 60] {
+        assert_eq!(
+            interval("record", Some(&n.to_string())).unwrap(),
+            (n * 1_000_000, format!("ARMED seconds={n}"))
+        );
+    }
+    for value in ["0", "6", "61", "-1", "12.5", "18446744073709551615"] {
+        assert!(interval("record", Some(value)).is_err());
+    }
+    for action in ["preview", "photo"] {
+        assert!(interval(action, Some("12")).is_err());
+    }
+}
+
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms))
 }
@@ -273,6 +307,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let mut args = line.split_whitespace();
         let action = args.next().ok_or("action")?;
         let at = args.next().ok_or("deadline")?.parse::<u64>()?;
+        let (duration_us, armed) = interval(action, args.next())?;
+        check(args.next().is_none(), "unexpected arguments")?;
         let gimbal = matches!(video, Some((R::Gimbal, _)));
         if let Some(p) = photo {
             check(
@@ -311,7 +347,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             (100_000..=8_000_000).contains(&at.saturating_sub(us())),
             "deadline missed",
         )?;
-        println!("ARMED");
+        println!("{armed}");
         io::stdout().flush()?;
         if lines.next().transpose()?.as_deref() != Some("go") {
             return Err("cancelled".into());
@@ -449,7 +485,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let ack_at = us();
         wait(at + 3_000_000);
         let active = c.capture_status().wait();
-        wait(at + 7_000_000);
+        wait(at + duration_us);
         let stop = us();
         let mut file = if ack.is_ok() || active.as_ref().is_ok_and(|s| s.state == state as i32) {
             c.stop_capture(mode).wait()
@@ -482,8 +518,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             "TIMING start={} ack={} stop={} stop_ack={} active={:?} idle={}",
             start - at,
             ack_at - at,
-            stop - at - 7_000_000,
-            stop_ack - at - 7_000_000,
+            stop - at - duration_us,
+            stop_ack - at - duration_us,
             active.as_ref().map(|s| s.state),
             after.state == 0
         );
