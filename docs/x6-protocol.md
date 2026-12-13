@@ -900,6 +900,13 @@ establish whether tone mapping took place. Dolby Vision is a separate control.
 | 167 | 8K30 | 109.08 | 108.60 |
 | 402 | 8K50 | 169.70 | 169.56 |
 
+A second read using READ_EXTRA kind 1 compared every top-level field
+across the three off/on pairs. Fields 15, 16 and 74 were absent in all six.
+Only 7, 9, 24, 26, 36 and 213 changed in all three pairs. Fields 40, 71
+and 93 also changed in two pairs. None of these fields had one consistent
+off value and another consistent on value. All nine also varied between
+8K50 I-Log clips recorded with HDR kept off. Field 213 remains unidentified.
+
 Sum each video track's sample bytes × 8 divided by its media duration.
 Exclude audio, container and trailer. The Library shows this figure on local
 X6 originals. Run `python3 tools/check-x6-video.py CLIP...` with FFmpeg
@@ -963,3 +970,18 @@ Keep inventories separate. To validate internal retrieval, use the
 [storage shortcut](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/storage/internal-storage)
 to select internal, record one identifiable file and compare all three
 listings. Check for colliding paths before testing a URI-only download.
+
+### Cross-checking the active inventory
+
+With preview stopped and both volumes readable, run
+`cargo run --offline -p cam --example x6_storage`. This reads lists and
+trailer metadata without saving media or printing paths. It compares
+complete URI sets across volumes 0, 2 and 3 and checks one original per
+reported X6 guard code through READ_EXTRA kind 1, skipping ambiguous paths.
+The probe fails if the storage readings change during the comparison.
+
+On 2026-12-13, SD was active. Volumes 0 and 3 returned identical sets
+of 754 paths, while internal returned zero. LIST_ENTRIES reply field 2
+decoded as zero for all three requests. Keep the requested volume with
+the results. Guard codes 0 and 5 both matched their sampled originals.
+The empty internal inventory cannot establish how duplicate URIs resolve.

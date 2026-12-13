@@ -51,7 +51,7 @@ paired recordings, measurement method and scope.
 
 - Read 31, 35 and 63 before changing HDR preference. The new Normal 360 Video cases are 4K30 (0) and 8K30 (167) on v1.4.165 configuration 37. Keep 8K50 (402) support. A false protobuf bool may be omitted from the payload, so include key 63 explicitly. Read back and restore the prior value.
 - Treat missing bitrate field 32 as unavailable even if echoed. Neither recording hints nor preview requests controlled the saved bitrate in testing.
-- Read remote settings 49 and 50 independently of file metadata. Guard code 68 in a trailer describes the recording. Native InstaFrame target selection remains unverified.
+- Read remote settings 49 and 50 independently of file metadata. LIST_ENTRIES metadata and trailer record 1 both include guard code 68 on tested X6 originals. Check model field 2 before interpreting the code. Native InstaFrame target selection remains unverified.
 - For measurements, limitations and reproduction steps see [X6 bench results](x6-protocol.md#x6-bench-results-2026-12-13).
 
 ## Streams and media
