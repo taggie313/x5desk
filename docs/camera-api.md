@@ -74,3 +74,26 @@ Stop preview for X6 imports. Serialize transfers. Type 7 has u32 stream ID, u16 
 Run `python3 tools/camera-api.py OUTPUT_DIR` in the development checkout with Python 3.9+ and protoc. Open camera-api.html offline. Search for READ_SETTINGS, Param.35, RecordMode or a notification number. The separate protocol comparison includes unverified reference definitions. The recordings report and dated protocol notes document what was actually tested.
 
 Required Notice: Copyright 2026 Andreas Monitzer (https://github.com/anlumo/x5desk)
+
+## Two-host USB comparison
+
+Run the same read-only sample on two separate hosts. Use one command per
+host with the matching camera. Close other camera clients first.
+
+```sh
+cargo run --offline -p cam --example usb_shutters -- x5
+cargo run --offline -p cam --example usb_shutters -- x6
+```
+
+Build before switching USB modes. Each process waits up to five minutes
+for its own USB app interface, then checks identity, firmware eligibility,
+capture state and sensor selection. The X5 can fall back to disk mode if a
+client does not open promptly. Select Control with Android after the listener
+starts. A disk-mode event by itself does not indicate a control session.
+
+The sample uses up to four existing short dual-track originals among the
+last 30 INSV paths in lexical order. No file names or serial numbers are
+printed. No recording, mode change or clock sync is requested. A successful
+run ends with an idle camera and unchanged mode and storage readings.
+The X5 v1.14.21 path is experimental. The X6 v1.4.165 path was verified
+with four originals.

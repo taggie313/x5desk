@@ -1,11 +1,11 @@
-//! Recorded X6 shutter times in sensor order. Video track order can be reversed.
+//! Recorded dual-sensor shutter times in sensor order. Video track order can be reversed.
 use link::{Camera, Error, pb};
 use media::insv::{self, EXPOSURE, EXPOSURE1, Exposure, Meta, Trailer};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
-fn supported(m: &Meta) -> bool {
-    m.camera == "Insta360 X6"
+fn supported(m: &Meta, model: &str) -> bool {
+    m.camera == model
         && matches!(m.stream, 3 | 4)
         && m.frames > 0
         && m.frames as usize <= MAX_BYTES / 16
@@ -14,7 +14,7 @@ fn supported(m: &Meta) -> bool {
 
 /// Read only the two exposure records of a local dual-track original.
 pub fn local(t: &Trailer) -> Option<[f64; 2]> {
-    if !supported(&t.meta) {
+    if !supported(&t.meta, "Insta360 X6") {
         return None;
     }
     for kind in [EXPOSURE, EXPOSURE1] {
@@ -30,7 +30,7 @@ pub fn local(t: &Trailer) -> Option<[f64; 2]> {
 /// matching volume, with stable routing through the last metadata read.
 pub fn camera(c: &Camera, uri: &str) -> link::Result<[f64; 2]> {
     use pb::{Media::VideoPhoto, Setting::*, Volume};
-    if !c.is_x6() || !uri.to_ascii_lowercase().ends_with(".insv") {
+    if !(c.is_x6() || c.is_x5_usb()) || !uri.to_ascii_lowercase().ends_with(".insv") {
         return Err(Error::Changed);
     }
     let idle = || {
@@ -40,17 +40,30 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<[f64; 2]> {
             Err(Error::Busy)
         }
     };
-    let state = || c.settings(&[Model, Firmware, Storage, Storages]).wait();
+    let keys: &[_] = if c.is_x6() {
+        &[Model, Firmware, Storage, Storages]
+    } else {
+        &[Model, Firmware, Storage]
+    };
+    let state = || c.settings(keys).wait();
     idle()?;
     let before = state()?;
-    if before.model != "Insta360 X6" || before.firmware != "v1.4.165" {
-        return Err(Error::Changed);
-    }
+    let volumes: &[_] = if c.is_x6() {
+        if before.model != "Insta360 X6" || before.firmware != "v1.4.165" {
+            return Err(Error::Changed);
+        }
+        &[Volume::Camera, Volume::Internal, Volume::Sd]
+    } else {
+        if before.model != "Insta360 X5" || before.firmware != "v1.14.21" {
+            return Err(Error::Changed);
+        }
+        &[Volume::Camera]
+    };
     let active = before.storage.as_ref().ok_or(Error::Changed)?.volume;
-    if !matches!(Volume::try_from(active), Ok(Volume::Internal | Volume::Sd)) {
+    if c.is_x6() && !matches!(Volume::try_from(active), Ok(Volume::Internal | Volume::Sd)) {
         return Err(Error::Changed);
     }
-    for v in [Volume::Camera, Volume::Internal, Volume::Sd] {
+    for &v in volumes {
         idle()?;
         let found = c.files(VideoPhoto, v).wait()?.iter().any(|u| u == uri);
         if found != (v == Volume::Camera || v as i32 == active) {
@@ -59,7 +72,7 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<[f64; 2]> {
     }
     idle()?;
     let m = Meta::parse(&c.file_extra(uri, insv::METADATA.into()).wait()?);
-    if !supported(&m) {
+    if !supported(&m, &before.model) {
         return Err(Error::Desync);
     }
     let read = |k| -> link::Result<_> {
