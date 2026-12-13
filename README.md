@@ -249,6 +249,12 @@ The panel lists the values in the slot and shows changes with arrows. **Apply pr
 camera again and confirms each change by reading it back. If a change fails, earlier changes remain.
 Connecting a camera never applies a preset automatically.
 
+For the X6, select **Front** or **Rear**, standard Video at 4K30 and **Pro**
+with in-camera stitching off. Each lens has separate A and B slots. The
+camera carries exposure and white balance across a switch. Select the
+desired lens and apply its preset while idle. Presets leave the lens, rate
+and Normal/Pro selection unchanged.
+
 ## What it does
 
 - **Library and player.** One browser of the recordings and photos in your x5desk folder, exports and recent files, on

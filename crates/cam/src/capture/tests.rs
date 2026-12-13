@@ -2087,3 +2087,165 @@ fn x6_freeframe_cut_requires_observed_profile() {
     assert!(s.allowed("record_resolution").is_empty());
     assert_eq!(s.recording_lens(), None);
 }
+
+/// X6 standard 8K50 Video, both sensors, single-lens 4K30 in Normal.
+#[test]
+fn real_x6_lens_presets() {
+    if std::env::var("X6_LENS_PRESETS").as_deref() != Ok("1") {
+        return;
+    }
+    use VideoOption::Pro;
+    use pb::Lens::*;
+    let (c, _events) = Camera::x6_usb().wait().unwrap();
+    let (up, _rx) = mpsc::channel();
+    let mut w = W {
+        cam: None,
+        sid: 0,
+        st: St::default(),
+        up,
+        wake: Box::new(|| {}),
+        bad: false,
+        retry: None,
+    };
+    w.cmd(Cmd::Cam(1, Some(c.clone())));
+    let act = |w: &mut W, cmd| {
+        let result = w.act(cmd);
+        w.load();
+        eprintln!(
+            "{:?} {result:?} {:?}",
+            w.st.o.lens(),
+            w.st.preset().map(|p| p.values)
+        );
+        matches!(result, Out::Sent(_))
+    };
+    assert!(
+        w.st.o.lens() == Both
+            && w.st.po.resolution == 402
+            && w.st.cap == 0
+            && w.st.o.firmware == "v1.4.165"
+            && w.st.mode.as_deref() == Some("VIDEO_NORMAL")
+    );
+    let pano = w.st.po;
+    let stable = |p: pb::Params| pb::Params { time_left: 0, ..p };
+    let ok = (|| {
+        for (lens, wb, bias) in [(Rear, "5200", "0.3"), (Front, "5600", "-0.3")] {
+            if !act(&mut w, Cmd::Lens(1, lens))
+                || w.st.video_option(Pro(false)) != Some(Pro(false))
+                || w.st.preset().is_some()
+            {
+                return false;
+            }
+            let original = w.st.po;
+            let mut good = act(&mut w, Cmd::VideoOption(1, lens, Pro(false), Pro(true)));
+            if let Some(before) = w.st.preset() {
+                let mut target = before.values.clone();
+                for (k, v) in [
+                    ("white_balance", wb),
+                    ("exposure_bias", bias),
+                    ("video_iso_top_limit", "800"),
+                ] {
+                    target.insert(k.into(), v.into());
+                }
+                good &= act(&mut w, Cmd::Preset(1, before.clone(), target.clone()))
+                    && w.st.preset().is_some_and(|p| p.values == target);
+                if good && let Some(auto) = w.st.preset() {
+                    let manual = Values::from([
+                        ("exposure_program".into(), "MANUAL".into()),
+                        (
+                            "exposure_iso".into(),
+                            if lens == Rear { "400" } else { "200" }.into(),
+                        ),
+                        ("exposure_shutter_speed".into(), "1/100".into()),
+                        ("white_balance".into(), wb.into()),
+                    ]);
+                    good &= act(&mut w, Cmd::Preset(1, auto, manual.clone()))
+                        && w.st.preset().is_some_and(|p| p.values == manual);
+                }
+                if let Some(after) = w.st.preset() {
+                    good &= act(&mut w, Cmd::Preset(1, after, before.values.clone()))
+                        && w.st.preset() == Some(before);
+                }
+            } else {
+                good = false;
+            }
+            if w.st.video_option(Pro(true)) == Some(Pro(true)) {
+                good &= act(&mut w, Cmd::VideoOption(1, lens, Pro(true), Pro(false)));
+            }
+            eprintln!("restored {lens:?} {}", stable(original) == stable(w.st.po));
+            if !good || stable(original) != stable(w.st.po) {
+                return false;
+            }
+        }
+        true
+    })();
+    if w.st.o.lens() != Both {
+        act(&mut w, Cmd::Lens(1, Both));
+    }
+    let back = w.st.o.lens() == Both && w.st.cap == 0 && stable(pano) == stable(w.st.po);
+    eprintln!("panorama restored {back}");
+    c.close().wait().unwrap();
+    assert!(back && ok);
+}
+
+#[test]
+fn x6_single_slots_require_live_pro_settings() {
+    use pb::{Lens::*, Param as P};
+    let cf = Conf::parse(
+        37,
+        br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_NORMAL"],"VIDEO_NORMAL":{
+ "record_resolution":{"list":{"default":["3840_2160_30","3840_2160_25"]}},
+ "exposure_program":{"list":{"default":["AUTO","MANUAL"]}},
+ "white_balance":{"list":{"default":["0","5200"]}},
+ "exposure_bias":{"list":{"default":["0","0.3"]}},
+ "video_iso_top_limit":{"list":{"default":["800"]}}
+ }}}"#,
+    )
+    .unwrap();
+    let mut s = St {
+        x6: true,
+        mode: Some("VIDEO_NORMAL".into()),
+        vals: Some("VIDEO_NORMAL".into()),
+        conf: Some(Arc::new(cf)),
+        ..Default::default()
+    };
+    s.o.firmware = "v1.4.165".into();
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.po.exposure_control = Some(2);
+    s.po.video_exposure = Some(Default::default());
+    s.po.resolution = 24;
+    s.param_keys = [
+        P::VideoExposure,
+        P::Resolution,
+        P::ExposureControl,
+        P::Ev,
+        P::WhiteBalance,
+        P::IsoMax,
+    ]
+    .map(|p| p as i32)
+    .to_vec();
+    for lens in [Rear, Front] {
+        s.o.lens = lens as i32;
+        let preset = s.preset().unwrap();
+        assert_eq!(preset.lens, lens);
+        assert_eq!(
+            preset.values.keys().collect::<Vec<_>>(),
+            [
+                "exposure_bias",
+                "exposure_program",
+                "video_iso_top_limit",
+                "white_balance"
+            ]
+        );
+    }
+    s.po.resolution = 48;
+    assert!(s.preset().is_none());
+    s.po.resolution = 24;
+    s.cap = 1;
+    assert!(s.preset().is_none());
+    s.cap = 0;
+    s.po.exposure_control = Some(1);
+    assert!(s.preset().is_none());
+    s.po.exposure_control = Some(2);
+    s.param_keys.pop();
+    assert!(s.preset().is_none());
+}

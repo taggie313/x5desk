@@ -62,6 +62,9 @@ impl Slots {
                 return None;
             }
             if now.lens != pb::Lens::Both {
+                if now.x6 {
+                    ui.label(t("The X6 shares exposure across lenses. Apply this lens’s preset after switching."));
+                }
                 ui.label(match now.lens {
                     pb::Lens::Front => t("Front lens · 4K30"),
                     _ => t("Rear lens · 4K30"),
@@ -147,9 +150,17 @@ fn local_slots() {
         p.values.insert("white_balance".into(), wb.into());
         slots.save(&p).unwrap();
     }
+    p.x6 = true;
+    for (lens, wb) in [(pb::Lens::Front, "4000"), (pb::Lens::Rear, "4400")] {
+        p.lens = lens;
+        p.values.insert("white_balance".into(), wb.into());
+        slots.save(&p).unwrap();
+    }
     let saved = open().saved;
-    assert_eq!(saved.len(), 5);
+    assert_eq!(saved.len(), 7);
     for (slot, wb) in [
+        ("X6-Front-VIDEO_NORMAL", "4000"),
+        ("X6-Rear-VIDEO_NORMAL", "4400"),
         ("X5-VIDEO_NORMAL", "5000"),
         ("X5-Front-VIDEO_NORMAL", "5200"),
         ("X5-Rear-VIDEO_NORMAL", "5600"),

@@ -15,15 +15,16 @@ pub struct Preset {
 
 fn checked(x6: bool, lens: pb::Lens, mode: &str, key: &str) -> bool {
     if lens != pb::Lens::Both {
-        !x6 && mode == "VIDEO_NORMAL"
-            && matches!(
-                key,
+        mode == "VIDEO_NORMAL"
+            && match key {
                 "exposure_program"
-                    | "exposure_iso"
-                    | "exposure_shutter_speed"
-                    | "white_balance"
-                    | "fov_type"
-            )
+                | "exposure_iso"
+                | "exposure_shutter_speed"
+                | "white_balance" => true,
+                "fov_type" => !x6,
+                "exposure_bias" | "video_iso_top_limit" => x6,
+                _ => false,
+            }
     } else if x6 {
         conf::x6_checked(mode, key)
     } else {
@@ -35,15 +36,23 @@ impl St {
     pub fn preset(&self) -> Option<Preset> {
         let m = self.mode.as_deref()?;
         let lens = pb::Lens::try_from(self.o.lens).ok()?;
-        // Keep existing panoramic slots independent of the tested X5
+        // Keep existing panoramic slots independent of the tested
         // single-lens profile. A preset must never select a sensor or rate.
+        let x6_pro = self.x6
+            && !self.both
+            && self.o.firmware == "v1.4.165"
+            && !self.o.stitching
+            && self.video_option(VideoOption::Pro(true)) == Some(VideoOption::Pro(true))
+            && [pb::Param::WhiteBalance, pb::Param::Ev, pb::Param::IsoMax]
+                .iter()
+                .all(|&p| self.param_keys.contains(&(p as i32)));
         if self.both != (lens == pb::Lens::Both)
             || !self.both
-                && !(self.x5_usb
+                && !((self.x5_usb || x6_pro)
                     && m == "VIDEO_NORMAL"
                     && self.po.resolution == 24
                     && self.param_keys.contains(&(pb::Param::Resolution as i32))
-                    && conf::active(&self.o, m, false))
+                    && conf::active(&self.o, m, self.x6))
             || !conf::known(&self.o)
             || self.vals.as_deref() != Some(m)
             || self.cap != 0
@@ -84,6 +93,12 @@ impl W {
                 return Err("camera changed".into());
             }
             self.load();
+            if before.x6
+                && before.lens != pb::Lens::Both
+                && c.active_sensor().wait().map_err(|e| e.to_string())?.device != before.lens as i32
+            {
+                return Err("active lens changed".into());
+            }
             if self.st.preset().as_ref() != Some(&before) {
                 return Err("settings changed or camera busy. Review again".into());
             }

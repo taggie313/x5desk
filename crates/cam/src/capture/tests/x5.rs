@@ -73,14 +73,14 @@ fn x5_automatic_axes() {
             iso: 400,
             shutter: 0.02,
         };
-        x5_program(&mut e);
+        single_lens_program(&mut e);
         assert_eq!((e.iso, e.shutter), (iso, shutter));
     }
     let mut e = Exposure {
         program: Manual as i32,
         ..Default::default()
     };
-    x5_program(&mut e);
+    single_lens_program(&mut e);
     assert_eq!((e.iso, e.shutter), (200, 0.01));
 }
 

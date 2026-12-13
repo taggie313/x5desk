@@ -603,6 +603,31 @@ the manual choices and restores the starting settings on each lens.
 X6_PRO=1 tools/camera-test -p cam --lib real_x6_exposure_controls -- --nocapture
 ```
 
+### Front and Rear desktop presets (2026-12-12)
+
+On X6 v1.4.165 configuration 37, single-lens standard Video at 4K30, a
+Rear Pro Auto setting of 5200 K and +0.3 EV was still present after
+selecting Front. Setting Front to 5600 K and −0.3 EV carried back to
+Rear. The camera also retained Pro across the switch. These observations
+cover sequential single-lens operation. They do not verify independent
+exposure of both sensors during 360° capture.
+
+The desktop stores A/B slots by model, selected sensor and mode.
+Apply requires an idle matching Pro profile, a fresh settings check
+and active sensor confirmation. It never changes resolution, sensor or
+Normal/Pro state. The worker verified each row, then restored the original
+Pro settings, Normal Full Auto and the initial 360° Video profile.
+
+| Lens | Auto EV | Auto ISO ceiling | Manual ISO | Shutter | WB in both programs |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Rear | +0.3 | 800 | 400 | 1/100 s | 5200 K |
+| Front | −0.3 | 800 | 200 | 1/100 s | 5600 K |
+
+Start idle in 360° standard Video 8K50, single-lens standard Video 4K30
+Normal with stitching off. Run
+`X6_LENS_PRESETS=1 tools/camera-test -p cam --lib real_x6_lens_presets -- --nocapture`.
+This test uses in-memory preset values and leaves saved desktop slots alone.
+
 ### Single-lens framing (2026-12-12)
 
 For front and rear standard Video 4K30 Normal with horizon lock off,

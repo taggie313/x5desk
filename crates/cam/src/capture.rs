@@ -158,7 +158,7 @@ fn retry_x6_stop(
 
 /// X5 standard Video can ignore ISO priority when shutter is nonzero.
 /// Clear the automatic axis. Seed newly manual axes at ISO 200 and 1/100 s.
-fn x5_program(e: &mut pb::params::Exposure) {
+fn single_lens_program(e: &mut pb::params::Exposure) {
     use pb::params::exposure::Program::*;
     match e.program() {
         Auto => {
@@ -1834,7 +1834,10 @@ impl W {
             self.note(n.clone(), true);
             return Ok(Out::No(n));
         };
-        if verify_x5
+        if (verify_x5
+            || (s.x6
+                && s.o.firmware == "v1.4.165"
+                && s.video_option(VideoOption::Pro(true)) == Some(VideoOption::Pro(true))))
             && !s.both
             && m == "VIDEO_NORMAL"
             && s.po.resolution == 24
@@ -1842,7 +1845,7 @@ impl W {
             && let Write::Photo(q) = &mut w
             && let Some(e) = q.params.as_mut().and_then(|p| p.video_exposure.as_mut())
         {
-            x5_program(e);
+            single_lens_program(e);
         }
         if let Some(no) = self.idle(c, "setting change")? {
             return Ok(no);
