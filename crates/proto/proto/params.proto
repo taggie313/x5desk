@@ -17,6 +17,7 @@ message Params {
   uint32 duration                  = 29;
   Aspect aspect                    = 30;
   Resolution resolution            = 31;
+  optional uint32 bitrate          = 32; // Advisory. Missing even with key 32 on X6.
   Fov fov                          = 33;
   optional uint32 color_mode = 35; // X6 IQ codes differ from legacy color modes.
   uint32 speed                     = 37;
@@ -83,6 +84,7 @@ enum Param {
   PARAM_DURATION         = 29;
   PARAM_ASPECT           = 30;
   PARAM_RESOLUTION       = 31;
+  PARAM_BITRATE          = 32;
   PARAM_FOV              = 33;
   PARAM_COLOR_MODE       = 35;
   PARAM_SPEED            = 37;

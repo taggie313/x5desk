@@ -1,4 +1,4 @@
-//! Read an idle X6's active standard Video or FreeFrame parameters. Retain unknown fields
+//! Read an idle X6's active standard Video, InstaFrame or FreeFrame parameters. Retain unknown fields
 //! for offline comparison, without changing modes or opening media.
 use link::{
     Camera, code,
@@ -21,7 +21,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pb::Profile::VideoSuper,
             "FreeFrame",
         ),
-        _ => return Err("usage: x6_snapshot OUTPUT.bin [--freeframe]".into()),
+        Some(arg) if arg == "--instaframe" && args.next().is_none() => (
+            pb::VideoMode::VideoGimbal,
+            pb::Profile::VideoGimbal,
+            "InstaFrame",
+        ),
+        _ => return Err("usage: x6_snapshot OUTPUT.bin [--freeframe|--instaframe]".into()),
     };
     let (camera, _events) = Camera::x6_usb().wait()?;
     let state = || -> link::Result<_> {
@@ -34,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             || o.photo_mode != pb::PhotoMode::PhotoNone as i32
             || !matches!(o.lens(), pb::Lens::Both | pb::Lens::Front | pb::Lens::Rear)
             || mode == pb::VideoMode::VideoSuper && o.lens() == pb::Lens::Both
+            || mode == pb::VideoMode::VideoGimbal && o.lens() != pb::Lens::Front
             || camera.capture_status().wait()?.state != 0
             || camera.active_sensor().wait()?.device != o.lens
         {
@@ -75,8 +81,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .open(path)?
         .write_all(&bytes)?;
     println!(
-        "{lens:?} {label}, resolution {}, field 35 {:?}",
-        p.resolution, p.color_mode
+        "{lens:?} {label}, resolution {}, field 35 {:?}, bitrate key {}, value {:?}, HDR {:?}",
+        p.resolution,
+        p.color_mode,
+        reply.keys.contains(&(pb::Param::Bitrate as i32)),
+        p.bitrate,
+        reply
+            .keys
+            .contains(&(pb::Param::Hdr as i32))
+            .then_some(p.hdr)
     );
     Ok(())
 }

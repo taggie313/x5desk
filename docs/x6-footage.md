@@ -75,3 +75,11 @@ cargo test -p link usb_modes
 The player test compares horizon-locked panoramas at 0.4 s (main frame 20 and proxy frame 10, counting from zero).
 On macOS the two pairs above differed by 0.101° and 0.093° in fitted rotation. This checks proxy alignment at one
 instant, not absolute calibration or guard correction.
+
+## Guard metadata follow-up, 2026-12-13
+
+On v1.4.165 with premium guards installed, 12 dual-stream originals and
+one InstaFrame MP4 reported #68 = 5. The Library displays this recorded
+setting for X6 originals, with explicit 0 as off and unknown codes retained.
+A missing field leaves the row hidden. The field does not establish what
+is mounted now and does not change stitching.

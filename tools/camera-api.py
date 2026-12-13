@@ -44,6 +44,13 @@ status|CAPTURE_STATUS|
 active-sensor|GET_ACTIVE_SENSOR|
 configuration|LOCATE_FILE|kind: 3
 state|READ_SETTINGS|keys: 40 keys: 41 keys: 82 keys: 11 keys: 20 keys: 176
+remote-status|READ_SETTINGS|keys: 49 keys: 50
+instaframe-reference|READ_PARAMS|keys: 31 keys: 35 keys: 78 keys: 81 profile: 64
+hdr-read|READ_PARAMS|keys: 31 keys: 32 keys: 35 keys: 63 profile: 7
+hdr-preference-on|WRITE_PARAMS|keys: 63 params { hdr: true } profile: 7
+hdr-preference-off|WRITE_PARAMS|keys: 63 params { hdr: false } profile: 7
+internal-inventory|LIST_FILES|media: 2 limit: 100 volume: 2
+internal-metadata|LIST_ENTRIES|volume: 2
 preview|START_PREVIEW|video: true bitrate: 40 resolution: 44 gyro: true bitrate2: 40 resolution2: 34
 preview-stop|STOP_PREVIEW|
 standard-video|WRITE_SETTINGS|keys: 41 settings { video_mode: 0 }

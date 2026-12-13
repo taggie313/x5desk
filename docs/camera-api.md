@@ -47,6 +47,13 @@ field 44 for crop and 20 for nominal fps. See x6-protocol.md for the
 paired recordings, measurement method and scope.
 
 
+### X6 recording and accessory checks
+
+- Read 31, 35 and 63 before changing HDR preference. The new Normal 360 Video cases are 4K30 (0) and 8K30 (167) on v1.4.165 configuration 37. Keep 8K50 (402) support. A false protobuf bool may be omitted from the payload, so include key 63 explicitly. Read back and restore the prior value.
+- Treat missing bitrate field 32 as unavailable even if echoed. Neither recording hints nor preview requests controlled the saved bitrate in testing.
+- Read remote settings 49 and 50 independently of file metadata. Guard code 68 in a trailer describes the recording. Native InstaFrame target selection remains unverified.
+- For measurements, limitations and reproduction steps see [X6 bench results](x6-protocol.md#x6-bench-results-2026-12-13).
+
 ## Streams and media
 
 Type 1 carries u8 kind and u64 millisecond timestamp before data. Video 0x20 uses Annex B (X6 HEVC, X5 H.264). Get the actual size from 8234 and wait for a keyframe. IMU 0x30 records contain i64 time and six f64 values (56 bytes). Exposure is 0x40. Treat unclassified data as opaque. Keep decoder pressure away from the USB reader. Measure local display latency with a monotonic clock.

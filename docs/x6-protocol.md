@@ -878,3 +878,88 @@ skipped displays. A 5 min run with guides and waveform decoded 8,994
 frames with zero USB losses and 196 skipped displays. Recent median
 packet-to-display latency was 54 ms in the second run. Camera and
 media clocks disagreed. Do not infer scene-to-display latency from them.
+
+## X6 bench results, 2026-12-13
+
+One X6, v1.4.165, configuration 37, stitching off, premium guards installed.
+The camera returned to Front FreeFrame 6K25 (418, FOV 14), with SD active.
+Only the SD time remaining changed between the two FreeFrame profile reads.
+
+### HDR and recording bitrate
+
+In 360 standard Video (profile 7, both sensors, Normal color 35 = 1), set
+only parameter 63, then read it before and during recording. It returned
+off → on → off at all three rates. Two full HEVC 10-bit streams per original
+decoded with visible signal. Both reported BT.709 throughout and all six
+trailers omitted field 74. Treat this as a preference. These files cannot
+establish whether tone mapping took place. Dolby Vision is a separate control.
+
+| Resolution ID | Mode | Off, Mbps | On, Mbps |
+|---|---|---:|---:|
+| 0 | 4K30 | 41.94 | 46.40 |
+| 167 | 8K30 | 109.08 | 108.60 |
+| 402 | 8K50 | 169.70 | 169.56 |
+
+Sum each video track's sample bytes × 8 divided by its media duration.
+Exclude audio, container and trailer. The Library shows this figure on local
+X6 originals. Run `python3 tools/check-x6-video.py CLIP...` with FFmpeg
+and FFprobe for per-stream figures and a grayscale check on short test clips.
+Exit 1 also flags a clip where a stream is near black in every sample.
+
+[Insta360's desktop SDK](https://insta360develop.github.io/Insta360-Developer_Docs/en/x/desktop/camera/)
+describes recording bitrate as advisory. At 360 8K50 I-Log, HDR off, the
+following writes were acknowledged, with no useful control of saved bitrate.
+
+| Profile 7 request | Value sent, bps | Measured Mbps |
+|---|---:|---:|
+| Unchanged baseline | — | 177.55 |
+| 32 | 10485760 | 177.98 |
+| 32 | 80000000 | 177.57 |
+| 32 | 0 | 177.38 |
+| 31 = 402 and 32 | 10485760 | 177.21 |
+| 31 = 402 and 32 | 0 | 177.09 |
+
+An echoed key 32 can lack a value. Preserve field presence. Global options
+3, 4 and 51 were absent. Preview is independent. Requests 40, 20, 80, 40
+in StartPreview fields 6 and 9 yielded 3986, 3990, 3986, 3987 kbps in
+FreeFrame after skipping 30 frames. The [Standard/High menu](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/step/image-settings)
+still needs paired menu captures. Neither write experiment is enabled in X5Desk.
+
+### InstaFrame and accessories
+
+Front InstaFrame uses video mode 15, profile 64, record mode 13 and
+capture state 30. One six-second run with preview reached state 30, but
+returned an empty URI and no new album entry. A longer preview-off run
+produced a 391-frame 3840 × 2160 MP4 and a proxy. All 13 one-second
+grayscale samples were black. Duration differed between runs, so the cause
+is unresolved. Check actual files and scene content in addition to state.
+
+The preview sent kinds 0x20, 0x30, 0x40, 0x83 and 0x84. No change in the
+profile response identified a subject lock. Neither the mode, follow view
+nor the desktop detector establishes native tracking. For a future remote
+test, compare an idle, locked and released target against a well-lit moving
+subject. Use `cargo run -p link --example x6_snapshot -- target/idle.bin --instaframe`
+for the idle reference. [InstaFrame 2.0 controls](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/capture-preview/shooting-mode/instaframe)
+vary by remote. Verify the recorded framing independently.
+
+Read settings 49 (Bluetooth remote version) and 50 (type) as optional.
+Neither was reported here. Preserve unknown types. No joystick was present.
+Globals 103 and 150 both read zero with premium guards installed. Trailer
+field 68 was 5 in all 13 originals. See [footage](x6-footage.md) for the
+guards-off comparison. No accessory writes or optical correction.
+
+### Storage
+
+Setting 20 returned volume 3 with the same capacity as SD in setting 176.
+Internal 2 had 50,551,980,032 bytes free of 50,658,672,640. SD 3 had
+271,802,695,680 free of 511,801,556,992 before the bitrate series.
+A write of 2 to candidate 177 left both 177 and active volume at 3, including
+after a fresh session. The app excludes this write. The [Android SDK](https://insta360develop.github.io/Insta360-Developer_Docs/en/x/android/camera-api/)
+has a main-storage selector, but the USB encoding remains unresolved.
+
+An earlier explicit listing counted 740 media paths, 8 RAW and 393 metadata
+entries on SD. Volume 0 matched SD, while 2 returned three empty lists.
+Keep inventories separate. To validate internal retrieval, use the
+[storage shortcut](https://onlinemanual.insta360.com/x6/en-us/operating-tutorials/storage/internal-storage)
+to select internal, record one identifiable file and compare all three
+listings. Check for colliding paths before testing a URI-only download.
