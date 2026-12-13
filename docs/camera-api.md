@@ -6,7 +6,7 @@ Scope as of 2026-12-13. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the 
 
 Run `python3 tools/camera-api.py target/api` from the repository with
 protoc on PATH. Then run `python3 tools/verify-camera-api.py target/api`
-to validate the generated UCD2 examples and captured preview prefixes.
+to validate the generated UCD2 examples and captured preview and highlight data.
 Append `--protobuf` to decode and re-encode each nonempty protobuf request
 using only the generated descriptor set. In the standalone kit the checker
 defaults to its own directory. Neither check opens a camera.
@@ -84,6 +84,31 @@ u64 timestamp in µs and an f64 duration in seconds. Align both records to
 the first video frame. See [sensor shutter measurements](x6-protocol.md#reading-x6-per-sensor-shutter-times-2026-12-13)
 for validation and limitations. Parameter 61 did not select independent
 manual exposure on the tested X6.
+
+## Recording highlights
+
+While recording, send method 60 once with the elapsed milliseconds
+in Mark field 1, default instant kind 0 (field 2 omitted) and the tag
+`com.insta360.keyTime.highlight` in field 3. Wait for the ack. After
+stop and idle, use the saved URI in method 11 ReadExtra. Replace the
+illustrative URI in `read-highlights`. Use kind 10 and include the same
+empty nested gyro time range as the link client. The reply is raw bytes.
+
+Read repeated blocks until the end. Each header is u8 kind and u32
+little-endian item count. Kinds 1, 3, 4, 16 and 17 use 8 bytes per
+item. Kinds 2 and 18 use 16. Check bounds before advancing. Stop on
+an unknown kind because its size is unknown. Collect every kind-1
+item as u64 little-endian microseconds, even across multiple blocks.
+Subtract field 24 from record 1 to place each on the clip timeline.
+Keep invalid or incomplete results distinct from a verified empty list.
+
+The [two saved examples](highlight-examples.json) are from take 15.
+X5 PureVideo used one block of two marks then six empty blocks. X6
+Front FreeFrame used two blocks of one mark each. Both saved marks
+four seconds apart despite field 1 values only one second apart.
+The ack confirms receipt. Use actual saved timestamps for editing.
+See [measured offsets](paired-usb.md#highlight-timing) before comparing
+cameras. X5 and X6 choose different lead times.
 
 ## Single Photo timers
 

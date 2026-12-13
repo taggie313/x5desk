@@ -523,6 +523,18 @@ mod tests {
         assert_eq!(marks(&c), Vec::<u64>::new());
     }
 
+    /// X6 Front FreeFrame writes one kind-1 block per mark (take 15).
+    #[test]
+    fn repeated_highlight_blocks() {
+        let data = [
+            1, 1, 0, 0, 0, 0x4a, 0x14, 0x13, 0xe4, 0x0f, 0, 0, 0, 1, 1, 0, 0, 0, 0x1c, 0x1d, 0x50,
+            0xe4, 0x0f, 0, 0, 0,
+        ];
+        let first = 68_247_813_706;
+        assert_eq!(marks(&data), [first + 3_151_360, first + 7_151_314]);
+        assert_eq!(marks(&data[..25]), [first + 3_151_360]);
+    }
+
     #[test]
     fn x5_trailer() {
         let Some(d) = samples() else { return };

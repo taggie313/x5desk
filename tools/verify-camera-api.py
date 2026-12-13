@@ -58,6 +58,26 @@ def preview(item):
     return {"ms": ms, "iso": iso}
 
 
+def highlights(item):
+    """Require complete blocks for these recorded examples, including repeated kinds."""
+    data = bytes.fromhex(item["record10_hex"])
+    pos, offsets = 0, []
+    widths = {1: 8, 2: 16, 3: 8, 4: 8, 16: 8, 17: 8, 18: 16}
+    while pos < len(data):
+        require(pos + 5 <= len(data), "short anchor header")
+        kind, count = struct.unpack_from("<BI", data, pos)
+        pos += 5
+        require(kind in widths, "unknown anchor kind")
+        end = pos + widths[kind] * count
+        require(end <= len(data), "short anchor body")
+        if kind == 1:
+            for (stamp,) in struct.iter_unpack("<Q", data[pos:end]):
+                require(stamp >= item["first_frame_us"], "highlight precedes picture zero")
+                offsets.append(stamp - item["first_frame_us"])
+        pos = end
+    return offsets
+
+
 def verify(folder, protobuf):
     data = json.loads((folder / "camera-api.json").read_text(encoding="utf-8"))
     require(data["version"] == 1 and data["examples"] and data["preview_examples"], "schema")
@@ -80,7 +100,12 @@ def verify(folder, protobuf):
         require(b"Insta360 X6" in decoded and b"v1.4.165" in decoded, "identity reply")
     for item in data["preview_examples"]:
         require(preview(item) == item["expected"], item["description"])
-    print(len(data["examples"]), "request frames, one reply and", len(data["preview_examples"]),
+    marks = data["highlight_examples"]
+    require({m["model"] for m in marks} == {"X5", "X6"}, "highlight models")
+    for item in marks:
+        require(highlights(item) == item["offsets_us"], item["model"] + " highlights")
+    print(len(data["examples"]), "request frames, one reply,", len(marks),
+          "highlight records and", len(data["preview_examples"]),
           "preview fixtures passed. Protobuf round trips", "enabled" if protobuf else "disabled")
 
 

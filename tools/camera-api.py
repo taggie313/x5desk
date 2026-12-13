@@ -32,7 +32,7 @@ STOP_LAPSE|StopLapse|StopLapseReply|capture|Check for idle and new originals eve
 ERASE|empty|ack|excluded|Destructive storage operation. Outside the X6 USB implementation.
 LIST_ENTRIES|ListEntries|Entries|read|Decode each nonempty Entry.meta independently as Metadata. Proxies can be absent.
 AUTHORIZE|Authorize|AuthorizeReply|excluded|Separate Wi-Fi client flow. X6 USB readiness uses a matched model reply.
-MARK|Mark|ack|capture|Standard panoramic Video. Verify trailer record 10 on the saved clip.
+MARK|Mark|ack|capture|During recording. Verify all kind-1 blocks in saved record 10. The camera chooses the timestamp.
 SET_ACTIVE_SENSOR|ActiveSensor|ack|lens|Read 66, setting 82 and capture state. During a cut verify continuity.
 GET_ACTIVE_SENSOR|empty|ActiveSensor|read|Compare device in field 1 with setting 82.
 LOCATE_FILE|LocateFile|LocateFileReply|read|Kind 3 gives configuration URI and version. Fetch the URI through type 7.
@@ -79,6 +79,12 @@ single-timer-five|WRITE_PARAMS|keys: 26 params { timer: 5 } profile: 6
 single-pureshot|TAKE_PHOTO|format: 3
 video-start|START_RECORDING|mode: 1
 video-stop|STOP_RECORDING|mode: 1
+freeframe-start|START_RECORDING|mode: 5
+freeframe-stop|STOP_RECORDING|mode: 5
+purevideo-start|START_RECORDING|mode: 11
+purevideo-stop|STOP_RECORDING|mode: 11
+highlight|MARK|ms: 1500 tag: "com.insta360.keyTime.highlight"
+read-highlights|READ_EXTRA|uri: "/DCIM/Camera01/EXAMPLE.insv" kind: 10 gyro { time {} }
 read-spacing|READ_LAPSE|mode: 1
 spacing-1s|WRITE_LAPSE|options { interval_ms: 1000 } mode: 1
 timelapse-start|START_LAPSE|mode: 1
@@ -163,8 +169,12 @@ def build(out):
         assert len(prefix) <= item["payload_length"]
         add(f'0x{item["kind"]:02X}', item["model"] + " " + item["mode"],
             item["description"] + " · " + json.dumps(item["expected"]))
+    highlights = json.loads((root / "docs/highlight-examples.json").read_text())
+    for item in highlights:
+        add("record 10", item["model"] + " " + item["mode"],
+            "Highlight offsets (µs) " + str(item["offsets_us"]) + " · " + item["record10_hex"])
     data = dict(version=1, methods=ref, notifications=notices, schema=schema, examples=vectors,
-                preview_examples=telemetry)
+                preview_examples=telemetry, highlight_examples=highlights)
     (out / "camera-api.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
     subprocess.run(["protoc","--descriptor_set_out=" + str(out / "camera.pb"),*sources],
                    cwd=proto, check=True)

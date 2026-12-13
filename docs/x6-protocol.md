@@ -96,7 +96,7 @@ can differ. A random starting request ID reduces the chance of accepting a stale
 | 11 | read trailer record 2 or 10 | NV12 thumbnail or saved highlight |
 | 9 | Photo Single white balance | Auto → 5000 K → Auto, both read back |
 | 3 | 360 Single Photo, PureShot | empty success reply followed by a new .insp in the album |
-| 60 | highlight during normal recording | mark present in record 10 after stop |
+| 60 | highlight during normal recording and Front FreeFrame 418 | [record 10 can repeat kind 1](camera-api.md#recording-highlights) |
 
 The Camera screen uses `Camera::x6_usb` and skips clock sync.
 
