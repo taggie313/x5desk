@@ -1088,3 +1088,11 @@ Two MP4s recorded with mode 5 reached state 17. Manual ISO 400 at
 1/200 s yielded 114 shutter samples of 5 ms. Shutter priority at 1/50 s
 yielded 116 samples of 20 ms. USB record 4 matched both downloaded
 originals byte for byte. Full Auto, MegaView and 6K25 were restored.
+
+The same 16 combinations also passed on Front 6K30 landscape (417),
+MegaView, horizon on, on 2026-12-13. Preview returned status 500 once
+after switching to shutter priority. The repeat allowed an extra second
+to settle and one preview retry. It measured 20 ms at 1/50 s and 5 ms
+at 1/200 s. The eleven-step Capture worker sequence also passed at
+6K30. Both runs restored the original 6K25 profile. The two recorded
+MP4 checks above were at 6K25 only.

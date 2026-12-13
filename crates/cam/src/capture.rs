@@ -428,10 +428,13 @@ impl St {
                 || !conf::x6_active(&self.o, "VIDEO_SUPER")
                 || self.o.model != "Insta360 X6"
                 || self.o.lens() != pb::Lens::Front
-                || self.po.resolution != 418
                 || self.po.fov != 14
                 || self.po.horizon != 1
-                || !self.freeframe_profile("6016_3384_25")
+                || !self.freeframe_profile(match self.po.resolution {
+                    417 => "6016_3384_30",
+                    418 => "6016_3384_25",
+                    _ => return None,
+                })
                 || ![VideoExposure, ExposureControl, Horizon]
                     .iter()
                     .all(|&k| self.param_keys.contains(&(k as i32)))
@@ -542,6 +545,38 @@ impl St {
                 .map(Zoom),
             _ => None,
         }
+    }
+
+    /// Profile 16 uses a separate Pro switch on X6. The X5 reports
+    /// FullAuto directly in the exposure tuple and retains its manual axes.
+    pub fn freeframe_exposure_controls(&self) -> bool {
+        use pb::Param::*;
+        if self.x6 {
+            let pro = VideoOption::FreeFramePro(true);
+            return self.video_option(pro) == Some(pro);
+        }
+        self.x5_usb
+            && !self.both
+            && !self.o.stitching
+            && self.cap == 0
+            && self.o.model == "Insta360 X5"
+            && self.o.firmware == "v1.14.21"
+            && self.conf.as_ref().is_some_and(|cf| cf.version == 71)
+            && self.mode.as_deref() == Some("VIDEO_SUPER")
+            && self.vals == self.mode
+            && conf::active(&self.o, "VIDEO_SUPER", false)
+            && self.o.lens() == pb::Lens::Front
+            && self.po.resolution == 24
+            && self.po.fov == 14
+            && self.po.horizon == 1
+            && [Resolution, Fov, Horizon, VideoExposure]
+                .iter()
+                .all(|&k| self.param_keys.contains(&(k as i32)))
+            && self.po.video_exposure.is_some_and(|e| {
+                link::x6::freeframe_exposure(e)
+                    || (e.program == 5
+                        && link::x6::freeframe_exposure(pb::params::Exposure { program: 3, ..e }))
+            })
     }
 
     // Changing aspect alone can retain an incompatible FOV. The X6
@@ -888,6 +923,34 @@ impl St {
             }
         }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
+        if (self.x6 || self.x5_usb)
+            && md.name == "VIDEO_SUPER"
+            && matches!(
+                key.name.as_str(),
+                "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+            )
+        {
+            if !self.freeframe_exposure_controls() {
+                return vec![];
+            }
+            let program = self.po.video_exposure.map(|e| e.program);
+            values.retain(|v| match key.name.as_str() {
+                "exposure_iso" => {
+                    matches!(program, Some(1 | 3)) && matches!(v.as_str(), "200" | "400" | "800")
+                }
+                "exposure_shutter_speed" => {
+                    matches!(program, Some(2 | 3))
+                        && matches!(v.as_str(), "1/50" | "1/100" | "1/200")
+                }
+                _ => {
+                    matches!(
+                        v.as_str(),
+                        "AUTO" | "ISO_PRIORITY" | "SHUTTER_PRIORITY" | "MANUAL"
+                    ) || (self.x5_usb && v == "FULL_AUTO")
+                }
+            });
+            return values;
+        }
         if self.x5_usb && !self.both && md.name == "VIDEO_NORMAL" && self.po.resolution == 24 {
             let program = self.po.video_exposure.map(|e| e.program);
             match key.name.as_str() {
@@ -915,26 +978,6 @@ impl St {
                     || self.po.exposure_control == Some(1))
             {
                 return vec![];
-            }
-            if md.name == "VIDEO_SUPER"
-                && matches!(
-                    key.name.as_str(),
-                    "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
-                )
-            {
-                let pro = VideoOption::FreeFramePro(true);
-                if self.video_option(pro) != Some(pro) {
-                    return vec![];
-                }
-                match key.name.as_str() {
-                    "exposure_iso" => {
-                        values.retain(|v| matches!(v.as_str(), "200" | "400" | "800"))
-                    }
-                    "exposure_shutter_speed" => {
-                        values.retain(|v| matches!(v.as_str(), "1/50" | "1/100" | "1/200"))
-                    }
-                    _ => {}
-                }
             }
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
@@ -2020,9 +2063,8 @@ impl W {
                 || (s.x6
                     && s.o.firmware == "v1.4.165"
                     && s.video_option(VideoOption::Pro(true)) == Some(VideoOption::Pro(true))));
-        let pro = VideoOption::FreeFramePro(true);
         if !s.both
-            && (standard || s.video_option(pro) == Some(pro))
+            && (standard || s.freeframe_exposure_controls())
             && sl == conf::Slot::Prog
             && let Write::Photo(q) = &mut w
             && let Some(e) = q.params.as_mut().and_then(|p| p.video_exposure.as_mut())
@@ -2030,15 +2072,16 @@ impl W {
             single_lens_program(e);
         }
         // Exposure is written as a complete triple. Check both automatic
-        // axes too, even if the user only changed the program.
+        // axes too, even if the user only changed the program. X5 FullAuto
+        // reports remembered manual values, checked by freeframe_exposure_controls.
         let expected = match &w {
-            Write::Photo(q) if s.x6 && m == "VIDEO_SUPER" => {
+            Write::Photo(q) if (s.x6 || s.x5_usb) && m == "VIDEO_SUPER" => {
                 q.params.as_ref().and_then(|p| p.video_exposure)
             }
             _ => None,
         };
         if expected.is_some()
-            && (s.video_option(pro) != Some(pro) || c.active_sensor().wait()?.device != lens)
+            && (!s.freeframe_exposure_controls() || c.active_sensor().wait()?.device != lens)
         {
             return Ok(Out::No("FreeFrame exposure changed".into()));
         }
@@ -2073,8 +2116,11 @@ impl W {
             if s.o.lens == lens
                 && (!verify_x5 || s.x5_usb && c.active_sensor().wait()?.device == lens)
                 && (expected.is_none()
-                    || (s.po.video_exposure == expected
-                        && s.video_option(pro) == Some(pro)
+                    || ((s.po.video_exposure == expected
+                        || (s.x5_usb
+                            && expected.is_some_and(|e| e.program == 5)
+                            && s.po.video_exposure.is_some_and(|e| e.program == 5)))
+                        && s.freeframe_exposure_controls()
                         && c.active_sensor().wait()?.device == lens))
                 && conf::active(&s.o, &m, s.x6)
                 && s.mode.as_ref() == Some(&m)

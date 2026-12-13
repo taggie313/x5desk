@@ -2504,7 +2504,7 @@ fn saved_highlight_profiles() {
 }
 
 #[test]
-fn freeframe_pro_requires_front_6k25_and_confirmed_axes() {
+fn freeframe_pro_requires_front_6k_and_confirmed_axes() {
     use VideoOption::{FreeFramePro as Pro, Pro as Standard};
     use pb::Param::*;
     let mut s=St{
@@ -2512,7 +2512,7 @@ fn freeframe_pro_requires_front_6k25_and_confirmed_axes() {
         mode:Some("VIDEO_SUPER".into()),
         vals:Some("VIDEO_SUPER".into()),
         conf:Some(Arc::new(Conf::parse(37,br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
-            "record_resolution":{"list":{"default":["6016_3384_25"]}},
+            "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30"]}},
             "fov_type":{"list":{"default":["MEGA_VIEW"]}},
             "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","ISO_PRIORITY","SHUTTER_PRIORITY","MANUAL"]}},
             "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
@@ -2544,7 +2544,10 @@ fn freeframe_pro_requires_front_6k25_and_confirmed_axes() {
         assert_eq!(x.video_option(Pro(false)), None);
         assert!(x.allowed("exposure_iso").is_empty());
     };
-    reject(&|x| x.po.resolution = 417);
+    let mut thirty = s.clone();
+    thirty.po.resolution = 417;
+    assert!(thirty.freeframe_exposure_controls());
+    reject(&|x| x.po.resolution = 416);
     reject(&|x| x.o.lens = pb::Lens::Rear as i32);
     reject(&|x| x.o.firmware.clear());
     reject(&|x| x.po.fov = 13);
@@ -2566,5 +2569,51 @@ fn freeframe_pro_requires_front_6k25_and_confirmed_axes() {
             s.allowed("exposure_shutter_speed").is_empty(),
             shutter == 0.
         );
+    }
+}
+
+#[test]
+fn x5_freeframe_keeps_dormant_axes_hidden() {
+    use pb::Param::*;
+    let mut s=St{
+        x5_usb:true,
+        mode:Some("VIDEO_SUPER".into()),
+        vals:Some("VIDEO_SUPER".into()),
+        conf:Some(Arc::new(Conf::parse(71,br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
+            "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","MANUAL","ISO_PRIORITY","SHUTTER_PRIORITY"]}},
+            "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
+            "exposure_shutter_speed":{"list":{"default":["0","1/400","1/200","1/100","1/50","1/25"]}}
+        }}}"#).unwrap())),
+        o:pb::Settings{model:"Insta360 X5".into(),firmware:"v1.14.21".into(),lens:pb::Lens::Front as i32,photo_mode:pb::PhotoMode::PhotoNone as i32,video_mode:pb::VideoMode::VideoSuper as i32,..Default::default()},
+        po:pb::Params{resolution:24,horizon:1,fov:14,video_exposure:Some(pb::params::Exposure{program:5,iso:800,shutter:0.005}),..Default::default()},
+        param_keys:[Resolution,Fov,Horizon,VideoExposure].map(|k|k as i32).to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(s.allowed("exposure_program").len(), 5);
+    assert!(s.allowed("exposure_iso").is_empty());
+    assert!(s.allowed("exposure_shutter_speed").is_empty());
+    assert_eq!(s.video_option(VideoOption::FreeFramePro(true)), None);
+    for key in &s.param_keys {
+        let mut x = s.clone();
+        x.param_keys.retain(|v| v != key);
+        assert!(x.allowed("exposure_program").is_empty());
+    }
+    s.po.video_exposure.as_mut().unwrap().program = 3;
+    assert_eq!(s.allowed("exposure_iso"), ["200", "400", "800"]);
+    assert_eq!(
+        s.allowed("exposure_shutter_speed"),
+        ["1/200", "1/100", "1/50"]
+    );
+    for edit in [
+        |x: &mut St| x.po.resolution = 418,
+        |x: &mut St| x.o.lens = pb::Lens::Rear as i32,
+        |x: &mut St| x.o.firmware.clear(),
+        |x: &mut St| x.vals = None,
+        |x: &mut St| x.cap = 17,
+        |x: &mut St| x.po.video_exposure.as_mut().unwrap().iso = 1600,
+    ] {
+        let mut x = s.clone();
+        edit(&mut x);
+        assert!(!x.freeframe_exposure_controls());
     }
 }

@@ -88,14 +88,19 @@ manual exposure on the tested X6.
 
 ## FreeFrame exposure
 
-Front FreeFrame 6K25 landscape MegaView uses profile 16. Confirm
-resolution 418, FOV 14 and horizon 1. Field 100 selects Normal (1)
+X6 Front FreeFrame landscape MegaView uses profile 16. Confirm
+resolution 418 (6K25) or 417 (6K30), FOV 14 and horizon 1. Field 100 selects Normal (1)
 or Pro (2). While idle in Pro, write only field 21 as the complete
 program, ISO and shutter triple. Use zero for each automatic axis.
 Programs 0, 1, 2, 3 mean Auto, ISO priority, shutter priority and
 Manual. Restore the saved Pro exposure before returning to Normal.
 See [verified combinations and recordings](x6-protocol.md#front-freeframe-pro-exposure).
 The capture program is independent of the selected color profile.
+
+X5 Front 4K30 MegaView also uses profile 16, resolution 24, FOV 14
+and horizon 1. Skip field 100. Use the same four programs on key 21.
+Full Auto (5) remembers the manual axes even when actual shutter time
+differs. See [X5 restoration and evidence](x5-11421.md#front-freeframe-exposure).
 
 ## Recording highlights
 

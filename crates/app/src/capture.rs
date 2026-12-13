@@ -2140,6 +2140,12 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             }
         } else if s.x5_usb && s.both && m == "VIDEO_NORMAL" && k == "hdr_switch" {
             true // choices has already checked hdr_support for this rate
+        } else if s.x5_usb && m == "VIDEO_SUPER" {
+            s.freeframe_exposure_controls()
+                && matches!(
+                    k,
+                    "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+                )
         } else if s.x5_usb && k == "record_duration" {
             s.loop_duration_available()
         } else if s.x5_usb && !s.both {
