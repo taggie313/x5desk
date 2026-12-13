@@ -594,7 +594,7 @@ fn x6_original_metadata() {
         return;
     };
     let tr = trailer(Path::new(&path)).expect("original X6 clip");
-    assert_eq!(tr.x6_guard, Some(5));
+    assert_eq!(tr.recorded_guard, Some(cam::album::RecordedGuard::X6(5)));
     let actual = tr.video_mbps.unwrap();
     println!(
         "Video payload {actual:.2} Mbps, shutters {:?}",

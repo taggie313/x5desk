@@ -124,6 +124,19 @@ pub struct Mp4 {
 }
 
 impl Mp4 {
+    /// Combined video payload rate in decimal Mbps. Excludes audio, metadata and container overhead.
+    pub fn video_mbps(&self) -> Option<f64> {
+        let mut rate = 0.;
+        for track in self.tracks.iter().filter(|t| &t.handler == b"vide") {
+            if track.duration == 0 || track.timescale == 0 || track.samples.is_empty() {
+                return None;
+            }
+            let bytes: u64 = track.samples.iter().map(|s| u64::from(s.size)).sum();
+            rate += bytes as f64 * 8e-6 / track.secs();
+        }
+        (rate > 0.).then_some(rate)
+    }
+
     pub fn open(path: impl AsRef<Path>) -> io::Result<Mp4> {
         Mp4::from_file(File::open(path)?)
     }

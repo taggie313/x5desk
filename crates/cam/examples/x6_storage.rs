@@ -40,12 +40,12 @@ fn inventory(c: &Camera, v: Volume) -> Result<Inventory> {
     let mut guards = BTreeMap::new();
     let mut unknown = 0;
     for item in &items {
-        match item.x6_guard {
-            Some(value) => {
+        match item.recorded_guard {
+            Some(cam::album::RecordedGuard::X6(value)) => {
                 *guards.entry(value).or_insert(0usize) += 1;
                 samples.entry(value).or_insert_with(|| item.uris[0].clone());
             }
-            None => unknown += 1,
+            _ => unknown += 1,
         }
     }
     println!(

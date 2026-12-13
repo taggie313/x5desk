@@ -97,7 +97,7 @@ pub struct Tr {
     marks: Option<Vec<f64>>,
     /// #132 1 H.264, 2 H.265, 3 MJPEG
     codec: u32,
-    x6_guard: Option<u32>,
+    recorded_guard: Option<cam::album::RecordedGuard>,
     video_mbps: Option<f64>,
     sensor_shutter_ms: Option<cam::shutter::Reading>,
 }
@@ -108,21 +108,6 @@ pub struct Fact {
     pub len: u64,
     at: SystemTime,
     tr: Option<Tr>,
-}
-
-// Sum the video payload of each lens over its own media duration. Exclude
-// sound, the camera trailer and container overhead. Computed once per file change.
-fn video_mbps(p: &Path) -> Option<f64> {
-    let movie = media::mp4::Mp4::open(p).ok()?;
-    let mut rate = 0.;
-    for track in movie.tracks.iter().filter(|t| &t.handler == b"vide") {
-        if track.duration == 0 || track.timescale == 0 || track.samples.is_empty() {
-            return None;
-        }
-        let bytes: u64 = track.samples.iter().map(|s| u64::from(s.size)).sum();
-        rate += bytes as f64 * 8e-6 / track.secs();
-    }
-    (rate > 0.).then_some(rate)
 }
 
 fn trailer(p: &Path) -> Option<Tr> {
@@ -149,9 +134,12 @@ fn trailer(p: &Path) -> Option<Tr> {
         } else {
             None
         },
-        x6_guard: m.guard_code.filter(|_| m.camera == "Insta360 X6"),
-        video_mbps: if video && m.camera == "Insta360 X6" && ext(p) != "lrv" {
-            video_mbps(p)
+        recorded_guard: cam::album::RecordedGuard::from_metadata(&m.camera, m.guard_code),
+        video_mbps: if video
+            && matches!(m.camera.as_str(), "Insta360 X5" | "Insta360 X6")
+            && ext(p) != "lrv"
+        {
+            media::mp4::Mp4::open(p).ok().and_then(|m| m.video_mbps())
         } else {
             None
         },
@@ -2426,11 +2414,16 @@ impl Library {
         {
             cam.read_shutters(item);
         }
-        if let Some(code) = tr.as_ref().and_then(|t| t.x6_guard).or(it.x6_guard) {
-            let label = match code {
-                0 => t("Off (0)").to_owned(),
-                5 => t("Premium (5)").to_owned(),
-                _ => tr!("Unknown ({code})", code = code),
+        if let Some(guard) = tr
+            .as_ref()
+            .and_then(|t| t.recorded_guard)
+            .or(it.recorded_guard)
+        {
+            use cam::album::RecordedGuard::{X5, X6};
+            let label = match guard {
+                X5(0) | X6(0) => t("Off (0)").to_owned(),
+                X6(5) => t("Premium (5)").to_owned(),
+                X5(code) | X6(code) => tr!("Unknown ({code})", code = code),
             };
             rows.push(("Recorded lens guard setting", label));
         }
