@@ -2536,10 +2536,13 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
         shutter: 0.01,
     });
     assert_eq!(s.video_option(Pro(false)), Some(Pro(true)));
-    assert_eq!(s.allowed("exposure_iso"), ["200", "400", "800"]);
+    assert_eq!(
+        s.allowed("exposure_iso"),
+        ["100", "200", "400", "800", "1600"]
+    );
     assert_eq!(
         s.allowed("exposure_shutter_speed"),
-        ["1/200", "1/100", "1/50"]
+        ["1/400", "1/200", "1/100", "1/50", "1/25"]
     );
     let reject = |edit: &dyn Fn(&mut St)| {
         let mut x = s.clone();
@@ -2550,6 +2553,11 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
     let mut thirty = s.clone();
     thirty.po.resolution = 417;
     assert!(thirty.freeframe_exposure_controls());
+    assert!(
+        !thirty
+            .allowed("exposure_shutter_speed")
+            .contains(&"1/25".into())
+    );
     thirty.po.resolution = 24;
     assert!(thirty.freeframe_exposure_controls());
     thirty.o.lens = pb::Lens::Rear as i32;
@@ -2649,10 +2657,13 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
     s.o.lens = pb::Lens::Rear as i32;
     assert!(s.freeframe_exposure_controls());
     s.po.video_exposure.as_mut().unwrap().program = 3;
-    assert_eq!(s.allowed("exposure_iso"), ["200", "400", "800"]);
+    assert_eq!(
+        s.allowed("exposure_iso"),
+        ["100", "200", "400", "800", "1600"]
+    );
     assert_eq!(
         s.allowed("exposure_shutter_speed"),
-        ["1/200", "1/100", "1/50"]
+        ["1/400", "1/200", "1/100", "1/50"]
     );
     for edit in [
         |x: &mut St| x.po.resolution = 418,
@@ -2660,10 +2671,40 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
         |x: &mut St| x.o.firmware.clear(),
         |x: &mut St| x.vals = None,
         |x: &mut St| x.cap = 17,
-        |x: &mut St| x.po.video_exposure.as_mut().unwrap().iso = 1600,
+        |x: &mut St| x.po.video_exposure.as_mut().unwrap().iso = 1601,
     ] {
         let mut x = s.clone();
         edit(&mut x);
         assert!(!x.freeframe_exposure_controls());
+    }
+}
+
+#[test]
+fn freeframe_rounding_is_specific_to_supported_x6_fractions() {
+    let mut s = St {
+        x6: true,
+        ..Default::default()
+    };
+    for d in [30., 60., 120., 240.] {
+        let e = pb::params::Exposure {
+            program: 3,
+            iso: 125,
+            shutter: 1. / d,
+        };
+        let rounded = pb::params::Exposure {
+            shutter: (e.shutter * 1e9).round() / 1e9,
+            ..e
+        };
+        s.po.video_exposure = Some(rounded);
+        assert!(s.freeframe_confirmed(e));
+        assert!(!s.freeframe_confirmed(pb::params::Exposure { iso: 160, ..e }));
+        assert!(!s.freeframe_confirmed(pb::params::Exposure { program: 2, ..e }));
+        assert!(!s.freeframe_confirmed(pb::params::Exposure {
+            shutter: rounded.shutter + 1e-9,
+            ..e
+        }));
+        s.x6 = false;
+        assert!(!s.freeframe_confirmed(e));
+        s.x6 = true;
     }
 }

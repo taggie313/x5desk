@@ -103,6 +103,30 @@ and horizon 1. Skip field 100. Use the same four programs on key 21.
 Full Auto (5) remembers the manual axes even when actual shutter time
 differs. See [X5 restoration and evidence](x5-11421.md#front-freeframe-exposure).
 
+### Manual ISO and shutter choices
+
+Filter the current configuration by program and frame rate. Zero
+means automatic. For a fixed axis use one of the following values.
+
+* ISO 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250,
+  1600, 2000, 2500, 3200 or 6400.
+* Shutter in seconds is 1 divided by 8000, 6400, 5000, 4000, 3200,
+  2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 240,
+  200, 160, 120, 100, 80, 60, 50, 40 or 30. Allow 25 only at 6K25.
+
+The X5 returned the transmitted doubles. X6 returned the nearest
+nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
+0.016666667. Match either the exact fraction or its nanosecond
+representation. Require the ISO and program to match exactly.
+Check the active shutter before increasing the frame rate.
+
+Each supported 30 fps profile passed 84 individual changes, and
+6K25 passed 86. Each ISO was checked in ISO priority and at 1/100 s
+in Manual. Each shutter was checked in shutter priority and at ISO
+400 in Manual. Other combinations remain untested outside the earlier
+16-value matrix. Readback alone does not establish light integration
+time at extreme settings.
+
 ### FreeFrame white balance, compensation and ISO ceiling
 
 Read keys 7, 24 and 39 on profile 16 and check the returned keys.

@@ -104,10 +104,32 @@ pub fn freeframe_iso_limit(iso: u32) -> bool {
     matches!(iso, 0 | 400 | 800 | 1600 | 3200)
 }
 
-/// Pro combinations verified on Front FreeFrame. Automatic axes are zero.
+/// FreeFrame axes reported by the camera. The active profile further
+/// restricts the shutter by frame rate. Zero denotes an automatic axis.
+pub fn freeframe_iso(iso: u32) -> bool {
+    [
+        100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 6400,
+    ]
+    .contains(&iso)
+}
+
+/// Match the exact menu fraction or its X6 nanosecond readback. Do not
+/// round an arbitrary incoming value to its nearest menu entry.
+pub fn freeframe_denominator(seconds: f64) -> Option<u32> {
+    [
+        8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 240,
+        200, 160, 120, 100, 80, 60, 50, 40, 30, 25,
+    ]
+    .into_iter()
+    .find(|&d| {
+        let t = 1. / f64::from(d);
+        seconds == t || seconds == (t * 1e9).round() / 1e9
+    })
+}
+
 pub fn freeframe_exposure(e: pb::params::Exposure) -> bool {
-    let iso = matches!(e.iso, 200 | 400 | 800);
-    let shutter = matches!(e.shutter, 0.005 | 0.01 | 0.02);
+    let iso = freeframe_iso(e.iso);
+    let shutter = freeframe_denominator(e.shutter).is_some();
     match e.program {
         0 => e.iso == 0 && e.shutter == 0.,
         1 => iso && e.shutter == 0.,

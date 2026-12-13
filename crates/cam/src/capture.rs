@@ -547,6 +547,24 @@ impl St {
         }
     }
 
+    fn freeframe_confirmed(&self, expected: pb::params::Exposure) -> bool {
+        let Some(actual) = self.po.video_exposure else {
+            return false;
+        };
+        if actual.program != expected.program {
+            return false;
+        }
+        if self.x5_usb && actual.program == 5 {
+            return true;
+        }
+        actual.iso == expected.iso
+            && (actual.shutter == expected.shutter
+                || self.x6
+                    && link::x6::freeframe_denominator(expected.shutter).is_some_and(|d| {
+                        link::x6::freeframe_denominator(actual.shutter) == Some(d)
+                    }))
+    }
+
     /// Profile 16 uses a separate Pro switch on X6. The X5 reports
     /// FullAuto directly in the exposure tuple and retains its manual axes.
     pub fn freeframe_exposure_controls(&self) -> bool {
@@ -658,6 +676,14 @@ impl St {
         }
         if mode == "VIDEO_SUPER" {
             return self.freeframe_profile(value)
+                && self.po.video_exposure.is_none_or(|e| {
+                    !matches!(e.program, 2 | 3)
+                        || value
+                            .rsplit('_')
+                            .next()
+                            .and_then(|v| v.parse::<u32>().ok())
+                            .is_some_and(|fps| e.shutter <= 1. / f64::from(fps) + 0.5e-9)
+                })
                 && (!cut || link::x6::freeframe_cut(self.po.resolution));
         }
         if x6_single_rate(mode, value) {
@@ -973,11 +999,13 @@ impl St {
                         && v.parse().is_ok_and(link::x6::freeframe_iso_limit)
                 }
                 "exposure_iso" => {
-                    matches!(program, Some(1 | 3)) && matches!(v.as_str(), "200" | "400" | "800")
+                    matches!(program, Some(1 | 3)) && v.parse().is_ok_and(link::x6::freeframe_iso)
                 }
                 "exposure_shutter_speed" => {
                     matches!(program, Some(2 | 3))
-                        && matches!(v.as_str(), "1/50" | "1/100" | "1/200")
+                        && conf::val(conf::Slot::Shutter, v)
+                            .and_then(link::x6::freeframe_denominator)
+                            .is_some_and(|d| d >= 30 || self.po.resolution == 418)
                 }
                 _ => {
                     matches!(
@@ -2188,10 +2216,7 @@ impl W {
                         && s.allowed(k).iter().any(|x| x == v)
                         && c.active_sensor().wait()?.device == lens))
                 && (expected.is_none()
-                    || ((s.po.video_exposure == expected
-                        || (s.x5_usb
-                            && expected.is_some_and(|e| e.program == 5)
-                            && s.po.video_exposure.is_some_and(|e| e.program == 5)))
+                    || (expected.is_some_and(|e| s.freeframe_confirmed(e))
                         && s.freeframe_exposure_controls()
                         && c.active_sensor().wait()?.device == lens))
                 && conf::active(&s.o, &m, s.x6)
