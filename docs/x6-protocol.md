@@ -1096,3 +1096,10 @@ to settle and one preview retry. It measured 20 ms at 1/50 s and 5 ms
 at 1/200 s. The eleven-step Capture worker sequence also passed at
 6K30. Both runs restored the original 6K25 profile. The two recorded
 MP4 checks above were at 6K25 only.
+
+At 4K30 landscape (24) the same 16 combinations passed on both Front
+and Rear. Each lens gave 20 ms and 5 ms medians at 1/50 s and 1/200 s.
+The first preview request after shutter priority returned 500 on each
+lens and succeeded on retry. Rear also passed the eleven-step Capture
+worker sequence. Front recorded a [paired manual take](paired-usb.md#matching-freeframe-exposure).
+Each run restored Front 6K25, MegaView, horizon on and Full Auto.

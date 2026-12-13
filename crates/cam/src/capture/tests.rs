@@ -2504,7 +2504,7 @@ fn saved_highlight_profiles() {
 }
 
 #[test]
-fn freeframe_pro_requires_front_6k_and_confirmed_axes() {
+fn freeframe_pro_requires_verified_lens_rate_and_axes() {
     use VideoOption::{FreeFramePro as Pro, Pro as Standard};
     use pb::Param::*;
     let mut s=St{
@@ -2512,7 +2512,7 @@ fn freeframe_pro_requires_front_6k_and_confirmed_axes() {
         mode:Some("VIDEO_SUPER".into()),
         vals:Some("VIDEO_SUPER".into()),
         conf:Some(Arc::new(Conf::parse(37,br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
-            "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30"]}},
+            "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30","3840_2160_30"]}},
             "fov_type":{"list":{"default":["MEGA_VIEW"]}},
             "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","ISO_PRIORITY","SHUTTER_PRIORITY","MANUAL"]}},
             "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
@@ -2546,6 +2546,10 @@ fn freeframe_pro_requires_front_6k_and_confirmed_axes() {
     };
     let mut thirty = s.clone();
     thirty.po.resolution = 417;
+    assert!(thirty.freeframe_exposure_controls());
+    thirty.po.resolution = 24;
+    assert!(thirty.freeframe_exposure_controls());
+    thirty.o.lens = pb::Lens::Rear as i32;
     assert!(thirty.freeframe_exposure_controls());
     reject(&|x| x.po.resolution = 416);
     reject(&|x| x.o.lens = pb::Lens::Rear as i32);
@@ -2598,6 +2602,8 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
         x.param_keys.retain(|v| v != key);
         assert!(x.allowed("exposure_program").is_empty());
     }
+    s.o.lens = pb::Lens::Rear as i32;
+    assert!(s.freeframe_exposure_controls());
     s.po.video_exposure.as_mut().unwrap().program = 3;
     assert_eq!(s.allowed("exposure_iso"), ["200", "400", "800"]);
     assert_eq!(
@@ -2606,7 +2612,7 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
     );
     for edit in [
         |x: &mut St| x.po.resolution = 418,
-        |x: &mut St| x.o.lens = pb::Lens::Rear as i32,
+        |x: &mut St| x.o.lens = pb::Lens::Both as i32,
         |x: &mut St| x.o.firmware.clear(),
         |x: &mut St| x.vals = None,
         |x: &mut St| x.cap = 17,

@@ -296,3 +296,20 @@ trailer matches USB. A failure can leave a valid unmarked clip.
 
 Both cameras returned to idle and kept their original modes in all
 four takes. All twelve marks matched between USB and file.
+
+## Matching FreeFrame exposure
+
+On 2026-12-13 both cameras recorded Front FreeFrame 4K30 landscape,
+MegaView, horizon on, manual ISO 400 and 1/200 s. A separate test
+harness applied and restored the settings around a nine-second pair.
+The downloaded MP4s measured first-second medians of 5 ms on both.
+ISO was confirmed by settings readback. The clips have different sensor
+dimensions despite identical menu resolution.
+
+| Body | Sensor | Frames at 30000/1001 | Duration | Video Mbps |
+|---|---|---:|---:|---:|
+| X5 | 4608 × 4608 | 252 | 8.4084 s | 104.99 |
+| X6 | 3840 × 3840 | 231 | 7.7077 s | 74.30 |
+
+The media clocks put X5 803,776 µs earlier. Trimming 24 X5 frames
+left an estimated 2,976 µs lead. This is specific to this pair.

@@ -427,12 +427,12 @@ impl St {
                 || self.mode != self.vals
                 || !conf::x6_active(&self.o, "VIDEO_SUPER")
                 || self.o.model != "Insta360 X6"
-                || self.o.lens() != pb::Lens::Front
                 || self.po.fov != 14
                 || self.po.horizon != 1
-                || !self.freeframe_profile(match self.po.resolution {
-                    417 => "6016_3384_30",
-                    418 => "6016_3384_25",
+                || !self.freeframe_profile(match (self.o.lens(), self.po.resolution) {
+                    (pb::Lens::Front | pb::Lens::Rear, 24) => "3840_2160_30",
+                    (pb::Lens::Front, 417) => "6016_3384_30",
+                    (pb::Lens::Front, 418) => "6016_3384_25",
                     _ => return None,
                 })
                 || ![VideoExposure, ExposureControl, Horizon]
@@ -565,7 +565,7 @@ impl St {
             && self.mode.as_deref() == Some("VIDEO_SUPER")
             && self.vals == self.mode
             && conf::active(&self.o, "VIDEO_SUPER", false)
-            && self.o.lens() == pb::Lens::Front
+            && matches!(self.o.lens(), pb::Lens::Front | pb::Lens::Rear)
             && self.po.resolution == 24
             && self.po.fov == 14
             && self.po.horizon == 1
