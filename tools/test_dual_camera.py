@@ -1,6 +1,7 @@
 """Offline tests for paired USB timing and cancellation."""
 from pathlib import Path
 import io
+from fractions import Fraction
 import runpy
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,32 @@ alignment = tool["alignment"]
 def clip(start, drift=0, duration=5000):
     return (f"MEDIA rtt_us=7000/7900\nMETA ms={duration} fps=30\n"
             f"FIRST relative_us={start} post_us={start + drift}\n")
+
+
+class Cue(unittest.TestCase):
+    LOG = ("x5 TIMING idle=true\nSAVED additions=2\n"
+           "CADENCE scale=30000 ticks=1001 count=180 first_us=11\n"
+           "x6 TIMING idle=true\nSAVED additions=2\n"
+           "CADENCE scale=25 ticks=1 count=150 first_us=12\n")
+
+    def test_cues_without_clock_estimates(self):
+        for indices in [(0, 0), (60, 20), (1, 28), (179, 149)]:
+            plan, est = tool["cue_plan"](self.LOG, indices)
+            rows = list(tool["frame_map"](plan, est))
+            self.assertIn((*indices, 0), [(i, j, diff) for i, j, _, diff in rows])
+            self.assertEqual(est["x5_minus_x6_us"],
+                             indices[1] * 40000 - indices[0] * Fraction(100100, 3))
+            self.assertTrue(all(0 <= i < 180 and 0 <= j < 150 for i, j, _, _ in rows))
+
+    def test_reject_ambiguous_or_incomplete_cue(self):
+        for log in [self.LOG * 2, self.LOG.replace("additions=2", "additions=0"),
+                    self.LOG.replace("idle=true", "idle=false"),
+                    self.LOG.replace("CADENCE", "MISSING"), self.LOG.replace("ticks=1 ", "ticks=0 ")]:
+            with self.assertRaises(ValueError):
+                tool["cue_plan"](log, [10, 12])
+        for indices in [(-1, 0), (180, 8), (8, 150)]:
+            with self.assertRaises(ValueError):
+                tool["cue_plan"](self.LOG, indices)
 
 
 class Timing(unittest.TestCase):

@@ -452,3 +452,47 @@ unless an available measurement already indicates `mismatch`.
 A warning preserves useful clips, time estimates and frame maps.
 The check covers shutter metadata only. It cannot verify recorded ISO
 or white balance, or measure true integration time.
+
+## Measuring start delay on matched 4K25
+
+Takes 23–26 had no scheduled delay. The X5 led by an estimated
+796599–887569 µs. For the next two takes we rounded the median
+(853168.5 µs) and used `--x5-delay-us 853169`. This shifts the X5
+start, bookmark request and stop together. Both used 9 seconds,
+ISO 200, 1/50, 5000 K, landscape MegaView and horizon on.
+Both originals in each pair reported 20 ms. All four marks were verified.
+
+| Take | Lens | Estimated X5 minus X6 | Nearest start frames X5 / X6 | Residual | Overlap |
+|---|---|---|---|---|---|
+| 27 | Front | +55.868 ms | 0 / 1 | +15.868 ms | 7.624132 s |
+| 28 | Rear | −7.831 ms | 0 / 0 | −7.831 ms | 7.640000 s |
+
+The second result is inside one 40 ms frame. The first is outside it.
+Keep zero as the default. Repeat calibration for a different camera
+pair, profile, host or firmware. A new trial's implied delay is the
+scheduled X5 delay **minus** the measured X5 minus X6 offset.
+
+## Align by a shared event offline
+
+Capture standard output from a single paired record command in a
+fresh log file. Pass `--measure` on both workers. Find the same
+visible event in the two originals, such as the first frame where a
+slate closes. Use zero-based presentation order. For example, if the
+event appears on X5 frame 60 and X6 frame 42, run
+
+```sh
+python3 tools/dual-camera.py cue take.log --frames 60 42 --frame-map cue.csv
+```
+
+This reads the two measured constant frame intervals and counts.
+It requires both saves and idle responses. No USB, network, media
+clock estimate or original download is needed during this step.
+The offset is the X6 event time minus the X5 event time, using
+each original's own cadence. It already includes any scheduling delay.
+The new CSV contains the chosen pair with zero residual by construction.
+This does not prove the two exposures were simultaneous. Inspect
+another shared event later in the recordings to check for drift.
+
+Tests replayed 17 recorded pairs using selected frame indices to
+check arithmetic and file handling. No known shared visual cue was
+available on the bench. Never substitute camera bookmark times.

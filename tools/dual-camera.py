@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import time
+import sys
 
 
 PREFLIGHT_SECONDS = 30
@@ -78,6 +79,9 @@ def alignment(outputs, delay):
                 x6_trim_us=trims[1], overlap_us=span)
 
 
+CADENCE = r"^CADENCE scale=(\d+) ticks=(\d+) count=(\d+) first_us=(\d+)$"
+
+
 def frame_plan(outputs, estimate):
     """Convert a usable clock estimate to zero-based presentation-frame starts."""
     if estimate is None or len(outputs) != 2:
@@ -85,8 +89,7 @@ def frame_plan(outputs, estimate):
     plan = {}
     residual = Fraction(estimate["x5_minus_x6_us"])
     for model, text in zip(("x5", "x6"), outputs):
-        cadence = re.findall(
-            r"^CADENCE scale=(\d+) ticks=(\d+) count=(\d+) first_us=(\d+)$", text, re.M)
+        cadence = re.findall(CADENCE, text, re.M)
         if len(cadence) != 1:
             return None
         scale, ticks, count, first = map(int, cadence[0])
@@ -255,8 +258,61 @@ def check_shutters(manual, outputs):
     return dict(status=status, requested_ns=target, first_second_ns=measured)
 
 
+def cue_plan(log, indices):
+    """Align the two frames showing a shared visible event. Ignore camera clocks."""
+    sections = re.split(r"^(x[56]) TIMING ", log, flags=re.M)
+    if len(indices) != 2 or sections[1::2] != ["x5", "x6"]:
+        raise ValueError("Supply a log from one paired recording.")
+    tracks = sections[2::2]
+    cue, length = [], []
+    for text, frame in zip(tracks, indices):
+        if "idle=true" not in text.partition("\n")[0].split() or not re.search(
+                r"^SAVED additions=[1-9]\d*\b", text, re.M):
+            raise ValueError("Both recordings need a confirmed save and stop.")
+        rates = re.findall(CADENCE, text, re.M)
+        if len(rates) != 1:
+            raise ValueError("Each worker needs one measured constant cadence.")
+        scale, ticks, count, first = map(int, rates[0])
+        if not (scale and ticks and first and 2 <= count <= 100000 and 0 <= frame < count):
+            raise ValueError("Invalid cadence or cue outside the recorded frames.")
+        step = Fraction(1_000_000 * ticks, scale)
+        cue.append(frame * step)
+        length.append(count * step)
+    skew = cue[1] - cue[0]
+    trims = [max(0, -skew), max(0, skew)]
+    overlap = min(span - trim for span, trim in zip(length, trims))
+    estimate = dict(x5_minus_x6_us=skew, x5_trim_us=trims[0],
+                    x6_trim_us=trims[1], overlap_us=overlap)
+    plan = frame_plan(tracks, estimate)
+    if not plan or not any(row[:2] == tuple(indices) and row[3] == 0
+                           for row in frame_map(plan, estimate)):
+        raise ValueError("No usable overlap containing both cue frames.")
+    return plan, estimate
+
+
+def cue_main(argv):
+    parser = argparse.ArgumentParser(prog=f"{Path(sys.argv[0]).name} cue",
+                                     description="Align measured originals at a shared visible event.")
+    parser.add_argument("log", type=Path, help="Standard output of one record run with both workers measured")
+    parser.add_argument("--frames", nargs=2, type=int, required=True, metavar=("X5", "X6"),
+                        help="Zero-based presentation-frame indices of the same event")
+    parser.add_argument("--frame-map", type=Path, required=True, metavar="CSV")
+    args = parser.parse_args(argv)
+    try:
+        plan, estimate = cue_plan(args.log.read_text(encoding="utf-8"), args.frames)
+        count = write_frame_map(args.frame_map, plan, estimate)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print("CUE", *(f"{k}={round(v)}" for k, v in estimate.items()))
+    print("FRAMES", json.dumps(plan, sort_keys=True))
+    print("FRAME_MAP", f"pairs={count}")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["cue"]:
+        return cue_main(sys.argv[2:])
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="For offline alignment from a shared event, run dual-camera.py cue --help")
     parser.add_argument("action", choices=["check", "record", "preview", "photo"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
