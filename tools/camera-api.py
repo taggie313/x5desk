@@ -85,6 +85,13 @@ freeframe-manual|WRITE_PARAMS|keys: 21 params { video_exposure { program: 3 iso:
 freeframe-iso-priority|WRITE_PARAMS|keys: 21 params { video_exposure { program: 1 iso: 400 } } profile: 16
 freeframe-shutter-priority|WRITE_PARAMS|keys: 21 params { video_exposure { program: 2 shutter: 0.02 } } profile: 16
 freeframe-auto|WRITE_PARAMS|keys: 21 params { video_exposure {} } profile: 16
+freeframe-tuning|READ_PARAMS|keys: 7 keys: 24 keys: 39 profile: 16
+freeframe-ev-minus|WRITE_PARAMS|keys: 7 params { ev: -3 } profile: 16
+freeframe-ev-zero|WRITE_PARAMS|keys: 7 params {} profile: 16
+freeframe-wb-5000|WRITE_PARAMS|keys: 39 params { white_balance: 5000 } profile: 16
+freeframe-wb-auto|WRITE_PARAMS|keys: 39 params {} profile: 16
+freeframe-iso-limit-800|WRITE_PARAMS|keys: 24 params { iso_max: 800 } profile: 16
+freeframe-iso-limit-auto|WRITE_PARAMS|keys: 24 params {} profile: 16
 freeframe-normal|WRITE_PARAMS|keys: 100 params { exposure_control: 1 } profile: 16
 freeframe-start|START_RECORDING|mode: 5
 freeframe-stop|STOP_RECORDING|mode: 5

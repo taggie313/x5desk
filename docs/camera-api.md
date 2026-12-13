@@ -103,6 +103,25 @@ and horizon 1. Skip field 100. Use the same four programs on key 21.
 Full Auto (5) remembers the manual axes even when actual shutter time
 differs. See [X5 restoration and evidence](x5-11421.md#front-freeframe-exposure).
 
+### FreeFrame white balance, compensation and ISO ceiling
+
+Read keys 7, 24 and 39 on profile 16 and check the returned keys.
+On X6 select Pro first. Use one key per method 9 request and read
+the profile back each time. A zero scalar disappears on the wire.
+Keep the key and the empty params message. See `freeframe-ev-zero`.
+
+| Key | Program | Values tested |
+|---|---|---|
+| 39 white balance | Auto or Manual | 0 automatic, 3200, 5000, 5600, 6400 K |
+| 7 compensation | Auto | −3, 0, 3 in tenths of an EV |
+| 24 ceiling, X6 only | Auto | 0 automatic, 400, 800, 1600 |
+
+On X5 skip ceiling writes. The X5 acknowledged zero but retained
+1600 in Auto. The ceiling was back at zero after restoring Manual
+and Full Auto, returning to PureVideo and reopening FreeFrame Auto.
+The exact reset step is unknown. Restore changed values before
+switching programs. Keep a separate snapshot for each camera.
+
 ## Recording highlights
 
 While recording, send method 60 once with the elapsed milliseconds

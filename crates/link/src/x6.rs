@@ -204,6 +204,32 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             let single = profile == PhotoSingle;
             let normal = profile == VideoNormal;
             let pro = photo || normal;
+            if profile == pb::Profile::VideoSuper {
+                if key(P::Ev) {
+                    return matches!(params.ev, -3 | 0 | 3)
+                        && params
+                            == pb::Params {
+                                ev: params.ev,
+                                ..Default::default()
+                            };
+                }
+                if key(P::IsoMax) {
+                    return matches!(params.iso_max, 0 | 400 | 800 | 1600)
+                        && params
+                            == pb::Params {
+                                iso_max: params.iso_max,
+                                ..Default::default()
+                            };
+                }
+                if key(P::WhiteBalance) {
+                    return matches!(w, 0 | 3200 | 5000 | 5600 | 6400)
+                        && params
+                            == pb::Params {
+                                white_balance: w,
+                                ..Default::default()
+                            };
+                }
+            }
             if pro && key(P::Ev) {
                 return (-40..=40).contains(&params.ev)
                     && params
@@ -617,6 +643,47 @@ fn pro_write_boundaries() {
         };
         supported(crate::code::WRITE_PARAMS, &q.encode_to_vec())
     };
+    for (key, value, bad) in [
+        (
+            P::Ev,
+            V {
+                ev: -3,
+                ..Default::default()
+            },
+            V {
+                ev: 10,
+                ..Default::default()
+            },
+        ),
+        (
+            P::WhiteBalance,
+            V {
+                white_balance: 5600,
+                ..Default::default()
+            },
+            V {
+                white_balance: 4800,
+                ..Default::default()
+            },
+        ),
+        (
+            P::IsoMax,
+            V {
+                iso_max: 800,
+                ..Default::default()
+            },
+            V {
+                iso_max: 3200,
+                ..Default::default()
+            },
+        ),
+    ] {
+        assert!(ok(F::VideoSuper, &[key], value));
+        assert!(ok(F::VideoSuper, &[key], V::default()));
+        assert!(!ok(F::VideoSuper, &[key], bad));
+        assert!(!ok(F::VideoSuper, &[key], V { hdr: true, ..value }));
+        assert!(!ok(F::VideoSuper, &[key, P::Hdr], value));
+    }
     for duration in [0, 60, 180, 300, 600, 900, 1200, 1500, 1800] {
         let v = V {
             duration,

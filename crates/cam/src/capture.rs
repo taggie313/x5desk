@@ -927,14 +927,47 @@ impl St {
             && md.name == "VIDEO_SUPER"
             && matches!(
                 key.name.as_str(),
-                "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+                "white_balance"
+                    | "exposure_bias"
+                    | "video_iso_top_limit"
+                    | "exposure_program"
+                    | "exposure_iso"
+                    | "exposure_shutter_speed"
             )
         {
             if !self.freeframe_exposure_controls() {
                 return vec![];
             }
             let program = self.po.video_exposure.map(|e| e.program);
+            let has = |k: pb::Param| self.param_keys.contains(&(k as i32));
+            if self.x6
+                && key.name == "video_iso_top_limit"
+                && !values.is_empty()
+                && !values.iter().any(|v| v == "0")
+            {
+                values.insert(0, "0".into());
+            }
             values.retain(|v| match key.name.as_str() {
+                "white_balance" => {
+                    has(pb::Param::WhiteBalance)
+                        && matches!(program, Some(0 | 3))
+                        && matches!(self.po.white_balance, 0 | 3200 | 5000 | 5600 | 6400)
+                        && matches!(v.as_str(), "0" | "3200" | "5000" | "5600" | "6400")
+                }
+                "exposure_bias" => {
+                    has(pb::Param::Ev)
+                        && program == Some(0)
+                        && matches!(self.po.ev, -3 | 0 | 3)
+                        && matches!(v.as_str(), "-0.3" | "0" | "0.0" | "0.3")
+                }
+                // X5 acknowledges 0 but retains the last explicit ceiling in Auto.
+                "video_iso_top_limit" => {
+                    self.x6
+                        && has(pb::Param::IsoMax)
+                        && program == Some(0)
+                        && matches!(self.po.iso_max, 0 | 400 | 800 | 1600)
+                        && matches!(v.as_str(), "0" | "400" | "800" | "1600")
+                }
                 "exposure_iso" => {
                     matches!(program, Some(1 | 3)) && matches!(v.as_str(), "200" | "400" | "800")
                 }
@@ -2074,13 +2107,28 @@ impl W {
         // Exposure is written as a complete triple. Check both automatic
         // axes too, even if the user only changed the program. X5 FullAuto
         // reports remembered manual values, checked by freeframe_exposure_controls.
+        let mut tuning = None;
+        if (s.x6 || s.x5_usb)
+            && m == "VIDEO_SUPER"
+            && matches!(sl, conf::Slot::Ev | conf::Slot::Wb | conf::Slot::IsoTop)
+            && let Write::Photo(q) = &w
+            && let Some(p) = q.params
+        {
+            let mut t = s.po;
+            match sl {
+                conf::Slot::Ev => t.ev = p.ev,
+                conf::Slot::Wb => t.white_balance = p.white_balance,
+                _ => t.iso_max = p.iso_max,
+            }
+            tuning = Some(t);
+        }
         let expected = match &w {
             Write::Photo(q) if (s.x6 || s.x5_usb) && m == "VIDEO_SUPER" => {
                 q.params.as_ref().and_then(|p| p.video_exposure)
             }
             _ => None,
         };
-        if expected.is_some()
+        if (expected.is_some() || tuning.is_some())
             && (!s.freeframe_exposure_controls() || c.active_sensor().wait()?.device != lens)
         {
             return Ok(Out::No("FreeFrame exposure changed".into()));
@@ -2115,6 +2163,10 @@ impl W {
             let s = &self.st;
             if s.o.lens == lens
                 && (!verify_x5 || s.x5_usb && c.active_sensor().wait()?.device == lens)
+                && (tuning.is_none()
+                    || (tuning == Some(s.po)
+                        && s.allowed(k).iter().any(|x| x == v)
+                        && c.active_sensor().wait()?.device == lens))
                 && (expected.is_none()
                     || ((s.po.video_exposure == expected
                         || (s.x5_usb

@@ -2514,6 +2514,9 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
         conf:Some(Arc::new(Conf::parse(37,br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
             "record_resolution":{"list":{"default":["6016_3384_25","6016_3384_30","3840_2160_30"]}},
             "fov_type":{"list":{"default":["MEGA_VIEW"]}},
+            "white_balance":{"list":{"default":["0","3200","4800","5000","5600","6400"]}},
+            "exposure_bias":{"list":{"default":["-1","-0.3","0","0.3","1"]}},
+            "video_iso_top_limit":{"list":{"default":["400","800","1600","3200"]}},
             "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","ISO_PRIORITY","SHUTTER_PRIORITY","MANUAL"]}},
             "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
             "exposure_shutter_speed":{"list":{"default":["0","1/400","1/200","1/100","1/50","1/25"]}}
@@ -2562,6 +2565,15 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
     for k in &s.param_keys {
         reject(&|x| x.param_keys.retain(|v| v != k));
     }
+    assert!(s.allowed("white_balance").is_empty());
+    s.param_keys
+        .extend([WhiteBalance, Ev, IsoMax].map(|k| k as i32));
+    assert_eq!(
+        s.allowed("white_balance"),
+        ["0", "3200", "5000", "5600", "6400"]
+    );
+    assert!(s.allowed("exposure_bias").is_empty());
+    assert!(s.allowed("video_iso_top_limit").is_empty());
     for (program, iso, shutter) in [(1, 200, 0.), (2, 0, 0.01), (0, 0, 0.)] {
         s.po.video_exposure = Some(pb::params::Exposure {
             program,
@@ -2569,6 +2581,17 @@ fn freeframe_pro_requires_verified_lens_rate_and_axes() {
             shutter,
         });
         assert_eq!(s.allowed("exposure_iso").is_empty(), iso == 0);
+        if program == 0 {
+            assert_eq!(s.allowed("exposure_bias"), ["-0.3", "0", "0.3"]);
+            assert_eq!(
+                s.allowed("video_iso_top_limit"),
+                ["0", "400", "800", "1600"]
+            );
+        } else {
+            assert!(s.allowed("white_balance").is_empty());
+            assert!(s.allowed("exposure_bias").is_empty());
+            assert!(s.allowed("video_iso_top_limit").is_empty());
+        }
         assert_eq!(
             s.allowed("exposure_shutter_speed").is_empty(),
             shutter == 0.
@@ -2584,6 +2607,9 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
         mode:Some("VIDEO_SUPER".into()),
         vals:Some("VIDEO_SUPER".into()),
         conf:Some(Arc::new(Conf::parse(71,br#"{"Fisheyes06C":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
+            "white_balance":{"list":{"default":["0","3200","4800","5000","5600","6400"]}},
+            "exposure_bias":{"list":{"default":["-1","-0.3","0","0.3","1"]}},
+            "video_iso_top_limit":{"list":{"default":["400","800","1600","3200"]}},
             "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","MANUAL","ISO_PRIORITY","SHUTTER_PRIORITY"]}},
             "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
             "exposure_shutter_speed":{"list":{"default":["0","1/400","1/200","1/100","1/50","1/25"]}}
@@ -2594,6 +2620,16 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
         ..Default::default()
     };
     assert_eq!(s.allowed("exposure_program").len(), 5);
+    let mut auto = s.clone();
+    auto.po.video_exposure = Some(Default::default());
+    auto.param_keys
+        .extend([WhiteBalance, Ev, IsoMax].map(|k| k as i32));
+    assert!(auto.allowed("video_iso_top_limit").is_empty());
+    assert_eq!(auto.allowed("exposure_bias"), ["-0.3", "0", "0.3"]);
+    assert_eq!(
+        auto.allowed("white_balance"),
+        ["0", "3200", "5000", "5600", "6400"]
+    );
     assert!(s.allowed("exposure_iso").is_empty());
     assert!(s.allowed("exposure_shutter_speed").is_empty());
     assert_eq!(s.video_option(VideoOption::FreeFramePro(true)), None);

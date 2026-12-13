@@ -1103,3 +1103,13 @@ The first preview request after shutter priority returned 500 on each
 lens and succeeded on retry. Rear also passed the eleven-step Capture
 worker sequence. Front recorded a [paired manual take](paired-usb.md#matching-freeframe-exposure).
 Each run restored Front 6K25, MegaView, horizon on and Full Auto.
+
+### FreeFrame white balance, compensation and ISO ceiling
+
+On both 4K30 lenses and Front 6K25 and 6K30 the [profile 16 tuning
+values](camera-api.md#freeframe-white-balance-compensation-and-iso-ceiling)
+read back exactly. Each profile passed 17 writes, including zero resets.
+White balance was checked in Auto and Manual. Compensation and ISO
+ceiling were checked in Auto. A separate 22-step Capture worker test on
+Front 6K25 compared the app values to independent camera reads and
+restored Normal. ISO ceiling evidence here concerns settings only.

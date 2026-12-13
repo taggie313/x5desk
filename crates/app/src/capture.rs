@@ -2144,7 +2144,11 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             s.freeframe_exposure_controls()
                 && matches!(
                     k,
-                    "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+                    "white_balance"
+                        | "exposure_bias"
+                        | "exposure_program"
+                        | "exposure_iso"
+                        | "exposure_shutter_speed"
                 )
         } else if s.x5_usb && k == "record_duration" {
             s.loop_duration_available()
