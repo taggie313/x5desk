@@ -940,6 +940,8 @@ returned an empty URI and no new album entry. A longer preview-off run
 produced a 391-frame 3840 × 2160 MP4 and a proxy. All 13 one-second
 grayscale samples were black. Duration differed between runs, so the cause
 is unresolved. Check actual files and scene content in addition to state.
+A later [recorded comparison](preview-telemetry.md#recorded-instaframe-output)
+confirmed scene detail and changes in framing at 80°, 110° and 160°.
 
 The preview sent kinds 0x20, 0x30, 0x40, 0x83 and 0x84. No change in the
 profile response identified a subject lock. Neither the mode, follow view

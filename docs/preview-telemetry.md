@@ -125,8 +125,43 @@ floats varied together. These are representative stable readings.
 
 Converting the first float from radians alone gives incorrect angles at
 110° and above. Both hosts confirmed changes through the Capture worker
-and returned to the original profiles. This confirms camera settings and
-preview metadata. Recorded framing and native subject lock remain open.
+and returned to the original profiles. Native subject lock remains open.
+
+### Recorded InstaFrame output
+
+Seven new stationary USB tests on 2026-12-13 confirmed progressively
+wider framing in the saved MP4s. Both cameras were restored after each
+series. Configure the angle **before** recording with preview off.
+We requested six seconds on X5 and twelve on X6. Each original and its
+LRV decoded with scene contrast throughout. X5 metadata reported
+3840 × 2176 and **zero** frames on all four takes. Count actual video
+samples or decode the file. X6 metadata reported 3840 × 2160 and its
+frame counts agreed with the decoder.
+
+| Camera | Angle | Decoded frames per file | Relative image scale | Inliers / matches |
+|---|---:|---:|---:|---:|
+| X5 | 80° | 117 | 1.0000 | reference |
+| X5 | 110° | 120 | 0.6385 | 68 / 83 |
+| X5 | 135° | 123 | 0.4926 | 55 / 66 |
+| X5 | 160° | 122 | 0.4083 | 34 / 45 |
+| X6 | 80° | 389 | 1.0000 | reference |
+| X6 | 110° | 391 | 0.6457 | 335 / 362 |
+| X6 | 160° | 391 | 0.4337 | 147 / 177 |
+
+Run `python3 tools/check-instaframe.py 80.mp4 110.mp4 160.mp4` with
+originals from one fixed camera in a textured, stationary scene. Add
+135.mp4 before 160.mp4 for the X5. Requires FFmpeg, NumPy and OpenCV
+with SIFT. At 1.4 seconds the checker scales each sample to 480 × 270,
+matches features to the narrowest picture and fits translation, rotation
+and scale with RANSAC. The scene and lens distortion affect scale.
+This verifies relative widening only. It cannot establish the absolute
+optical angle, correct tracking or reliable recording in every session.
+
+An earlier X6 original and its proxy each decoded to 391 black frames at
+128 × 64 gray. In the new tests every frame had a luma range of at least
+20 on the same scale, including the 110° take made without an angle
+write after entering the mode. The cause of the earlier failure remains
+unknown. Check the picture even when duration and frame count look right.
 
 ## X5 paired shutter, kind 0x84
 
