@@ -133,6 +133,30 @@ def frame_map(plan, estimate):
         yield (frames["x5"], frames["x6"], round(t), round(t-u if slow=="x5" else u-t))
 
 
+def bookmark_pairs(plan, estimate, offsets):
+    """Locate saved bookmarks on the shared timeline without using them as sync cues."""
+    if not plan or not offsets or not any(offsets):
+        return []
+    rows = list(frame_map(plan, estimate))
+    if not rows:
+        return []
+    period = max(Fraction(1_000_000 * plan[m]["rate_den"], plan[m]["rate_num"])
+                 for m in ("x5", "x6"))
+    results = []
+    for model, stamps in zip(("x5", "x6"), offsets):
+        for stamp in stamps:
+            t = stamp - estimate[model + "_trim_us"]
+            if not 0 <= t < estimate["overlap_us"]:
+                continue
+            index = min(range(len(rows)), key=lambda i: abs(rows[i][2] - t))
+            x5, x6, slower, delta = rows[index]
+            if abs(slower - t) <= period / 2 + Fraction(1, 2):
+                results.append(dict(source=model, offset_us=stamp, shared_us=t, row=index,
+                                    x5_frame=x5, x6_frame=x6, rounding_us=slower - t,
+                                    x5_minus_x6_us=delta))
+    return sorted(results, key=lambda item: item["shared_us"])
+
+
 def write_frame_map(path, plan, estimate):
     if plan is None:
         raise ValueError("Both workers need --measure and consistent presentation timestamps.")
@@ -321,6 +345,12 @@ def main():
             plan = frame_plan(outputs, pair)
             if plan is not None:
                 print("FRAMES", json.dumps(plan, sort_keys=True))
+                if args.highlight_at is not None:
+                    offsets = [[int(v) for v in re.findall(
+                        r"^HIGHLIGHT late_us=-?\d+ offset_us=(\d+)$", text, re.M)]
+                        if "HIGHLIGHT verified_in_file=true" in text.splitlines() else []
+                        for text in outputs]
+                    print("BOOKMARKS", json.dumps(bookmark_pairs(plan, pair, offsets), sort_keys=True))
             if args.frame_map is not None:
                 try:
                     count = write_frame_map(args.frame_map, plan, pair)

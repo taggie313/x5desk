@@ -15,6 +15,25 @@ def clip(start, drift=0, duration=5000):
 
 
 class Timing(unittest.TestCase):
+    def test_bookmark_trim_and_sort(self):
+        outputs = [clip(t) + "CADENCE scale=25 ticks=1 count=125 first_us=2345\n"
+                   for t in (1000000, 1500000)]
+        est = alignment(outputs, 0)
+        plan = tool["frame_plan"](outputs, est)
+        marks = tool["bookmark_pairs"](plan, est, [[100, 2010000], [1000000, 4500000]])
+        self.assertEqual(len(marks), 2)
+        self.assertEqual([m["source"] for m in marks], ["x6", "x5"])
+        self.assertEqual([m["shared_us"] for m in marks], [1000000, 1510000])
+        rows = list(tool["frame_map"](plan, est))
+        for m in marks:
+            self.assertEqual(rows[m["row"]][:2], (m["x5_frame"], m["x6_frame"]))
+            self.assertLessEqual(abs(m["rounding_us"]), 20000)
+
+    def test_bookmark_missing_or_unavailable(self):
+        fn = tool["bookmark_pairs"]
+        self.assertEqual(fn(None, None, [[5], [7]]), [])
+        self.assertEqual(fn({"x5": {}}, {}, [[], []]), [])
+
     def test_earlier_x6(self):
         result = alignment([clip(1700000, 2000), clip(1200000)], 0)
         self.assertEqual(result, dict(x5_minus_x6_us=501000, x5_trim_us=0,

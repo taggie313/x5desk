@@ -732,7 +732,8 @@ impl St {
             (false, true, "VIDEO_PURE", true, Lens::Both, 167) => {
                 self.cap == 0 || self.cap == C::PureRecording as i32
             }
-            (true, false, "VIDEO_SUPER", false, Lens::Front, 418) => {
+            (true, false, "VIDEO_SUPER", false, Lens::Front, 418)
+            | (true, false, "VIDEO_SUPER", false, Lens::Front | Lens::Rear, 24) => {
                 self.o.model == "Insta360 X6"
                     && self.o.firmware == "v1.4.165"
                     && (self.cap == 0 || self.cap == C::SuperRecording as i32)

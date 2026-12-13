@@ -2454,6 +2454,22 @@ fn saved_highlight_profiles() {
             418,
             C::SuperRecording,
         ),
+        (
+            true,
+            "VIDEO_SUPER",
+            V::VideoSuper,
+            Lens::Front,
+            24,
+            C::SuperRecording,
+        ),
+        (
+            true,
+            "VIDEO_SUPER",
+            V::VideoSuper,
+            Lens::Rear,
+            24,
+            C::SuperRecording,
+        ),
     ] {
         let mut st = St {
             x6,
@@ -2487,7 +2503,12 @@ fn saved_highlight_profiles() {
         reject(&|s| s.vals = None);
         reject(&|s| s.o.stitching = true);
         reject(&|s| s.po.resolution += 1);
-        reject(&|s| s.o.lens = Lens::Rear as i32);
+        if res == 24 {
+            reject(&|s| s.o.lens = Lens::Both as i32);
+            reject(&|s| s.both = true);
+        } else {
+            reject(&|s| s.o.lens = Lens::Rear as i32);
+        }
         reject(&|s| s.o.video_mode = V::VideoNormal as i32);
         if x6 {
             reject(&|s| s.o.firmware.clear());

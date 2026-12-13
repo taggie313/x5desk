@@ -371,7 +371,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             && p.horizon == 1;
         supports_mark = matches!(
             (c.is_x6(), o.lens(), mode, p.resolution),
-            (true, pb::Lens::Front, R::Super, 418) | (false, pb::Lens::Both, R::Pure, 167)
+            (true, pb::Lens::Front, R::Super, 418)
+                | (false, pb::Lens::Both, R::Pure, 167)
+                | (_, pb::Lens::Front | pb::Lens::Rear, R::Super, 24)
         );
         print!(
             "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",

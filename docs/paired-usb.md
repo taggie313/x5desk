@@ -305,7 +305,7 @@ would introduce a large systematic error. Read back each actual position.
 
 Use `record --seconds 8 --highlight-at 5` with the worker commands
 above to request one bookmark on each camera. This option requires
-the two tested profiles above. Specify whole seconds from each
+the profiles above or Front or Rear FreeFrame 4K30 (24) on either body. Specify whole seconds from each
 scheduled start command, at least four seconds after start and three
 before stop. An X5 delay shifts that camera's entire schedule.
 Both hosts must echo the same interval and highlight time before go.
@@ -324,6 +324,37 @@ trailer matches USB. A failure can leave a valid unmarked clip.
 
 Both cameras returned to idle and kept their original modes in all
 four takes. All twelve marks matched between USB and file.
+
+### Shared bookmark locations
+
+Takes 21 and 22 added Front and Rear FreeFrame 4K30 on both bodies.
+A test harness applied ISO 640, 1/60 s, 5000 K, MegaView and horizon on.
+Both original trailers confirmed about 16.667 ms in the first second.
+All four marks matched USB. The harness restored each camera and
+a fresh connection confirmed the starting modes.
+
+| Lens | X5 offset µs | X6 offset µs | Estimated X5 lead µs | X5 mark on shared timeline µs | X6 mark on shared timeline µs |
+|---|---:|---:|---:|---:|---:|
+| Front | 3499965 | 3379407 | 770229 | 2729736 | 3379407 |
+| Rear | 3566631 | 3412824 | 822369 | 2744262 | 3412824 |
+
+With matching settings already selected, use
+`record --seconds 9 --match-wb --highlight-at 5 --frame-map take.csv`
+and both worker commands with `--measure`. When a frame plan is
+available the coordinator prints `BOOKMARKS`, a JSON array ordered by
+time. Each verified mark is independent. Subtract the source trim
+from its clip offset to obtain `shared_us`. For example, the Front
+X5 mark lands near X5 frame 105 and X6 frame 82. The Front X6 mark
+lands near frames 124 and 101. The difference of 649671 µs between
+those two marks would make a poor clock correction.
+
+`row` counts from zero after the frame CSV header. `rounding_us`
+is the selected slower picture's timestamp minus the shared mark time.
+`x5_minus_x6_us` compares the two pictures. Omit marks outside the
+overlap or farther than half a slower frame from the nearest row
+(allowing half a microsecond of integer rounding). An empty array
+means there are no verified marks with a usable match. Keep original
+offsets for editing and verify synchronization against a shared cue.
 
 ## Matching FreeFrame exposure
 
