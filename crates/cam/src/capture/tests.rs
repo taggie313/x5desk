@@ -1055,10 +1055,20 @@ fn x6_single_lens_guards() {
     assert!(conf::x6_control(false, "VIDEO_PURE", "white_balance"));
     assert!(conf::x6_control(false, "PHOTO_SINGLE", "raw_capture_type"));
     for m in conf::X6_SINGLE {
-        for key in ["exposure_program", "iq_color_mode", "sharpness_level"] {
+        for key in [
+            "exposure_program",
+            "exposure_iso",
+            "exposure_shutter_speed",
+            "iq_color_mode",
+            "sharpness_level",
+        ] {
             assert_eq!(
                 conf::x6_control(false, m, key),
-                m == "VIDEO_NORMAL" && key == "exposure_program"
+                matches!(m, "VIDEO_NORMAL" | "VIDEO_SUPER")
+                    && matches!(
+                        key,
+                        "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+                    )
             );
         }
     }
