@@ -82,8 +82,8 @@ pub struct Info {
     /// Absent values are common even on a successful settings read.
     pub remote_type: Option<i32>,
     pub remote_version: Option<String>,
-    /// A separate, read-only inventory. A path may also exist on the SD card.
-    pub internal_files: Option<Arc<Vec<String>>>,
+    /// Read-only, separate from the download queue. Paths may overlap across volumes.
+    pub inventory: Option<(pb::Volume, Arc<Vec<String>>)>,
     /// SSID and password of the camera's access point
     pub wifi: Option<(String, String)>,
     /// camera clock minus the computer's, s
@@ -99,6 +99,21 @@ pub struct Info {
     pub disk: Vec<disk::Vol>,
     /// the album shows this card (its mount point) instead of the camera
     pub src: Option<PathBuf>,
+}
+
+impl Info {
+    pub fn can_list_volume(&self, volume: pb::Volume) -> bool {
+        !self.busy
+            && !self.preview_hold
+            && matches!(volume, pb::Volume::Internal | pb::Volume::Sd)
+            && self.storages.iter().any(|s| {
+                s.volume == volume as i32
+                    && matches!(
+                        pb::Card::try_from(s.card),
+                        Ok(pb::Card::Ok | pb::Card::Full)
+                    )
+            })
+    }
 }
 
 /// One album load: listing (files, file info, favourites) and thumbnails (from the camera, from the disk cache).
@@ -121,7 +136,7 @@ pub enum Cmd {
     },
     Disconnect,
     Refresh,
-    ListInternal,
+    ListVolume(pb::Volume),
     /// Item keys whose thumbnails go first.
     Want(Vec<String>),
     /// Not while the camera records.
@@ -614,34 +629,29 @@ impl W {
                     self.note("disconnected", false)
                 }
             }
-            Cmd::ListInternal => {
+            Cmd::ListVolume(volume) => {
                 let Some(c) = self.cam.clone().filter(|c| c.is_x6()) else {
                     return;
                 };
-                if !self
-                    .info
-                    .storages
-                    .iter()
-                    .any(|s| s.volume == pb::Volume::Internal as i32 && s.card == 0)
-                {
+                if !self.info.can_list_volume(volume) {
                     return;
                 }
-                self.info.internal_files = None;
+                self.info.inventory = None;
                 let result = (|| -> link::Result<_> {
                     let mut files = vec![];
                     for kind in [pb::Media::VideoPhoto, pb::Media::Raw] {
                         if c.capture_status().wait()?.state != 0 {
                             return Err(Error::Busy);
                         }
-                        files.extend(c.files(kind, pb::Volume::Internal).wait()?);
+                        files.extend(c.files(kind, volume).wait()?);
                     }
                     files.sort_unstable();
                     files.dedup();
                     Ok(files)
                 })();
                 match result {
-                    Ok(files) => self.info.internal_files = Some(Arc::new(files)),
-                    Err(e) => self.note(format!("Internal storage: {e}"), true),
+                    Ok(files) => self.info.inventory = Some((volume, Arc::new(files))),
+                    Err(e) => self.note(format!("{volume:?} storage: {e}"), true),
                 }
                 self.info();
             }
@@ -843,7 +853,7 @@ impl W {
                 i.battery = o.battery.or(i.battery.take());
                 i.storage = o.storage;
                 if i.storages != o.storages {
-                    i.internal_files = None;
+                    i.inventory = None;
                 }
                 i.storages = o.storages;
                 i.remote_type = o.remote_type;

@@ -996,13 +996,7 @@ impl Cam {
                             let used = 1.0 - s.free as f32 / s.total.max(1) as f32;
                             let c = if s.free < 2_000_000_000 { DANGER } else { TEXT };
                             let f = tr!("{size} free", size = mb(s.free));
-                            chip(
-                                ui,
-                                Lead::Bar(used),
-                                &f,
-                                c,
-                                &storage_tip(s),
-                            )
+                            chip(ui, Lead::Bar(used), &f, c, &storage_tip(s))
                         }
                         _ => chip(ui, Lead::No, &storage(s), DANGER, ""),
                     }
@@ -1291,23 +1285,39 @@ impl Cam {
                 ] {
                     if let Some(s) = i.storages.iter().find(|s| s.volume == vol as i32) {
                         let mut state = storage(s);
-                        if i.storage.as_ref().is_some_and(|active| active.volume == s.volume) {
+                        if i.storage
+                            .as_ref()
+                            .is_some_and(|active| active.volume == s.volume)
+                        {
                             state = tr!("{state} · active", state = state);
                         }
                         kv(ui, label, &state, TEXT);
                     }
                 }
-                if ui
-                    .add_enabled(!i.busy, egui::Button::new(t("List internal files")))
-                    .clicked()
-                {
-                    let _ = self.w.tx.send(Cmd::ListInternal);
-                }
-                if let Some(files) = &i.internal_files {
-                    if files.is_empty() {
-                        ui.label(t("No internal media found."));
+                ui.horizontal_wrapped(|ui| {
+                    for (volume, label) in [
+                        (pb::Volume::Internal, "List internal files"),
+                        (pb::Volume::Sd, "List SD files"),
+                    ] {
+                        if ui
+                            .add_enabled(i.can_list_volume(volume), egui::Button::new(t(label)))
+                            .clicked()
+                        {
+                            let _ = self.w.tx.send(Cmd::ListVolume(volume));
+                        }
+                    }
+                });
+                if let Some((volume, files)) = &i.inventory {
+                    let count = files.len();
+                    ui.label(if *volume == pb::Volume::Internal {
+                        tr!("Internal storage · {count} files", count = count)
                     } else {
-                        ui.label(t("Use U-disk mode to import internal files."));
+                        tr!("SD card · {count} files", count = count)
+                    });
+                    if !files.is_empty() {
+                        if *volume == pb::Volume::Internal {
+                            ui.label(t("Use U-disk mode to import internal files."));
+                        }
                         egui::ScrollArea::vertical().max_height(160.).show_rows(
                             ui,
                             18.,

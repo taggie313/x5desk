@@ -1132,3 +1132,29 @@ fn real_x5_handoff() {
     eprintln!("{video} video frames, {total} bytes identical");
     assert!(video > 0);
 }
+
+#[test]
+fn explicit_inventory_requires_readable_volume_and_idle_link() {
+    use pb::{Card, Storage, Volume};
+    let mut i = Info::default();
+    for v in [Volume::Internal, Volume::Sd] {
+        i.storages = vec![Storage {
+            volume: v as i32,
+            ..Default::default()
+        }];
+        assert!(i.can_list_volume(v));
+        assert!(!i.can_list_volume(Volume::Camera));
+        i.storages[0].card = Card::Full as i32;
+        assert!(i.can_list_volume(v));
+        i.busy = true;
+        assert!(!i.can_list_volume(v));
+        i.busy = false;
+        i.preview_hold = true;
+        assert!(!i.can_list_volume(v));
+        i.preview_hold = false;
+        for card in [Card::Missing as i32, Card::Formatting as i32, 999] {
+            i.storages[0].card = card;
+            assert!(!i.can_list_volume(v));
+        }
+    }
+}
