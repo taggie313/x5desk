@@ -31,7 +31,7 @@ offset  size  field
 4       1     version, 1
 5       1     header length, 0x0c (12)
 6       1     type
-7       1     counter, wraps at 256
+7       1     counter, use 1 through 255 for host sends
 8       4     payload length n, u32 LE
 12      n     payload
 12+n    4     trailing check
@@ -43,6 +43,24 @@ and the payload, XOR the byte into the **low** eight bits, then run 32 MSB-first
 Append the result little-endian. This supersedes the earlier heartbeat-only fit. The position of the varying ID
 bytes in repeated posture messages revealed the 32-bit stride. The same rule reproduces the card, posture,
 heartbeat and settings packets, including the response from firmware v1.4.165.
+
+### Host packet counter rollover
+
+On 2026-12-13, outgoing packet byte 7 equal to zero coincided with
+both method 15 timeouts in 540 reads. The affected reads were 251 and
+495 because heartbeats and setup share that counter. Forcing zero
+after 13 instead of 255 reproduced three timeouts on three trials.
+Skipping zero yielded 1,060 successful status reads across four
+rollovers. Firmware v1.4.165, one X6. This does not establish whether
+a write with counter zero could take effect despite a missing reply.
+
+Start a fresh connection with host counter 1. After 255 use 1. Include
+heartbeat, command and tunnel packets. The 30-bit transaction ID and
+incoming sequence are independent. Preserve the raw decoder's ability
+to parse any counter. X5 V1 framing stays unchanged.
+
+With an idle X6 as the only USB app-mode device, repeat the read-only
+test using `X6_ROLLOVER=1 cargo test -p link --lib real_x6_rollover`.
 
 **Notifications.** On 2026-12-11, sending a heartbeat as soon as the X6 appeared in Control with Android mode
 yielded two complete type-04 packets. Both fit the X5's nine-byte message prefix (`crates/link/src/wire.rs`):
@@ -64,7 +82,7 @@ heartbeats, consistent with independent sequences. The earlier partial 31-byte c
 - On a responsive connection a bulk write starts a heartbeat stream: one type-05 packet a second, its counter restarting at 1 on each new
   connection (the first packet read may be one left over from the previous connection). The X5's 7-byte heartbeat,
   its SYNC and random bytes all start it.
-- A host heartbeat with a correct check (type 05, any counter, no payload) gets one type-05 reply about 10 ms later,
+- A host heartbeat with a correct check (type 05, nonzero counter, no payload) gets one type-05 reply about 10 ms later,
   on top of the camera's own once-a-second ticks. Echoing the camera's packets back makes a ping-pong at about
   8 ms per round trip.
 - Packets with a wrong check, and non-`UCD2` bytes, get no reply of their own.

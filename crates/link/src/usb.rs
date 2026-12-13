@@ -315,7 +315,7 @@ impl Link for Usb {
         // Commands, heartbeats and HTTP share one packet counter.
         let framed;
         let p = if self.x6 {
-            self.seq = self.seq.wrapping_add(1);
+            self.seq = crate::ucd2::next_host_seq(self.seq);
             framed = wire::reframe(p, self.seq);
             &framed[..]
         } else {

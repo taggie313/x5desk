@@ -26,6 +26,22 @@ fn check(bytes: &[u8]) -> u32 {
     crc
 }
 
+/// One outgoing counter per X6 USB session, shared by all packet types.
+/// The X6 v1.4.165 stopped replying to status reads sent with counter 0.
+/// Leave the codec unrestricted for received packets and recorded samples.
+pub fn next_host_seq(previous: u8) -> u8 {
+    previous.wrapping_add(1).max(1)
+}
+
+#[test]
+fn host_counter_skips_zero_on_every_rollover() {
+    let mut seq = 0;
+    for i in 0..1060 {
+        seq = next_host_seq(seq);
+        assert_eq!(usize::from(seq), i % 255 + 1);
+    }
+}
+
 pub fn encode(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
     let mut b = Vec::with_capacity(16 + payload.len());
     b.extend_from_slice(b"UCD2\x01\x0c");

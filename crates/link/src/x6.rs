@@ -120,6 +120,25 @@ fn real_x6() {
     session.close().unwrap();
 }
 
+/// A real USB session through four host counter rollovers. No captures or writes.
+#[test]
+fn real_x6_rollover() {
+    if std::env::var_os("X6_ROLLOVER").is_none() {
+        return;
+    }
+    let session = Session::open().unwrap();
+    let result = (0..1060).try_for_each(|_| {
+        let status = session.camera.capture_status().wait()?;
+        if status.state == 0 {
+            Ok(())
+        } else {
+            Err(Error::Busy)
+        }
+    });
+    session.close().unwrap();
+    result.unwrap();
+}
+
 /// Keep unverified commands, notably clock sync and storage changes, off X6 USB.
 pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
     use crate::code::*;

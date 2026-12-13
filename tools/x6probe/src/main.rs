@@ -86,15 +86,16 @@ fn main() {
         send(r, &format!("raw #{k}"));
         std::thread::sleep(Duration::from_millis(300));
     }
+    let mut heartbeat_seq = 0;
     let (mut hb, mut total, mut seq, mut last): (Instant, usize, u32, Option<Vec<u8>>) = (Instant::now(), 0, 1, None);
     while t0.elapsed() < Duration::from_secs(secs) {
         if mode == "x5" && hb.elapsed() >= Duration::from_secs(1) {
             send(HB, "X5 HB");
             hb = Instant::now();
         }
-        if mode == "hb" && (seq == 1 || hb.elapsed() >= Duration::from_secs(1)) {
-            let p = ucd2_empty(5, seq as u8);
-            seq += 1;
+        if mode == "hb" && (heartbeat_seq == 0 || hb.elapsed() >= Duration::from_secs(1)) {
+            heartbeat_seq = ucd2::next_host_seq(heartbeat_seq);
+            let p = ucd2_empty(5, heartbeat_seq);
             send(&p, "UCD2 HB, computed");
             hb = Instant::now();
         }
