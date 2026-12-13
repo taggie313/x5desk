@@ -493,6 +493,17 @@ The new CSV contains the chosen pair with zero residual by construction.
 This does not prove the two exposures were simultaneous. Inspect
 another shared event later in the recordings to check for drift.
 
+For a second visual check, add `--check-frames X5_INDEX X6_INDEX`
+to the same command. Pick the first frame showing each event on
+each camera. Both second indices must be later and inside their
+respective tracks. The command compares the time between events on
+X5 with the time between events on X6 using exact frame periods.
+For two first-visible observations on one camera, the difference in
+frame rounding can span one period. The comparison therefore allows
+one period per camera, about 73 ms for 30 and 25 fps. A larger gap
+stops CSV creation. A smaller one cannot rule out sub-frame drift.
+The command leaves both playback speeds unchanged.
+
 Tests replayed 17 recorded pairs using selected frame indices to
 check arithmetic and file handling. No known shared visual cue was
 available on the bench. Never substitute camera bookmark times.

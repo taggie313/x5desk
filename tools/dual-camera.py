@@ -294,16 +294,45 @@ def cue_plan(log, indices):
     return plan, estimate
 
 
+def check_second_cue(plan, first, second):
+    """Compare two visible events without stretching either video."""
+    if len(first) != 2 or len(second) != 2:
+        raise ValueError("Use one frame from each camera for both events.")
+    spans, steps = [], []
+    for m, a, b in zip(("x5", "x6"), first, second):
+        video = plan[m]
+        if not 0 <= a < b < video["frame_count"]:
+            raise ValueError(f"{m} needs a later check frame inside the recording.")
+        step = Fraction(1_000_000 * video["rate_den"], video["rate_num"])
+        steps.append(step)
+        spans.append((b - a) * step)
+    # Assuming the first frame showing each event, an interval between
+    # two events can differ from the observed interval by up to one
+    # presentation frame per camera, even with perfectly matched clocks.
+    band = sum(steps)
+    difference = spans[0] - spans[1]
+    return dict(x5_span_us=round(spans[0]), x6_span_us=round(spans[1]),
+                x5_minus_x6_us=round(difference), frame_bound_us=round(band),
+                exceeds_frame_bound=abs(difference) > band)
+
+
 def cue_main(argv):
     parser = argparse.ArgumentParser(prog=f"{Path(sys.argv[0]).name} cue",
                                      description="Align measured originals at a shared visible event.")
     parser.add_argument("log", type=Path, help="Standard output of one record run with both workers measured")
     parser.add_argument("--frames", nargs=2, type=int, required=True, metavar=("X5", "X6"),
                         help="Zero-based presentation-frame indices of the same event")
+    parser.add_argument("--check-frames", nargs=2, type=int, metavar=("X5", "X6"),
+                        help="Check the first frames showing a second, later shared event")
     parser.add_argument("--frame-map", type=Path, required=True, metavar="CSV")
     args = parser.parse_args(argv)
     try:
         plan, estimate = cue_plan(args.log.read_text(encoding="utf-8"), args.frames)
+        if args.check_frames is not None:
+            comparison = check_second_cue(plan, args.frames, args.check_frames)
+            print("CUE_CHECK", json.dumps(comparison, sort_keys=True))
+            if comparison["exceeds_frame_bound"]:
+                raise ValueError("Event spacing disagrees beyond frame rounding. Check both cues before mapping.")
         count = write_frame_map(args.frame_map, plan, estimate)
     except (OSError, ValueError) as error:
         parser.error(str(error))

@@ -21,6 +21,18 @@ class Cue(unittest.TestCase):
            "x6 TIMING idle=true\nSAVED additions=2\n"
            "CADENCE scale=25 ticks=1 count=150 first_us=12\n")
 
+    def test_second_event_keeps_frame_uncertainty(self):
+        plan, _ = tool["cue_plan"](self.LOG, (0, 0))
+        check = tool["check_second_cue"]
+        same = check(plan, (0, 0), (120, 100))
+        self.assertEqual(same["x5_minus_x6_us"], 4000)
+        self.assertEqual(same["frame_bound_us"], 73367)
+        self.assertFalse(same["exceeds_frame_bound"])
+        self.assertTrue(check(plan, (0, 0), (120, 103))["exceeds_frame_bound"])
+        for indices in [(5, 1), (10, 3), (180, 30), (40, 150), (30,)]:
+            with self.assertRaises(ValueError):
+                check(plan, (5, 3), indices)
+
     def test_cues_without_clock_estimates(self):
         for indices in [(0, 0), (60, 20), (1, 28), (179, 149)]:
             plan, est = tool["cue_plan"](self.LOG, indices)
