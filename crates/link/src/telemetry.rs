@@ -105,6 +105,30 @@ pub struct InstaFrame {
     pub values: [f32; 14],
 }
 
+impl InstaFrame {
+    /// Match a measured pair of framing parameters. No interpolation or
+    /// conversion from radians, and no assertion about the recorded crop.
+    pub fn observed_angle(&self) -> Option<u32> {
+        let x5 = self.header == (0, 0);
+        if !x5 && self.header != (6, 0) {
+            return None;
+        }
+        [
+            (80, 1.396263, 0.0),
+            (110, 1.62804, 0.19998),
+            (135, 1.631499, 0.486749),
+            (160, 1.63488, 0.74999),
+        ]
+        .into_iter()
+        .find_map(|(angle, a, b)| {
+            ((x5 || angle != 135)
+                && (self.values[0] - a).abs() < 0.0001
+                && (self.values[1] - b).abs() < 0.0001)
+                .then_some(angle)
+        })
+    }
+}
+
 /// Match only the current picture. Packets can arrive on either side of the video packet.
 #[derive(Default)]
 pub struct History(std::collections::VecDeque<(u64, std::time::Instant, Reading)>);
@@ -247,6 +271,45 @@ mod tests {
         f.data.truncate(1009);
         assert_eq!(f.preview_exposure(), None);
     }
+    #[test]
+    fn instaframe_requires_both_measured_floats_and_known_header() {
+        for (header, a, b, angle) in [
+            (0, 1.3962623_f32, 0_f32, 80),
+            (0, 1.628071, 0.19995189, 110),
+            (0, 1.6314985, 0.4867493, 135),
+            (0, 1.6348974, 0.7499712, 160),
+            (6, 1.3962634, 0., 80),
+            (6, 1.6280104, 0.19999999, 110),
+            (6, 1.6348675, 0.75, 160),
+        ] {
+            let mut f = frame(stream::INSTAFRAME, 72);
+            f.data[..8].copy_from_slice(&f.ts.to_le_bytes());
+            f.data[8] = header;
+            f.data[16..20].copy_from_slice(&a.to_le_bytes());
+            f.data[20..24].copy_from_slice(&b.to_le_bytes());
+            let v = f.instaframe().unwrap();
+            assert_eq!(v.observed_angle(), Some(angle));
+            for i in [0, 1] {
+                let mut shifted = v;
+                shifted.values[i] += 0.001;
+                assert_eq!(shifted.observed_angle(), None);
+            }
+            for h in [(1, 0), (header as u32, 1)] {
+                assert_eq!(InstaFrame { header: h, ..v }.observed_angle(), None);
+            }
+            if angle == 135 {
+                assert_eq!(
+                    InstaFrame {
+                        header: (6, 0),
+                        ..v
+                    }
+                    .observed_angle(),
+                    None
+                );
+            }
+        }
+    }
+
     #[test]
     fn instaframe_header_requires_exact_length_and_clock() {
         let mut f = frame(stream::INSTAFRAME, 72);

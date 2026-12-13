@@ -146,6 +146,15 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             action == "preview" || (action == "record" && mode != R::Gimbal),
             "unsupported action for mode",
         )?;
+        let selected = if mode == R::Gimbal {
+            let reply = c.params(&[P::ViewAngle], profile).wait()?;
+            reply
+                .params
+                .filter(|_| reply.keys.contains(&(P::ViewAngle as i32)))
+                .and_then(|v| v.view_angle)
+        } else {
+            None
+        };
         let initial = clock()?;
         let fresh = preflight()?;
         check(
@@ -170,7 +179,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             let mut bytes = 0;
             let mut kinds = std::collections::BTreeMap::new();
             let mut dims = None;
-            let mut packets = std::collections::BTreeSet::new();
+            let mut packets = std::collections::BTreeMap::new();
             let mut headers = std::collections::BTreeSet::new();
             let mut unknown = 0;
             let mut history = link::telemetry::History::default();
@@ -193,9 +202,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                         *kinds.entry(f.kind).or_insert(0usize) += 1;
                         history.push(&f);
                         if f.kind == link::stream::INSTAFRAME {
-                            if let Some(header) = f.instaframe().map(|v| v.header) {
-                                headers.insert(header);
-                                packets.insert(f.ts);
+                            if let Some(v) = f.instaframe() {
+                                headers.insert(v.header);
+                                packets.insert(f.ts, v.observed_angle());
                             } else {
                                 unknown += 1;
                             }
@@ -223,7 +232,24 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             idle()?;
             check(times.len() > 1, "no preview")?;
             if !packets.is_empty() || unknown != 0 {
-                let matched = packets.intersection(&video).count();
+                let mut angles = std::collections::BTreeMap::new();
+                let mut matched = 0;
+                let mut unresolved = 0;
+                for (ts, angle) in &packets {
+                    if video.contains(ts) {
+                        matched += 1;
+                        if let Some(n) = angle {
+                            *angles.entry(*n).or_insert(0usize) += 1;
+                        } else {
+                            unresolved += 1;
+                        }
+                    }
+                }
+                if mode == R::Gimbal {
+                    println!(
+                        "FRAMING selected={selected:?} matched={matched} degrees={angles:?} unresolved={unresolved}"
+                    );
+                }
                 println!(
                     "EXTRA83 valid={} unmatched={} unknown={unknown} headers={headers:?}",
                     packets.len(),

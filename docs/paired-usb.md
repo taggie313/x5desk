@@ -108,7 +108,16 @@ Join by timestamp, never by arrival order. No verified subject-selection
 command or lock indicator emerged. A controlled lock and release with a
 moving subject is still needed.
 
-See [live preview telemetry](preview-telemetry.md) for details on shutter and ISO fields.
+The FRAMING line reports the angle read before arming, the number of
+distinct 0x83 timestamps also present in video, and a histogram of the
+observed angles for those pictures. Unrecognized float pairs and headers
+count as unresolved. Malformed packets appear separately under EXTRA83.
+Only the measured pairs in [live preview telemetry](preview-telemetry.md)
+are recognized, within 0.0001 of each stored float. No interpolation.
+
+A second paired run matched 135° on all 170 X5 pictures and 110° on all
+164 X6 pictures with telemetry. One additional X6 packet had no matching
+picture. A matching angle confirms the preview metadata only.
 
 ## Offline tests
 
