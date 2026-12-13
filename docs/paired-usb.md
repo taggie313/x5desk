@@ -592,3 +592,35 @@ take drifted from 0.918 to 2.066 s apart. Only two low resolution
 pairs passed this loose filter. Invalid clock samples suppress the
 comparison. A shared command deadline cannot guarantee simultaneous
 exposures or six images in this scene.
+
+### Computer-paced single photos
+
+Use `series` with the same two worker commands as `photo`. Select
+high resolution 360 Single Photo, PureShot, HDR off and timer off.
+The coordinator requests **three** separate exposures at offsets 0,
+20 and 40 seconds. Both workers stay connected. Each round rechecks
+the camera, inventory and host clocks, and requires fresh ARMED and
+go messages. The next round needs two verified originals and usable
+clock readings. A missed deadline cancels remaining rounds. Check
+both cameras before retrying since earlier photos remain saved.
+
+On 2026-12-13 an initial run stopped after two saved pairs when the
+best X5 clock query took 20.071 ms. Series workers now allow up to
+40 clock samples and reject poor initial timing before arming. The
+20 ms cutoff still applies. These complete runs used the same room
+and high resolution profiles as above. Each entry is X5 minus X6
+in ms, using field 24 and the mean of the two media clock estimates.
+
+| Requested exposure | X5 command offset (µs) | Pair 1 | Pair 2 | Pair 3 |
+|---|---:|---:|---:|---:|
+| X5 Full Auto, X6 Auto | 0 | −385.099 | −174.061 | −124.510 |
+| Manual ISO 200, 1/100 s | 0 | +560.033 | +479.438 | +476.175 |
+| Manual ISO 200, 1/100 s | −479438 | +21.010 | +10.007 | −30.342 |
+
+The third run used `--x5-delay-us=-479438`, advancing X5 by the
+median difference from the second run. The sign reversed with
+automatic exposure. Calibrate separately for the scene and profile.
+No compensation is automatic. These are metadata estimates without
+a common optical reference. The test fixture verified manual settings
+by readback and restored exposure, timers and video modes. The public
+command leaves setup to the operator.

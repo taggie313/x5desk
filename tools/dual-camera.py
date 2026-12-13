@@ -182,6 +182,8 @@ def both(pool, processes, action, timeout, phase):
         future.result()
     if pending:
         missing = ", ".join(model for model, job in tasks.items() if job in pending)
+        if phase == "save verification":
+            raise RuntimeError(f"{missing} {phase} timed out. Check both cameras.")
         raise RuntimeError(f"{missing} {phase} timed out. Pair cancelled before go.")
     return [job.result() for job in tasks.values()]
 
@@ -361,12 +363,23 @@ def interval_pairs(outputs):
     return dict(x5_us=a, x6_us=b, pairs=pairs)
 
 
+def read_saved(item):
+    model, proc = item
+    lines = []
+    for line in proc.stdout:
+        if line.strip() == "SAVED":
+            return "".join(lines)
+        print(model, line.rstrip(), flush=True)
+        lines.append(line)
+    raise RuntimeError(f"{model} could not verify the photo. Check both cameras.")
+
+
 def main():
     if sys.argv[1:2] == ["cue"]:
         return cue_main(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__, epilog="For offline alignment from a shared event, run dual-camera.py cue --help")
-    parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse", "interval"])
+    parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse", "interval", "series"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
@@ -427,6 +440,8 @@ def main():
                 raise ValueError(f"Missing {model} worker command")
             if (args.frame_map is not None or args.action == "timelapse") and "--measure" not in command:
                 command.append("--measure")
+            if args.action == "series":
+                command.append("--series")
             if args.match_manual:
                 command.append("--match-manual")
                 if args.match_wb:
@@ -446,7 +461,7 @@ def main():
                 print(model, ready, "min_rtt_us", rtt, flush=True)
             checked = True
             return
-        if args.action == "photo":
+        if args.action in ("photo", "series"):
             if not all(" photo timer=0 " in row[0] for row in results):
                 raise RuntimeError("Select 360 Single Photo with timers off on both cameras.")
         if args.action == "timelapse" and not all(
@@ -456,24 +471,44 @@ def main():
                 " interval interval_ms=5000 timer=0 " in row[0] for row in results):
             raise RuntimeError("Select 360 Interval Photo at 5 s with timer off on both cameras.")
         target = now() + 2500000
-        for model, (ready, rtt, offset) in zip(processes, results):
-            print(model, ready, "min_rtt_us", rtt, flush=True)
-            delay = args.x5_delay_us if model == "x5" else 0
-            print(model, "delay_us", delay, flush=True)
-            send(processes[model], f"{args.action} {target + offset + delay}{suffix}")
+        series = args.action == "series"
+        action = "photo" if series else args.action
+        for index in range(3 if series else 1):
+            if index:
+                target += 20_000_000
+                time.sleep(max(0, (target - now() - 4_000_000) / 1e6))
+                results = both(pool, processes, prepare, (target - now() - 1_500_000) / 1e6, "preflight")
+                if not all(" photo timer=0 " in row[0] for row in results):
+                    raise RuntimeError("Single photo setup changed. Remaining shots cancelled.")
+            for model, (ready, rtt, offset) in zip(processes, results):
+                print(model, ready, "min_rtt_us", rtt, flush=True)
+                delay = args.x5_delay_us if model == "x5" else 0
+                print(model, "delay_us", delay, flush=True)
+                send(processes[model], f"{action} {target + offset + delay}{suffix}")
 
-        def confirm(item):
-            model, proc = item
-            if proc.stdout.readline().strip() != armed:
-                raise RuntimeError(f"{model} could not arm. Pair cancelled.")
+            def confirm(item):
+                model, proc = item
+                if proc.stdout.readline().strip() != armed:
+                    raise RuntimeError(f"{model} could not arm. Pair cancelled.")
 
-        cutoff = target + min(0, args.x5_delay_us) - 100000
-        both(pool, processes, confirm, (cutoff - now()) / 1e6, "arming")
-        if now() > cutoff:
-            raise RuntimeError("Insufficient scheduling lead. Pair cancelled.")
-        committed = True
-        for proc in processes.values():
-            send(proc, "go")
+            cutoff = target + min(0, args.x5_delay_us) - 100000
+            both(pool, processes, confirm, (cutoff - now()) / 1e6, "arming")
+            if now() > cutoff:
+                raise RuntimeError("Insufficient scheduling lead. Pair cancelled.")
+            committed = True
+            for proc in processes.values():
+                send(proc, "go")
+            if series:
+                outputs = both(pool, processes, read_saved, 100, "save verification")
+                stamps = [relative_start(text, 20_000_000) for text in outputs]
+                if None in stamps:
+                    raise RuntimeError("Photos saved. Series stopped due to unreliable timing.")
+                delta = stamps[0] + args.x5_delay_us - stamps[1]
+                print("SERIES", f"shot={index+1} x5_minus_x6_us={delta}", flush=True)
+        if series:
+            if any(proc.wait() != 0 for proc in processes.values()):
+                raise RuntimeError("Series saved. Check USB session closure.")
+            return
         outputs = []
         failed = False
         for model, proc in processes.items():

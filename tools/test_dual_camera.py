@@ -65,6 +65,38 @@ class IntervalPhotos(unittest.TestCase):
             self.assertIsNone(fn([self.shots(1), bad]))
 
 
+    def test_series(self):
+        class Worker:
+            def __init__(self, reply):
+                self.stdout = io.StringIO(reply)
+                self.stdin = io.StringIO()
+                self.sent = []
+
+            def wait(self, timeout=None):
+                return 0
+
+        shot = "ARMED\n" + clip(1000) + "SAVED\n"
+        argv = ["dual-camera.py", "series", "--x5", "a", "--x6", "b"]
+        for reply, count in [(shot*3, 3), (shot, 1), (shot.replace("7000", "90000"), 1),
+                             (shot + "ARMED seconds=30\n", 1)]:
+            workers = [Worker(shot*3), Worker(reply)]
+            with patch.dict(tool["main"].__globals__,
+                            send=lambda w, msg: w.sent.append(msg),
+                            prepare=lambda _: ("READY photo timer=0 res=11", 1, 0)), \
+                 patch("sys.argv", argv), patch("time.sleep"), \
+                 patch("subprocess.Popen", side_effect=workers), patch("builtins.print"):
+                if count == 3:
+                    tool["main"]()
+                else:
+                    with self.assertRaises(SystemExit):
+                        tool["main"]()
+            for w in workers:
+                self.assertEqual(w.sent.count("go"), count)
+                deadlines = [int(m.split()[1]) for m in w.sent if m.startswith("photo ")]
+                for a, b in zip(deadlines, deadlines[1:]):
+                    self.assertEqual(b-a, 20_000_000)
+
+
 class Timing(unittest.TestCase):
     def test_bookmark_trim_and_sort(self):
         outputs = [clip(t) + "CADENCE scale=25 ticks=1 count=125 first_us=2345\n"

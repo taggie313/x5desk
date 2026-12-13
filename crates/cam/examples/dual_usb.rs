@@ -315,7 +315,19 @@ fn timelapse_requires_one_new_original() {
     assert!(lapse_original(&old, &now, "new.INSV").is_err());
 }
 
-fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
+fn operate(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
+    let series = std::env::args().any(|s| s == "--series");
+    for _ in 0..if series { 3 } else { 1 } {
+        run(c, rx, series)?;
+        if series {
+            println!("SAVED");
+            io::stdout().flush()?;
+        }
+    }
+    Ok(())
+}
+
+fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
     let wait = |at: u64| {
@@ -433,7 +445,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let before = list()?;
     let clock = || -> Result<(u64, i64)> {
         let mut best = (u64::MAX, 0);
-        for i in 0..20 {
+        for i in 0..if paced { 40 } else { 20 } {
             if i >= 7 && best.0 <= 12_000 {
                 break;
             }
@@ -534,6 +546,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         );
     }
     io::stdout().flush()?;
+    check(!paced || photo.is_some(), "series requires single photos")?;
     let mut lines = io::stdin().lock().lines();
     while let Some(line) = lines.next() {
         let line = line?;
@@ -593,6 +606,12 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         } else {
             None
         };
+        if paced {
+            check(
+                initial.is_some_and(|v| v.0 <= 20_000),
+                "unreliable series clock",
+            )?;
+        }
         if let Some(expected) = &matched {
             check(
                 action == "record" && manual_pair(c, &o, wb)? == *expected,
@@ -1061,8 +1080,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         }
         return Ok(());
     }
-    Ok(())
+    check(!paced, "series cancelled")
 }
+
 fn main() -> Result<()> {
     let (c, rx) = match std::env::args().nth(1).as_deref() {
         Some("x5") => Camera::usb(),
@@ -1070,7 +1090,7 @@ fn main() -> Result<()> {
         _ => return Err("expected x5 or x6".into()),
     }
     .wait()?;
-    let result = run(&c, &rx);
+    let result = operate(&c, &rx);
     let close = c.close().wait();
     result?;
     Ok(close?)
