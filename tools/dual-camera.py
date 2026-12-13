@@ -331,8 +331,16 @@ def lapse_summary(text, spacing):
                 min_gap_us=min(gaps, default=None), max_gap_us=max(gaps, default=None))
 
 
+def photo_spacing(results):
+    for ms in (5000, 10000):
+        token = f" interval interval_ms={ms} timer=0 "
+        if len(results) == 2 and all(token in row[0] for row in results):
+            return ms
+    raise RuntimeError("Select matching 360 Interval Photo at 5 or 10 s with timers off.")
+
+
 def interval_pairs(outputs):
-    """Pair only reciprocal nearest photo timestamps less than half an interval apart."""
+    """Pair only reciprocal nearest photo timestamps less than 2.5 s apart."""
     def timeline(text):
         rows = re.findall(r"^SHOT first_us=(\d+) relative_us=(-?\d+) post_us=(-?\d+) ", text, re.M)
         if not rows or len(rows) != len(re.findall(r"^SHOT ", text, re.M)):
@@ -410,7 +418,7 @@ def main():
     if args.action == "interval":
         if args.seconds not in (None, 30) or args.x5_delay_us:
             parser.error("interval requires 30 seconds and zero delay")
-        suffix, armed = " 30", "ARMED seconds=30 interval_ms=5000"
+        suffix = " 30"
     elif args.action == "timelapse":
         if args.seconds not in (None, 30, 60) or args.x5_delay_us:
             parser.error("timelapse requires 30 or 60 seconds and zero delay")
@@ -467,9 +475,9 @@ def main():
         if args.action == "timelapse" and not all(
                 f" timelapse interval_ms={spacing} res=167 " in row[0] for row in results):
             raise RuntimeError(f"Select 360 Timelapse 8K30 at {spacing // 1000} s spacing on both cameras.")
-        if args.action == "interval" and not all(
-                " interval interval_ms=5000 timer=0 " in row[0] for row in results):
-            raise RuntimeError("Select 360 Interval Photo at 5 s with timer off on both cameras.")
+        if args.action == "interval":
+            spacing = photo_spacing(results)
+            armed = f"ARMED seconds=30 interval_ms={spacing}"
         target = now() + 2500000
         series = args.action == "series"
         action = "photo" if series else args.action
@@ -524,8 +532,11 @@ def main():
                 print("Photos saved. No reliable timestamp comparison.")
             else:
                 counts = [len(matches[k]) for k in ("x5_us", "x6_us")]
-                if min(counts) < 6:
-                    print("WARNING Fewer than six photos in 30 seconds. Check actual spacing.")
+                if max(matches["x5_us"][-1], matches["x6_us"][-1]) >= 30_000_000:
+                    print("WARNING At least one photo timestamp falls beyond the 30 s window.")
+                expected = 30_000 // spacing
+                if min(counts) < expected:
+                    print(f"WARNING Fewer than {expected} photos in 30 seconds. Check actual spacing.")
                 if len(matches["pairs"]) < max(counts):
                     print("WARNING Some photos have no close match.")
         if args.action == "timelapse":

@@ -251,8 +251,8 @@ The interval constants belong to different enums. Select PhotoMode 2,
 read or write parameters in Profile 3, use LapseMode 2 for spacing
 and start/stop, and observe CaptureState 3 while shooting. Verify idle
 before changing settings and after stopping. For paired operation turn
-both timers off and read back 5000 ms spacing. Preserve the other
-lapse options when writing. The 5 s setting gave gaps of 8–13 s in
+both timers off and verify matching 5000 or 10000 ms spacing. Preserve the other
+lapse options when writing. The 5 s setting gave gaps of 8–14 s in
 these trials. Resolve all new INSP files after stop, since the stop
 reply referenced just one image. Compare field 24 on each original.
 See [native intervals](paired-usb.md#native-360-interval-photos) and

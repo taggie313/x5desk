@@ -14,6 +14,72 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def verify_series(rows):
+    runs = {}
+    for r in rows:
+        name = r["run"]
+        delay, index = int(r["x5_delay_us"]), int(r["shot"])
+        run = runs.setdefault(name, [])
+        require(abs(delay) <= 1_000_000 and (not run or delay == run[0][0]),
+                f"{name} invalid or inconsistent delay")
+        require(index == len(run) + 1 and index <= 3 and (not run or run[-1][1] is not None),
+                f"{name} unexpected shot {index}")
+        times = []
+        for m in ("x5", "x6"):
+            before, after, pre, post = [int(r[f"{m}_{k}_us"]) for k in
+                                        ("before", "after", "pre_rtt", "post_rtt")]
+            require(min(pre, post) > 0, f"{name} invalid clock round trip")
+            sample = f"FIRST relative_us={before} post_us={after}\nMEDIA rtt_us={pre}/{post}"
+            times.append(tool["relative_start"](sample, 20_000_000))
+        delta = None if None in times else times[0] + delay - times[1]
+        require(r["x5_minus_x6_us"] == ("" if delta is None else str(delta)),
+                f"{name} shot {index} wrong offset")
+        run.append((delay, delta))
+    require(runs and all(len(v) == 3 or v[-1][1] is None for v in runs.values()), "incomplete series")
+    return sum(map(len, runs.values()))
+
+
+def verify_intervals(rows):
+    runs = {}
+    for row in rows:
+        key = row["run"], int(row["spacing_ms"])
+        require(key[1] in (5000, 10000), f"{key} unknown spacing")
+        bodies = runs.setdefault(key, {"x5": [], "x6": []})
+        model = row["model"]
+        require(model in bodies and int(row["index"]) == len(bodies[model]),
+                f"{key} invalid body or photo index")
+        bodies[model].append(row)
+    require(runs, "empty interval report")
+    count = 0
+    for key, bodies in runs.items():
+        logs = []
+        for model, photos in bodies.items():
+            require(photos, f"{key} missing {model} photos")
+            first = photos[0]
+            pre, post = int(first["pre_rtt_us"]), int(first["post_rtt_us"])
+            require(min(pre, post) > 0, f"{key} invalid clock")
+            lines = [f"MEDIA rtt_us={pre}/{post}"]
+            for row in photos:
+                require(all(row[k] == first[k] for k in ("pixels", "pre_rtt_us", "post_rtt_us",
+                                                         "stop_late_us", "stop_ack_late_us")),
+                        f"{key} inconsistent capture evidence")
+                lines.append("SHOT first_us={first_us} relative_us={before_us} post_us={after_us} "
+                             "dims={pixels}".format(**row))
+            logs.append("\n".join(lines))
+        report = tool["interval_pairs"](logs)
+        require(report, f"{key} unreliable timing")
+        for model, photos in bodies.items():
+            other = "x6" if model == "x5" else "x5"
+            for i, row in enumerate(photos):
+                pair = next((p for p in report["pairs"] if p[f"{model}_index"] == i), {})
+                require(int(row["relative_us"]) == report[f"{model}_us"][i]
+                        and row["match_index"] == str(pair.get(f"{other}_index", ""))
+                        and row["x5_minus_x6_us"] == str(pair.get("x5_minus_x6_us", "")),
+                        f"{key} {model} photo {i} timing mismatch")
+                count += 1
+    return count
+
+
 def verify(root):
     def table(name):
         with (root / name).open(encoding="utf-8", newline="") as f:
@@ -30,6 +96,10 @@ def verify(root):
         require(pairs and all(len(p) == 2 for p in pairs.values()), f"{name} incomplete pair")
         return pairs
 
+    if (root / "Paired-series.csv").exists():
+        print(verify_series(table("Paired-series.csv")), "computer-paced pairs checked")
+    if (root / "Paired-intervals.csv").exists():
+        print(verify_intervals(table("Paired-intervals.csv")), "interval originals checked")
     recordings = group("Paired-recordings.csv")
     photos = group("Paired-photos.csv")
     for n, pair in photos.items():

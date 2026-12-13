@@ -42,6 +42,18 @@ class Cue(unittest.TestCase):
 
 
 class IntervalPhotos(unittest.TestCase):
+    def test_matching_profile_required(self):
+        def ready(ms, timer=0):
+            return (f"READY x5 interval interval_ms={ms} timer={timer} files=1", 1, 0)
+
+        fn = tool["photo_spacing"]
+        for ms in (5000, 10000):
+            self.assertEqual(fn([ready(ms), ready(ms)]), ms)
+        for rows in ([ready(5000)], [ready(5000), ready(10000)],
+                     [ready(3000), ready(3000)], [ready(5000), ready(5000, 5)]):
+            with self.assertRaises(RuntimeError):
+                fn(rows)
+
     @staticmethod
     def shots(*times):
         return "MEDIA rtt_us=7012/8099\n" + "".join(

@@ -563,13 +563,13 @@ alignment from equal spacing settings.
 
 Use the same worker commands with `interval` for one 30 s run.
 Set both cameras to 360 Interval Photo, PureShot, HDR off, timer
-off and 5 s spacing. Use X5 resolution 11 or 12 and X6 25 or 27.
+off and matching 5 or 10 s spacing. Use X5 resolution 11 or 12 and X6 25 or 27.
 The worker checks these settings without changing them. This action
 does not accept a staggered start. Each worker uses lapse kind
 Interval, checks capture state 3, stops locally and verifies idle.
 Wait for the file list to stabilize and inspect **every** new INSP.
 The X5 stop reply named the first image and the X6 named the last
-in both trials. Neither reply describes the entire take.
+in both automatic 5 s trials. Neither reply describes the entire take.
 
 | Trial on 2026-12-13 | Camera | Saved pixels | Field 24 times from scheduled start (s) |
 |---|---|---|---|
@@ -577,6 +577,22 @@ in both trials. Neither reply describes the entire take.
 | High | X6 | 15520 × 7760 | 0.203, 12.402, 24.422 |
 | Low | X5 | 5888 × 2944 | 1.036, 11.158, 21.207 |
 | Low | X6 | 7776 × 3888 | 0.687, 8.749, 16.621, 24.858 |
+
+The table above uses automatic exposure at 5 s spacing. Further
+30 s runs yielded the following timestamp estimates.
+
+| Spacing and setup | X5 (s) | X6 (s) |
+|---|---|---|
+| 5 s high, manual ISO 200 at 1/100 s | 0.563, 14.407, 26.340 | 0.166, 11.278, 21.540 |
+| 10 s low, auto | 0.940, 15.899, 31.057 | 0.378, 12.506, 24.100 |
+| 10 s high, auto | 1.053, 18.764 | 0.375, 16.847 |
+
+At 10 s low the X5 stop went out at 30.005 s. The reply arrived at
+35.290 s with no matching URI. Its third image timestamp fell between
+those events. Retain late files and flag timestamps outside the window.
+The 2.5 s pairing cutoff stays fixed at both spacings. The offline
+report checker recomputes these matches from Paired-intervals.csv
+and checks paced offsets in Paired-series.csv when present.
 
 Dimensions come from saved metadata. X5 resolution 12 is named
 5952 × 2976 in the enum. Both cameras accepted a reversible low

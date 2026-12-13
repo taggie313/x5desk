@@ -110,6 +110,7 @@ interval-x6-low|WRITE_PARAMS|keys: 40 params { photo_resolution: 27 } profile: 3
 interval-x6-high|WRITE_PARAMS|keys: 40 params { photo_resolution: 25 } profile: 3
 interval-read|READ_LAPSE|mode: 2
 interval-spacing-5s|WRITE_LAPSE|options { interval_ms: 5000 } mode: 2
+interval-spacing-10s|WRITE_LAPSE|options { interval_ms: 10000 } mode: 2
 interval-spacing-3s|WRITE_LAPSE|options { interval_ms: 3000 } mode: 2
 interval-start|START_LAPSE|mode: 2
 interval-stop|STOP_LAPSE|mode: 2

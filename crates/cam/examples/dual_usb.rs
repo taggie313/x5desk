@@ -21,7 +21,7 @@ fn check(ok: bool, msg: &str) -> Result<()> {
 fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
     if action == "interval" {
         check(seconds == Some("30"), "expected 30 seconds")?;
-        return Ok((30_000_000, "ARMED seconds=30 interval_ms=5000".into()));
+        return Ok((30_000_000, "ARMED seconds=30".into()));
     }
     if action == "timelapse" {
         return match seconds {
@@ -45,7 +45,7 @@ fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
 fn bounded_recording_interval() {
     assert_eq!(
         interval("interval", Some("30")).unwrap(),
-        (30_000_000, "ARMED seconds=30 interval_ms=5000".into())
+        (30_000_000, "ARMED seconds=30".into())
     );
     for arg in [None, Some("60"), Some("7")] {
         assert!(interval("interval", arg).is_err());
@@ -423,16 +423,19 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             .options;
         let opts = opts.ok_or("missing interval")?;
         check(
-            matches!(opts.interval_ms, 2000 | 5000)
-                && opts
-                    == pb::LapseOptions {
-                        interval_ms: opts.interval_ms,
-                        ..Default::default()
-                    },
-            "select 2 or 5 s spacing with default duration, speed and output",
+            matches!(
+                (stills, opts.interval_ms),
+                (true, 5000 | 10000) | (false, 2000 | 5000)
+            ) && opts
+                == pb::LapseOptions {
+                    interval_ms: opts.interval_ms,
+                    ..Default::default()
+                },
+            "select 5 or 10 s for photos, 2 or 5 s for video with default duration, speed and output",
         )?;
         Ok(opts.interval_ms)
     };
+    let photo_spacing = if stills { verify_lapse()? } else { 0 };
     let video = match o.video_mode() {
         V::VideoTimelapse => None,
         V::VideoNone if photo.is_some() || stills => None,
@@ -471,9 +474,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             before.len()
         );
     } else if stills {
-        check(verify_lapse()? == 5000, "select 5 s interval photos")?;
         println!(
-            "READY {} interval interval_ms=5000 timer=0 files={}",
+            "READY {} interval interval_ms={photo_spacing} timer=0 files={}",
             if c.is_x6() { "x6" } else { "x5" },
             before.len()
         );
@@ -572,9 +574,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             )?;
         } else if stills {
             check(
-                action == "interval" && verify_lapse()? == 5000,
+                action == "interval" && verify_lapse()? == photo_spacing,
                 "interval profile changed",
             )?;
+            armed.push_str(&format!(" interval_ms={photo_spacing}"));
         } else if lapse {
             check(action == "timelapse", "timelapse action required")?;
             check(
@@ -900,7 +903,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             }
             let end = preflight()?;
             check(
-                end.photo_mode == o.photo_mode && end.lens == o.lens && verify_lapse()? == 5000,
+                end.photo_mode == o.photo_mode
+                    && end.lens == o.lens
+                    && verify_lapse()? == photo_spacing,
                 "interval changed",
             )?;
             return Ok(());
