@@ -2814,3 +2814,60 @@ fn check_freeframe_priority_tuning(mut s: St) {
         }
     }
 }
+
+#[test]
+fn interval_sizes_need_both_reversible_values() {
+    use pb::Param as P;
+    for x6 in [true, false] {
+        let mut s = St {
+            x6,
+            x5_usb: !x6,
+            both: true,
+            mode: Some("PHOTO_INTERVAL".into()),
+            vals: Some("PHOTO_INTERVAL".into()),
+            ..Default::default()
+        };
+        s.o.firmware = if x6 { "v1.4.165" } else { "v1.14.21" }.into();
+        s.o.video_mode = pb::VideoMode::VideoNone as i32;
+        s.o.photo_mode = pb::PhotoMode::PhotoInterval as i32;
+        s.o.lens = pb::Lens::Both as i32;
+        s.param_keys = vec![
+            P::PhotoResolution as i32,
+            P::Format as i32,
+            P::PhotoHdr as i32,
+        ];
+        s.po.format = 3;
+        let mut md = conf::Mode {
+            name: "PHOTO_INTERVAL".into(),
+            keys: vec![conf::Key {
+                name: "photo_resolution".into(),
+                dep: vec![],
+                list: vec![(
+                    "default".into(),
+                    ["11968_5984", "5952_2976", "15520_7760", "7776_3888"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                )],
+            }],
+        };
+        let choices = |s: &St, m: &conf::Mode| s.choices(m, &m.keys[0]);
+        for id in [11, 12, 25, 27, 0] {
+            s.po.photo_resolution = id;
+            let expected = match (x6, id) {
+                (true, 25 | 27) => vec!["15520_7760", "7776_3888"],
+                (false, 11 | 12) => vec!["11968_5984", "5952_2976"],
+                _ => vec![],
+            };
+            assert_eq!(choices(&s, &md), expected);
+        }
+        s.po.photo_resolution = if x6 { 25 } else { 11 };
+        s.cap = 3;
+        assert!(choices(&s, &md).is_empty());
+        s.cap = 0;
+        s.po.photo_hdr = 1;
+        assert!(choices(&s, &md).is_empty());
+        s.po.photo_hdr = 0;
+        md.keys[0].list[0].1.remove(if x6 { 3 } else { 1 });
+        assert!(choices(&s, &md).is_empty());
+    }
+}

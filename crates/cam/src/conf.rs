@@ -456,7 +456,7 @@ pub fn x6_control(both: bool, m: &str, k: &str) -> bool {
         return m == "VIDEO_LOOPRECORDING";
     }
     if both {
-        return x6_checked(m, k);
+        return (m == "PHOTO_INTERVAL" && k == "photo_resolution") || x6_checked(m, k);
     }
     match m {
         "PHOTO_SINGLE" => matches!(

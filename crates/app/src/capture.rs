@@ -2181,6 +2181,8 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             } else {
                 matches!(k, "raw_capture_type" | "photo_size_id")
             }
+        } else if s.x5_usb && s.both && m == "PHOTO_INTERVAL" && k == "photo_resolution" {
+            true // choices verifies the live profile and both sizes
         } else if s.x5_usb && s.both && m == "VIDEO_NORMAL" && k == "hdr_switch" {
             true // choices has already checked hdr_support for this rate
         } else if s.x5_usb && m == "VIDEO_SUPER" {

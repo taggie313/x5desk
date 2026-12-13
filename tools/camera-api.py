@@ -103,6 +103,16 @@ read-spacing|READ_LAPSE|mode: 1
 spacing-1s|WRITE_LAPSE|options { interval_ms: 1000 } mode: 1
 timelapse-start|START_LAPSE|mode: 1
 timelapse-stop|STOP_LAPSE|mode: 1
+interval-photo-settings|READ_PARAMS|keys: 40 keys: 41 keys: 25 keys: 77 keys: 26 profile: 3
+interval-x5-low|WRITE_PARAMS|keys: 40 params { photo_resolution: 12 } profile: 3
+interval-x5-high|WRITE_PARAMS|keys: 40 params { photo_resolution: 11 } profile: 3
+interval-x6-low|WRITE_PARAMS|keys: 40 params { photo_resolution: 27 } profile: 3
+interval-x6-high|WRITE_PARAMS|keys: 40 params { photo_resolution: 25 } profile: 3
+interval-read|READ_LAPSE|mode: 2
+interval-spacing-5s|WRITE_LAPSE|options { interval_ms: 5000 } mode: 2
+interval-spacing-3s|WRITE_LAPSE|options { interval_ms: 3000 } mode: 2
+interval-start|START_LAPSE|mode: 2
+interval-stop|STOP_LAPSE|mode: 2
 inventory|LIST_FILES|media: 2 limit: 100 volume: 3
 metadata|LIST_ENTRIES|volume: 3
 favorites|READ_FAVORITES|"""

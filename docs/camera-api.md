@@ -245,6 +245,35 @@ future requests cannot recall a shutter already sent.
 For [paired stills](paired-usb.md#paired-360-photos), disable both timers.
 Clock comparisons alone cannot establish the exact exposure instant.
 
+## 360 interval photos
+
+The interval constants belong to different enums. Select PhotoMode 2,
+read or write parameters in Profile 3, use LapseMode 2 for spacing
+and start/stop, and observe CaptureState 3 while shooting. Verify idle
+before changing settings and after stopping. For paired operation turn
+both timers off and read back 5000 ms spacing. Preserve the other
+lapse options when writing. The 5 s setting gave gaps of 8–13 s in
+these trials. Resolve all new INSP files after stop, since the stop
+reply referenced just one image. Compare field 24 on each original.
+See [native intervals](paired-usb.md#native-360-interval-photos) and
+[computer-paced singles](paired-usb.md#computer-paced-single-photos).
+
+On X5 v1.14.21 and X6 v1.4.165 with both lenses, PureShot (3) and
+photo HDR off, write only Param 40. Read it back in the same profile.
+The desktop worker tested high → low → high and verified the other
+reported settings. Param 41 is a remaining capacity estimate that
+changes with image size. Its observed values below depend on free
+space and should never be sent back as part of a resolution change.
+
+| Camera | Param 40 high → low | Saved pixels high → low | Param 41 high → low |
+|---|---|---|---|
+| X5 | 11 → 12 | 11904 × 5952 → 5888 × 2944 | 20894 → 58502 |
+| X6 | 25 → 27 | 15520 × 7760 → 7776 × 3888 | 6070 → 27201 |
+
+X5 configuration labels use 11968 × 5984 and 5952 × 2976. Use original
+metadata for output dimensions. Consult the live configuration for
+both options before switching.
+
 ## Streams and media
 
 See [live preview telemetry](preview-telemetry.md) for byte layouts, per-frame shutter and ISO, and validation on both models.

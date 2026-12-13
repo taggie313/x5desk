@@ -972,6 +972,35 @@ impl St {
             }
         }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
+        if self.sensor_controls() && md.name == "PHOTO_INTERVAL" && key.name == "photo_resolution" {
+            use pb::Param as P;
+            let sizes = if self.x6 {
+                ["15520_7760", "7776_3888"]
+            } else {
+                ["11968_5984", "5952_2976"]
+            };
+            if !self.both
+                || self.cap != 0
+                || self.mode.as_ref() != Some(&md.name)
+                || self.mode != self.vals
+                || self.o.lens() != pb::Lens::Both
+                || self.o.stitching
+                || !conf::active(&self.o, &md.name, self.x6)
+                || self.o.firmware != if self.x6 { "v1.4.165" } else { "v1.14.21" }
+                || self.po.format != 3
+                || self.po.photo_hdr != 0
+                || ![P::PhotoResolution, P::Format, P::PhotoHdr]
+                    .iter()
+                    .all(|&p| self.param_keys.contains(&(p as i32)))
+                || !sizes.iter().all(|v| values.iter().any(|x| x == v))
+                || !self
+                    .cur(md, &key.name)
+                    .is_some_and(|x| sizes.contains(&x.as_str()))
+            {
+                return vec![];
+            }
+            values.retain(|v| sizes.contains(&v.as_str()));
+        }
         if (self.x6 || self.x5_usb)
             && md.name == "VIDEO_SUPER"
             && matches!(
@@ -1774,6 +1803,14 @@ impl W {
                 }
             }
         }
+        if s.sensor_controls() && m == "PHOTO_INTERVAL" {
+            use pb::Param::*;
+            for k in [PhotoResolution, Format, PhotoHdr] {
+                if !ts.contains(&k) {
+                    ts.push(k);
+                }
+            }
+        }
         if s.x6 && m == "VIDEO_SUPER" {
             for k in [pb::Param::ExposureControl, pb::Param::Horizon] {
                 if !ts.contains(&k) {
@@ -2071,8 +2108,10 @@ impl W {
             return Ok(Out::No(format!("{m}: no settings this app can write")));
         };
         // another mode's values would go out with it (the exposure options go whole): read once more first
+        let interval_size = m == "PHOTO_INTERVAL" && sl == conf::Slot::PhotoRes;
         let verify_x5 = s.x5_usb
             && (!s.both
+                || interval_size
                 || sl == conf::Slot::Dur
                 || m == "VIDEO_NORMAL" && matches!(sl, conf::Slot::Res | conf::Slot::Hdr)
                 || m == "PHOTO_SINGLE"
@@ -2102,6 +2141,9 @@ impl W {
             return Ok(Out::No(
                 "Check the X5 mode and lens before changing settings".into(),
             ));
+        }
+        if interval_size && s.sensor_controls() && c.active_sensor().wait()?.device != lens {
+            return Ok(Out::No("Interval sensor changed".into()));
         }
         let previous_tone = (
             s.po.p3,
@@ -2235,6 +2277,9 @@ impl W {
             let s = &self.st;
             if s.o.lens == lens
                 && (!verify_x5 || s.x5_usb && c.active_sensor().wait()?.device == lens)
+                && (!interval_size
+                    || (s.allowed(k).iter().any(|x| x == v)
+                        && c.active_sensor().wait()?.device == lens))
                 && (tuning.is_none()
                     || (tuning == Some(s.po)
                         && s.allowed(k).iter().any(|x| x == v)
