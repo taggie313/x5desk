@@ -2170,7 +2170,8 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             s.freeframe_exposure_controls()
                 && matches!(
                     k,
-                    "white_balance"
+                    "video_iso_top_limit"
+                        | "white_balance"
                         | "exposure_bias"
                         | "exposure_program"
                         | "exposure_iso"

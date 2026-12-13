@@ -2624,6 +2624,11 @@ fn x5_freeframe_keeps_dormant_axes_hidden() {
     auto.po.video_exposure = Some(Default::default());
     auto.param_keys
         .extend([WhiteBalance, Ev, IsoMax].map(|k| k as i32));
+    assert_eq!(
+        auto.allowed("video_iso_top_limit"),
+        ["0", "400", "800", "1600"]
+    );
+    auto.param_keys.retain(|k| *k != IsoMax as i32);
     assert!(auto.allowed("video_iso_top_limit").is_empty());
     assert_eq!(auto.allowed("exposure_bias"), ["-0.3", "0", "0.3"]);
     assert_eq!(

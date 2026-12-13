@@ -114,13 +114,15 @@ Keep the key and the empty params message. See `freeframe-ev-zero`.
 |---|---|---|
 | 39 white balance | Auto or Manual | 0 automatic, 3200, 5000, 5600, 6400 K |
 | 7 compensation | Auto | −3, 0, 3 in tenths of an EV |
-| 24 ceiling, X6 only | Auto | 0 automatic, 400, 800, 1600 |
+| 24 ISO ceiling | Auto | 0 automatic, 400, 800, 1600 |
 
-On X5 skip ceiling writes. The X5 acknowledged zero but retained
-1600 in Auto. The ceiling was back at zero after restoring Manual
-and Full Auto, returning to PureVideo and reopening FreeFrame Auto.
-The exact reset step is unknown. Restore changed values before
-switching programs. Keep a separate snapshot for each camera.
+On X6 reset with `freeframe-iso-limit-auto`. On X5 use key 24 for
+positive ceilings only. Writing zero on key 24 acknowledges the request
+but retains the prior limit. While already in Auto, send `freeframe-auto`
+(key 21, empty video exposure triple) to clear it. Confirm zero on key
+24 and compare the entire profile including WB and compensation.
+Changing program can clear an X5 ceiling. Restore the saved program
+before restoring a nonzero limit.
 
 ## Recording highlights
 

@@ -1112,4 +1112,14 @@ read back exactly. Each profile passed 17 writes, including zero resets.
 White balance was checked in Auto and Manual. Compensation and ISO
 ceiling were checked in Auto. A separate 22-step Capture worker test on
 Front 6K25 compared the app values to independent camera reads and
-restored Normal. ISO ceiling evidence here concerns settings only.
+restored Normal.
+On Rear 4K30 in Auto, +2 EV drove live ISO above 400. The median of
+the last 40 timestamp-matched samples on each run measured 505, 400,
+498, 400 and 499 at limits Auto, 400, 800, 400 and Auto respectively.
+All 80 samples with a ceiling of 400 reported ISO 400. The shutter
+stayed at 33.084 ms. This establishes the 400 limit in this preview.
+
+In contrast, at 1/200 s shutter priority, limits 400 and 800 read back
+correctly but the matching preview medians were ISO 1360 and 1351.
+Keep this control restricted to Auto. Rear 4K60 Auto at +0.3 EV stayed
+below ISO 230, too low to test the ceiling. All settings restored.

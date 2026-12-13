@@ -841,7 +841,11 @@ impl St {
         }
         let sl = conf::slot(k)?;
         let x = conf::get(sl, &self.po, self.o.stitching, photo);
-        if self.x6 && sl == conf::Slot::IsoTop && x == 0.0 && m.keys.iter().any(|q| q.name == k) {
+        if (self.x6 || self.x5_usb && m.name == "VIDEO_SUPER")
+            && sl == conf::Slot::IsoTop
+            && x == 0.0
+            && m.keys.iter().any(|q| q.name == k)
+        {
             return Some("0".into());
         }
         m.keys
@@ -940,8 +944,7 @@ impl St {
             }
             let program = self.po.video_exposure.map(|e| e.program);
             let has = |k: pb::Param| self.param_keys.contains(&(k as i32));
-            if self.x6
-                && key.name == "video_iso_top_limit"
+            if key.name == "video_iso_top_limit"
                 && !values.is_empty()
                 && !values.iter().any(|v| v == "0")
             {
@@ -960,10 +963,8 @@ impl St {
                         && matches!(self.po.ev, -3 | 0 | 3)
                         && matches!(v.as_str(), "-0.3" | "0" | "0.0" | "0.3")
                 }
-                // X5 acknowledges 0 but retains the last explicit ceiling in Auto.
                 "video_iso_top_limit" => {
-                    self.x6
-                        && has(pb::Param::IsoMax)
+                    has(pb::Param::IsoMax)
                         && program == Some(0)
                         && matches!(self.po.iso_max, 0 | 400 | 800 | 1600)
                         && matches!(v.as_str(), "0" | "400" | "800" | "1600")
@@ -2121,6 +2122,22 @@ impl W {
                 _ => t.iso_max = p.iso_max,
             }
             tuning = Some(t);
+        }
+        // X5 acknowledges key 24 = 0 without clearing its ceiling. Reapply
+        // the active Auto triple on key 21, then verify the complete profile
+        // against the requested ceiling, including compensation and WB.
+        if s.x5_usb && m == "VIDEO_SUPER" && sl == conf::Slot::IsoTop && v == "0" {
+            if s.po.video_exposure != Some(pb::params::Exposure::default()) || tuning.is_none() {
+                return Ok(Out::No("FreeFrame Auto required".into()));
+            }
+            w = Write::Photo(pb::WriteParams {
+                keys: vec![pb::Param::VideoExposure as i32],
+                profile: fm as i32,
+                params: Some(pb::Params {
+                    video_exposure: s.po.video_exposure,
+                    ..Default::default()
+                }),
+            });
         }
         let expected = match &w {
             Write::Photo(q) if (s.x6 || s.x5_usb) && m == "VIDEO_SUPER" => {
