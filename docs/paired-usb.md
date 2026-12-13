@@ -151,6 +151,31 @@ eye (10.344 s), X6 stored 266 (10.640 s). Estimated overlap was
 2 gives a residual estimate of −1,599 µs. The two starts were issued
 411 and 1,047 µs late respectively. These are host scheduling errors.
 
+## Pairing frames across the whole take
+
+Use `record --frame-map frames.csv` with the usual X5 and X6 worker
+commands. This enables `--measure` on both hosts, so each downloads
+its own original to a private temporary folder for analysis. Choose a
+new filename. The coordinator checks for an existing file before opening
+USB and creates the CSV exclusively after both recordings finish.
+
+Each row gives zero-based X5 and X6 presentation frame numbers, the
+slower picture's time relative to the estimated start of the overlap
+and signed X5 minus X6 time, both in microseconds. X5 anchors ties
+in cadence. The first time can be slightly negative when trimming to
+the nearest frame. Use the same index on both video tracks of a
+dual-sensor file. The CSV selects pictures without resampling audio.
+
+Starting from the FRAMES trim points, match each slower picture to
+the closest faster one using rational frame periods. Skip unmatched
+pictures outside either track, beyond the overlap, or more than half
+a faster frame away. The CSV can therefore begin after the trim points.
+In take 17 the first proposed pair differed by 17,729 µs. The first
+accepted match was X5 frame 1 with X6 frame 2 at +11,096 µs. Nine
+measured pairs (12–20) yielded 1,891 matches. These use a constant
+clock offset and measured frame cadence. They cannot detect optical
+delay or compensate for clock drift within a take.
+
 ## Checking shared sound
 
 Use downloaded camera originals with continuous common sound. The
@@ -177,8 +202,11 @@ Check a shared visual marker for critical picture timing.
 
 Exit 0 reports a match. Exit 2 with JSON status `inconclusive` means
 there is no reliable audio estimate. Never assign zero in that case.
-Neither take 12 nor take 13 had enough common sound to verify the
-clock estimates. Clock-based edit suggestions remain unchanged.
+None of takes 12–20 had enough common sound to verify the clock
+estimates. The follow-up on takes 14–20 verified both original files
+per pair by size and field 24 before decoding audio in memory. All 42
+cross-take negative controls were also inconclusive. Clock-based edit
+suggestions remain unchanged.
 
 For a repeatable control, set `PAIR_AUDIO_SAMPLES` to a directory
 containing one subdirectory per distinct take, each with one original

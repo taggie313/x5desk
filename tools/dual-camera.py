@@ -1,5 +1,7 @@
 """Schedule two USB hosts using monotonic clock offsets. No camera clock writes."""
 import argparse
+import csv
+from pathlib import Path
 import concurrent.futures
 from fractions import Fraction
 import json
@@ -105,6 +107,45 @@ def frame_plan(outputs, estimate):
     return plan
 
 
+def frame_map(plan, estimate):
+    """Match presentation timestamps at the slower cadence. Never extend a track."""
+    step = {m: Fraction(1_000_000 * plan[m]["rate_den"], plan[m]["rate_num"])
+            for m in ("x5", "x6")}
+    slow, fast = sorted(step, key=step.get, reverse=True)
+    trim = {m: estimate[m + "_trim_us"] for m in step}
+    end = estimate["overlap_us"]
+    for i in range(plan[slow]["start_frame"], plan[slow]["frame_count"]):
+        t = i * step[slow] - trim[slow]
+        if t >= end:
+            break
+        # The first kept picture can precede zero by up to half a frame.
+        j = int((t + trim[fast]) / step[fast] + Fraction(1, 2))
+        if j < plan[fast]["start_frame"]:
+            continue
+        if j >= plan[fast]["frame_count"]:
+            break
+        u = j * step[fast] - trim[fast]
+        if u >= end:
+            break
+        if abs(u-t) > step[fast]/2:
+            continue
+        frames = {slow: i, fast: j}
+        yield (frames["x5"], frames["x6"], round(t), round(t-u if slow=="x5" else u-t))
+
+
+def write_frame_map(path, plan, estimate):
+    if plan is None:
+        raise ValueError("Both workers need --measure and consistent presentation timestamps.")
+    rows = list(frame_map(plan, estimate))
+    if not rows:
+        raise ValueError("No shared presentation frames within the overlap.")
+    with path.open("x", newline="", encoding="utf-8") as out:
+        writer = csv.writer(out)
+        writer.writerow(("x5_frame", "x6_frame", "slower_start_us", "estimated_x5_minus_x6_us"))
+        writer.writerows(rows)
+    return len(rows)
+
+
 def both(pool, processes, action, timeout, phase):
     # Stop waiting on the other host as soon as either host fails.
     tasks = {model: pool.submit(action, (model, proc)) for model, proc in processes.items()}
@@ -179,7 +220,14 @@ def main():
                         help="Require matching manual ISO and shutter on FreeFrame 4K30 MegaView")
     parser.add_argument("--match-wb", action="store_true",
                         help="Require matching fixed white balance as well as manual ISO and shutter")
+    parser.add_argument("--frame-map", type=Path, metavar="CSV",
+                        help="Record, measure both originals and save nearest presentation-frame pairs")
     args = parser.parse_args()
+    if args.frame_map is not None:
+        if args.action != "record":
+            parser.error("--frame-map requires record")
+        if args.frame_map.exists() or args.frame_map.is_symlink() or not args.frame_map.parent.is_dir():
+            parser.error("choose an unused frame map path inside an existing directory")
     args.match_manual |= args.match_wb
     if args.match_manual and args.action not in ("check", "record"):
         parser.error("--match-manual requires check or record")
@@ -210,6 +258,8 @@ def main():
             command = shlex.split(cmd)
             if not command:
                 raise ValueError(f"Missing {model} worker command")
+            if args.frame_map is not None and "--measure" not in command:
+                command.append("--measure")
             if args.match_manual:
                 command.append("--match-manual")
                 if args.match_wb:
@@ -271,6 +321,12 @@ def main():
             plan = frame_plan(outputs, pair)
             if plan is not None:
                 print("FRAMES", json.dumps(plan, sort_keys=True))
+            if args.frame_map is not None:
+                try:
+                    count = write_frame_map(args.frame_map, plan, pair)
+                except (ValueError, OSError) as error:
+                    raise SystemExit(f"Recorded. Could not save frame map: {error}") from error
+                print("FRAME_MAP", f"pairs={count}")
     except (OSError, RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from error
     finally:

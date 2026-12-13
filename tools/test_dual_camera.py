@@ -50,6 +50,14 @@ class Timing(unittest.TestCase):
         self.assertEqual(plan["x5"]["start_frame"], 0)
         self.assertEqual(plan["x6"]["start_frame"], 1)
         self.assertEqual(plan["residual_x5_minus_x6_us"], -2849)
+        rows = list(tool["frame_map"](plan, estimate))
+        self.assertEqual(rows[0], (0, 1, 2849, -2849))
+        self.assertEqual(rows[3][:2], (4, 4))
+        self.assertTrue(all(abs(offset) <= 16684 for _, _, _, offset in rows))
+        self.assertTrue(all(a[0]<b[0] and a[1]+1==b[1] for a,b in zip(rows,rows[1:])))
+        self.assertLess(rows[-1][0], 161)
+        self.assertLess(rows[-1][1], 140)
+        self.assertLess(rows[-1][2], estimate["overlap_us"])
         reverse = tool["frame_plan"](pair, alignment(pair, -70000))
         self.assertEqual(reverse["x5"]["start_frame"], 1)
         self.assertEqual(reverse["residual_x5_minus_x6_us"], 518)
@@ -210,6 +218,40 @@ for line in sys.stdin:
         for w in workers:
             self.assertEqual(w.sent[0].split()[2:], expected)
             self.assertEqual(w.sent[1:], ["go"] if success else [])
+
+
+class FrameMap(unittest.TestCase):
+    def test_equal_rates_and_shorter_overlap(self):
+        import tempfile
+        track = dict(rate_num=30000, rate_den=1001, frame_count=100, start_frame=0)
+        estimate = dict(x5_trim_us=754326, x6_trim_us=0, overlap_us=100000)
+        plan = dict(x5=dict(track, start_frame=23), x6=track)
+        rows = list(tool["frame_map"](plan, estimate))
+        self.assertEqual(rows, [(23,0,13107,13107), (24,1,46474,13107), (25,2,79841,13107)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "frames.csv"
+            self.assertEqual(tool["write_frame_map"](path, plan, estimate), 3)
+            with self.assertRaises(FileExistsError):
+                tool["write_frame_map"](path, plan, estimate)
+            with patch("sys.argv", ["dual-camera.py", "record", "--frame-map", str(path),
+                                    "--x5", "a", "--x6", "b"]), patch("subprocess.Popen") as start, \
+                 patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                tool["main"]()
+            start.assert_not_called()
+
+    def test_skip_ambiguous_opening_on_take_17(self):
+        plan = dict(x5=dict(rate_num=30000, rate_den=1001, frame_count=191, start_frame=0),
+                    x6=dict(rate_num=25, rate_den=1, frame_count=166, start_frame=1))
+        estimate = dict(x5_trim_us=0, x6_trim_us=57729, overlap_us=6373000)
+        rows = list(tool["frame_map"](plan, estimate))
+        self.assertEqual(rows[0], (1, 2, 22271, 11096))
+
+    def test_x5_slower_negative_offset_and_no_extrapolation(self):
+        x5 = dict(rate_num=25, rate_den=1, frame_count=10, start_frame=1)
+        x6 = dict(rate_num=30, rate_den=1, frame_count=2, start_frame=0)
+        estimate = dict(x5_trim_us=41000, x6_trim_us=0, overlap_us=600000)
+        rows = list(tool["frame_map"](dict(x5=x5, x6=x6), estimate))
+        self.assertEqual(rows, [(1,0,-1000,-1000), (2,1,39000,5667)])
 
 
 class ManualPair(unittest.TestCase):
