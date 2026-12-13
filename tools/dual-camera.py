@@ -140,13 +140,30 @@ def close_workers(processes, committed):
                 proc.wait()
 
 
-def matched_manual(results):
-    """Require exactly one verified ISO/shutter (µs) per worker before scheduling."""
-    values = [re.findall(r"(?<!\S)manual=(?:200|400|800)/(?:5000|10000|20000)(?!\S)", ready)
-              for ready, _, _ in results]
-    if len(values) != 2 or len(values[0]) != 1 or values[0] != values[1]:
-        raise RuntimeError("No matching manual FreeFrame exposure. Pair cancelled.")
-    return values[0][0]
+def matched_manual(results, wb=False):
+    """Validate each response before comparing. ISO and shutter µs are integers."""
+    iso = {100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 6400}
+    rates = (8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640,
+             500, 400, 320, 240, 200, 160, 120, 100, 80, 60, 50, 40, 30)
+    times = {(1_000_000 + d // 2) // d for d in rates}
+    values = []
+    for ready, _, _ in results:
+        tokens = ready.split()
+        manual = [v for v in tokens if v.startswith("manual=")]
+        if len(manual) != 1:
+            raise RuntimeError("Missing or ambiguous manual exposure.")
+        m = re.fullmatch(r"manual=([1-9][0-9]{2,3})/([1-9][0-9]{2,4})", manual[0])
+        if not m or int(m[1]) not in iso or int(m[2]) not in times:
+            raise RuntimeError("Unsupported manual exposure.")
+        if wb:
+            balance = [v for v in tokens if v.startswith("wb=")]
+            if len(balance) != 1 or balance[0] not in {f"wb={k}" for k in range(2000, 10001, 200)}:
+                raise RuntimeError("Select a fixed white balance on each camera.")
+            manual += balance
+        values.append(" ".join(manual))
+    if len(values) != 2 or values[0] != values[1]:
+        raise RuntimeError("FreeFrame settings differ. Pair cancelled.")
+    return values[0]
 
 
 def main():
@@ -160,7 +177,10 @@ def main():
                         help="Request one saved bookmark this many seconds after each start command")
     parser.add_argument("--match-manual", action="store_true",
                         help="Require matching manual ISO and shutter on FreeFrame 4K30 MegaView")
+    parser.add_argument("--match-wb", action="store_true",
+                        help="Require matching fixed white balance as well as manual ISO and shutter")
     args = parser.parse_args()
+    args.match_manual |= args.match_wb
     if args.match_manual and args.action not in ("check", "record"):
         parser.error("--match-manual requires check or record")
     if args.highlight_at is not None:
@@ -192,13 +212,15 @@ def main():
                 raise ValueError(f"Missing {model} worker command")
             if args.match_manual:
                 command.append("--match-manual")
+                if args.match_wb:
+                    command.append("--match-wb")
             processes[model] = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                 start_new_session=True,
             )
         results = both(pool, processes, prepare, PREFLIGHT_SECONDS, "preflight")
         if args.match_manual:
-            armed += " " + matched_manual(results)
+            armed += " " + matched_manual(results, args.match_wb)
         if args.action == "check":
             for model, (ready, rtt, _) in zip(processes, results):
                 print(model, ready, "min_rtt_us", rtt, flush=True)

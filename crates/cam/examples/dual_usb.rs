@@ -207,13 +207,16 @@ fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64>
 
 // This optional check never programs a camera. Full Auto on X5 can
 // remember both numeric axes, so program 3 is required on each host.
-fn manual_pair(c: &Camera, o: &pb::Settings) -> Result<String> {
+fn manual_pair(c: &Camera, o: &pb::Settings, wb: bool) -> Result<String> {
     use pb::Param::*;
     check(
         o.video_mode() == V::VideoSuper && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear),
         "select single-lens FreeFrame",
     )?;
     let mut keys = vec![Resolution, Fov, Horizon, VideoExposure];
+    if wb {
+        keys.push(WhiteBalance);
+    }
     if c.is_x6() {
         keys.push(ExposureControl);
     }
@@ -233,11 +236,17 @@ fn manual_pair(c: &Camera, o: &pb::Settings) -> Result<String> {
             && link::x6::freeframe_exposure(e),
         "select manual FreeFrame 4K30 MegaView with horizon on",
     )?;
-    Ok(format!(
-        "manual={}/{}",
-        e.iso,
-        (e.shutter * 1_000_000.).round() as u32
-    ))
+    let d = link::x6::freeframe_denominator(e.shutter).ok_or("unknown shutter")?;
+    check(d >= 30, "shutter exceeds frame duration")?;
+    let mut token = format!("manual={}/{}", e.iso, (1_000_000 + d / 2) / d);
+    if wb {
+        check(
+            p.white_balance != 0 && link::x6::freeframe_wb(p.white_balance),
+            "select a fixed white balance",
+        )?;
+        token.push_str(&format!(" wb={}", p.white_balance));
+    }
+    Ok(token)
 }
 
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
@@ -286,9 +295,9 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         Ok(o)
     };
     let o = preflight()?;
-    let matched = std::env::args()
-        .any(|a| a == "--match-manual")
-        .then(|| manual_pair(c, &o))
+    let wb = std::env::args().any(|a| a == "--match-wb");
+    let matched = (wb || std::env::args().any(|a| a == "--match-manual"))
+        .then(|| manual_pair(c, &o, wb))
         .transpose()?;
     let photo = if o.photo_mode == pb::PhotoMode::PhotoSingle as i32 {
         Some(photo_params(c)?)
@@ -436,7 +445,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         };
         if let Some(expected) = &matched {
             check(
-                action == "record" && manual_pair(c, &o)? == *expected,
+                action == "record" && manual_pair(c, &o, wb)? == *expected,
                 "manual profile changed",
             )?;
             armed.push(' ');

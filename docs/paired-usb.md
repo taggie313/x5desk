@@ -324,7 +324,8 @@ synchronization. Both cameras returned to their original settings.
 
 Use the current worker on both hosts. Set each camera to FreeFrame
 4K30 landscape, MegaView, horizon on and Manual (Pro on X6). Select
-ISO 200, 400 or 800 and 1/200, 1/100 or 1/50 s. Lens choice can differ.
+the same [supported ISO and shutter](camera-api.md#manual-iso-and-shutter-choices)
+on both. Lens choice can differ.
 Append the flag to the coordinator command, outside both worker strings.
 
 ```sh
@@ -341,3 +342,17 @@ valid and echoes the same value. A mismatch cancels before go.
 The check never writes a setting. It ran on the Rear pair above and
 rejected the restored X5 PureVideo and X6 Full Auto profiles. It
 does not compare white balance, scene brightness or color rendering.
+
+Use `--match-wb` instead of `--match-manual` to require the same fixed
+white balance as well. Automatic white balance is rejected. Both READY
+and ARMED must also echo `wb=KELVIN`. The shutter token uses whole
+microseconds rounded from the menu fraction. For instance both cameras
+report `manual=640/16667 wb=5000` at ISO 640, 1/60 s and 5000 K.
+A shared setting cannot compensate for differences in scene lighting.
+
+A third nine-second Front pair verified these settings in READY and
+ARMED on both hosts. Capture had set 1/240 s, ISO 125, then 1/60 s,
+ISO 640 and 5000 K. X6 retained the rounded shutter when changing ISO.
+Both originals measured a first-second median of 16.667 ms at
+30000/1001 fps. X5 led by an estimated 754,326 µs. Trimming 23 X5
+frames gave an estimated 13,107 µs residual. All settings restored.

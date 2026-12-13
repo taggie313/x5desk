@@ -213,6 +213,19 @@ for line in sys.stdin:
 
 
 class ManualPair(unittest.TestCase):
+    def test_fixed_balance_and_rounded_shutter(self):
+        check = tool["matched_manual"]
+        good = "manual=640/16667 wb=5000"
+        def pair(a, b):
+            return [("READY x5 " + a, 0, 0), ("READY x6 " + b, 0, 0)]
+        self.assertEqual(check(pair(good, good), True), good)
+        for bad in ["manual=640/16667", "manual=640/16667 wb=0", "manual=640/16667 wb=5100",
+                    "manual=640/16668 wb=5000", good + " wb=5000", "manual=650/16667 wb=5000"]:
+            with self.assertRaises(RuntimeError):
+                check(pair(bad, bad), True)
+        with self.assertRaises(RuntimeError):
+            check(pair(good, "manual=640/16667 wb=5600"), True)
+
     def test_require_equal_verified_manual_values(self):
         check = tool["matched_manual"]
         a = ("READY x5 manual=400/5000", 0, 0)
