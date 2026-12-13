@@ -5,6 +5,11 @@ use std::sync::mpsc::Receiver;
 /// X6 FreeFrame wire IDs verified with saved single-lens recordings.
 /// The caller must also check the connected camera's configuration.
 pub fn freeframe_rate(id: i32) -> bool {
+    freeframe_cut(id) || matches!(id, 417 | 418)
+}
+
+/// Sensor readback alone does not confirm a visible change in the saved clip.
+pub fn freeframe_cut(id: i32) -> bool {
     matches!(
         id,
         23 | 24 | 48 | 92 | 122 | 123 | 124 | 125 | 166 | 167 | 203 | 204 | 402
@@ -189,10 +194,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                 )
             {
                 let valid = match profile {
-                    pb::Profile::VideoSuper => {
-                        // 6K landscape rates are tested for idle writes only.
-                        freeframe_rate(params.resolution) || matches!(params.resolution, 417 | 418)
-                    }
+                    pb::Profile::VideoSuper => freeframe_rate(params.resolution),
                     VideoPure => matches!(params.resolution, 23 | 24 | 48 | 49 | 92),
                     pb::Profile::VideoLooprecording => {
                         matches!(params.resolution, 23 | 24 | 48 | 92)
@@ -218,7 +220,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                     };
             }
             if profile == pb::Profile::VideoSuper && key(P::Fov) {
-                return matches!(params.fov, 2 | 10)
+                return matches!(params.fov, 1 | 2 | 10 | 13 | 14)
                     && params
                         == pb::Params {
                             fov: params.fov,
@@ -630,7 +632,7 @@ fn pro_write_boundaries() {
             V { hdr: true, ..value }
         ));
     }
-    for fov in [2, 10] {
+    for fov in [1, 2, 10, 13, 14] {
         let v = V {
             fov,
             ..Default::default()
@@ -649,7 +651,7 @@ fn pro_write_boundaries() {
         F::VideoSuper,
         &[P::Fov],
         V {
-            fov: 14,
+            fov: 4,
             ..Default::default()
         }
     ));

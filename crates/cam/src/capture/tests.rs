@@ -2016,8 +2016,10 @@ fn x6_freeframe_cut_requires_observed_profile() {
     use pb::{CaptureState as C, Lens::*};
     let cfg = |flag: &str| {
         let json = r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
-            "record_resolution":{"list":{"default":["3840_2160_60","3840_2160_30","3840_2160_25","3840_2160_50","2160_3840_60","2160_3840_50","2160_3840_30","2160_3840_25","3840_3840_25","3840_3840_30","3840_2880_30","3840_2880_25","3840_3840_50","3840_2160_24"]}},
+            "record_resolution":{"list":{"default":["3840_2160_60","3840_2160_30","3840_2160_25","3840_2160_50","2160_3840_60","2160_3840_50","2160_3840_30","2160_3840_25","3840_3840_25","3840_3840_30","3840_2880_30","3840_2880_25","3840_3840_50","3840_2160_24","6016_3384_30","6016_3384_25"]}},
             "fov_type":{"depend_on":["record_resolution"],"list":{
+                "6016_3384_30":["MEGA_VIEW","ULTRAWIDE","DEWARP","LINEAR"],
+                "6016_3384_25":["MEGA_VIEW","ULTRAWIDE","DEWARP","LINEAR"],
                 "3840_2880_30":["ULTRAWIDE","LINEAR"],"default":["MAX_VIEW","ULTRAWIDE","LINEAR"]}}FLAG
         }}}"#.replace("FLAG",flag);
         Some(Arc::new(Conf::parse(37, json.as_bytes()).unwrap()))
@@ -2046,7 +2048,12 @@ fn x6_freeframe_cut_requires_observed_profile() {
             .iter()
             .any(|v| v == "3840_2880_30")
     );
-    assert_eq!(s.allowed("fov_type"), ["MAX_VIEW", "ULTRAWIDE"]);
+    assert_eq!(s.allowed("fov_type"), ["MAX_VIEW", "ULTRAWIDE", "LINEAR"]);
+    assert!(
+        !s.allowed("record_resolution")
+            .iter()
+            .any(|v| v.starts_with("6016_"))
+    );
     s.po.fov = 2;
     assert_eq!(s.recording_lens(), Some(Front));
     s.o.lens = Front as i32;
@@ -2072,17 +2079,22 @@ fn x6_freeframe_cut_requires_observed_profile() {
         assert!(s.allowed("record_resolution").iter().any(|v| v == name));
         assert_eq!(s.recording_lens(), Some(Rear), "{name}");
     }
-    // Idle USB writes alone do not qualify a rate for desktop recording controls.
-    for (id, name) in [
-        (417, "RESOLUTION_6016_3384_30"),
-        (418, "RESOLUTION_6016_3384_25"),
-    ] {
-        assert_eq!(pb::Resolution::try_from(id).unwrap().as_str_name(), name);
-        assert!(!link::x6::freeframe_rate(id));
+    for (id, name) in [(417, "6016_3384_30"), (418, "6016_3384_25")] {
         s.po.resolution = id;
+        s.po.fov = 14;
+        assert_eq!(
+            s.allowed("fov_type"),
+            ["MEGA_VIEW", "ULTRAWIDE", "DEWARP", "LINEAR"]
+        );
+        assert!(s.allowed("record_resolution").iter().any(|v| v == name));
         assert_eq!(s.recording_lens(), None);
-        assert!(s.allowed("record_resolution").is_empty());
+        for fov in [4, 10] {
+            s.po.fov = fov;
+            assert_eq!(s.recording_lens(), None);
+            assert!(s.allowed("record_resolution").is_empty());
+        }
     }
+    s.po.fov = 2;
     s.po.resolution = 49;
     assert_eq!(s.recording_lens(), None);
     assert!(s.allowed("record_resolution").is_empty());

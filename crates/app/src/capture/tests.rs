@@ -708,7 +708,7 @@ fn real_camera() {
         let back = set(&mut c, rate, "3840_2160_30") && set(&mut c, "fov_type", "MAX_VIEW");
         check_mode(&mut c, "PHOTO_SINGLE");
         eprintln!("FreeFrame rates {} restored {back}", rates.len());
-        assert!(back && ok && rates.len() == 13);
+        assert!(back && ok && rates.len() == 15);
     }
     if x6 && let Ok(mode) = std::env::var("X6_RECORD_LENS") {
         use pb::Lens::{Front, Rear};

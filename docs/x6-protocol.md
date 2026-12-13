@@ -279,9 +279,9 @@ button is enabled by these results.
 
 #### FreeFrame rate and field of view checks
 
-On 2026-12-12, 13 of the 30 rates listed by Fisheyes01F VIDEO_SUPER
-had known resolution IDs. The app restricts writes and in-recording lens
-selection to those IDs on configuration 37, v1.4.165, stitching off.
+The first 13 mapped Fisheyes01F VIDEO_SUPER rates support visible
+in-recording lens changes on configuration 37, v1.4.165, stitching off.
+Additional rates tested below can have different switching behavior.
 Each pair below used a stationary Rear control and a Rear → Front → Rear
 clip without preview. All 26 originals were 3840 × 3840, 10-bit and
 decoded completely (14,185 frames). The selected crop is separate from
@@ -313,8 +313,8 @@ changing resolution (31) to 4:3 or square. Return to 3840_2160_30
 (31 = 24) before restoring MaxView (33 = 10). The camera retained
 MaxView after accepting 203, 167 or 402, then failed to produce a
 recording. Ultrawide worked. Check the target rate's `fov_type` list
-against the current setting before offering it. The rate selection test
-also checked all 13 readbacks with Ultrawide and preview active.
+against the current setting before offering it. The initial preview test
+checked these 13 readbacks with Ultrawide active.
 
 To repeat, start idle in rear Single Photo with FreeFrame at 3840_2160_30
 MaxView. Set `X6_FREEFRAME_RATES=1` in the preview command above with
@@ -341,14 +341,37 @@ Configuration 37 lists MegaView only for the landscape 16:9 crop among
 the 6K choices. The 6K30 selection returned MegaView (field 33 = 14).
 On Front, idle USB writes of parameter 31 alone returned 418 → 417 → 418.
 Each rate was read back twice with MegaView and field 35 = 1 unchanged.
-The link accepts these two resolution writes for VIDEO_SUPER. Desktop
-rate selection and recording switches still require paired clip evidence.
-This brings the total to 15 of 30 IDs mapped, including 13 with clips.
+At 6K25, parameter 33 also round-tripped through MegaView (14),
+Ultrawide (2), Dewarp (13), Linear (1) and back to MegaView.
+Desktop rate selection checks the camera's FOV list for each target.
+The app checks eligibility for recording switches separately.
 
 | ID | Menu profile | Field 33 |
 | ---: | --- | ---: |
 | 417 | 6016_3384_30 | 14 |
 | 418 | 6016_3384_25 | 14 |
+
+#### 6K landscape recording results (2026-12-12)
+
+In FreeFrame, both 16:9 profiles encoded 6016 × 6016 10-bit video.
+Each control stayed on Front. The second clip requested Front → Rear →
+Front with MegaView. Both lens indicators followed both commands and
+capture state remained 17. All four files decoded completely, but neither
+6K recording showed the requested changes. Grayscale frame correlations
+between 2 s and 8 s exceeded 0.999 in both clips. The longest audio
+interval was 21.334 ms.
+
+| ID | Nominal fps | Control frames | Switch attempt frames | Max video interval, both clips | Visible changes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 418 | 25 | 401 | 407 | 40.000 ms | 0 |
+| 417 | 30 | 483 | 485 | 33.367 ms | 0 |
+
+A matching Front → Rear → Front 4K25 MegaView run (48) showed both
+changes at 6.08 and 11.32 s. Two 80 ms intervals started at 6.44 and
+11.72 s. It decoded 405 frames. The camera returned to idle Front 6K25
+MegaView. Keep 417 and 418 available for idle selection and block
+recording switches. Do not infer a recorded switch from a successful
+method 65 response or sensor readback.
 
 #### Single-lens capture coverage
 
@@ -362,7 +385,7 @@ same camera. The table includes the resolutions observed in the original rear ru
 | Video | Front, Rear | 3840 × 2160 MP4 | 24/25/30/50/60 fps, EV, ISO limit |
 | PureVideo | Front, Rear | 3840 × 2160 MP4 | White balance |
 | Loop Recording | Front, Rear | 3840 × 2160 MP4 | — |
-| FreeFrame | Front, Rear | 3840 × 3840 MP4 | — |
+| FreeFrame | Front, Rear | 3840 × 3840 MP4, also 6016 × 6016 on Front | — |
 | InstaFrame | Front | 3840 × 2160 MP4 | — |
 
 Rear Single Photo preview reported 1280 × 1280 at 23 fps. Its v6 calibration

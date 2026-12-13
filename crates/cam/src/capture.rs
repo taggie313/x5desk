@@ -460,7 +460,7 @@ impl St {
             || ![pb::Param::Resolution, pb::Param::Fov]
                 .iter()
                 .all(|&k| self.param_keys.contains(&(k as i32)))
-            || !matches!(self.po.fov, 2 | 10)
+            || !matches!(self.po.fov, 1 | 2 | 10 | 13 | 14)
         {
             return false;
         }
@@ -528,7 +528,8 @@ impl St {
             };
         }
         if mode == "VIDEO_SUPER" {
-            return self.freeframe_profile(value);
+            return self.freeframe_profile(value)
+                && (!cut || link::x6::freeframe_cut(self.po.resolution));
         }
         if x6_single_rate(mode, value) {
             return true;
@@ -795,7 +796,12 @@ impl St {
                         .cur(md, "record_resolution")
                         .is_some_and(|rate| self.freeframe_profile(&rate))
                     {
-                        values.retain(|v| matches!(v.as_str(), "MAX_VIEW" | "ULTRAWIDE"));
+                        values.retain(|v| {
+                            matches!(
+                                v.as_str(),
+                                "MAX_VIEW" | "ULTRAWIDE" | "MEGA_VIEW" | "DEWARP" | "LINEAR"
+                            )
+                        });
                     } else {
                         values.clear();
                     }
