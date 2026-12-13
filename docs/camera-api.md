@@ -85,6 +85,27 @@ the first video frame. See [sensor shutter measurements](x6-protocol.md#reading-
 for validation and limitations. Parameter 61 did not select independent
 manual exposure on the tested X6.
 
+## Single Photo timers
+
+Use profile 6 and parameter 26 in seconds. Read the key list as well as
+the value. With timer off the protobuf scalar can be absent. Keep the
+enclosing parameters message and key 26 when requesting zero.
+
+On the tested X5 360 PureShot, the USB client waits before TAKE_PHOTO.
+With 5 configured, field 24 still landed about 0.77 seconds after the
+command, similar to timer off. X5Desk applies the delay once before the
+first request in a desktop sequence.
+
+On X6 Single Photo, send TAKE_PHOTO immediately and let the camera run
+its countdown. At 5 seconds in 360 mode the photo stamp landed 5.49 s
+after the command. With 3 seconds on Front and Rear it landed 3.37 and
+3.35 s afterwards. An empty URI is common. Wait for idle and a new file.
+A sequence must account for the camera timer on each request. Cancelling
+future requests cannot recall a shutter already sent.
+
+For [paired stills](paired-usb.md#paired-360-photos), disable both timers.
+Clock comparisons alone cannot establish the exact exposure instant.
+
 ## Streams and media
 
 See [live preview telemetry](preview-telemetry.md) for byte layouts, per-frame shutter and ISO, and validation on both models.

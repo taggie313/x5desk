@@ -60,7 +60,7 @@ impl Sequence {
             seen: Seen::of(s).unwrap(),
             sid,
             remaining: self.count,
-            due: Instant::now() + Duration::from_secs(s.po.timer as u64),
+            due: Instant::now() + Duration::from_secs(desktop_timer(s, "PHOTO_SINGLE") as u64),
             pending: None,
             _awake: cam::awake::keep(),
         });
@@ -82,9 +82,11 @@ impl Sequence {
                             .suffix(" s"),
                     );
                 });
-                ui.label(t(
-                    "Keep the app open and camera connected. Self-timer applies to the first shot.",
-                ));
+                ui.label(t(if s.x6 {
+                    "Keep the app open and camera connected. The X6 applies the timer to every shot."
+                } else {
+                    "Keep the app open and camera connected. Self-timer applies to the first shot."
+                }));
                 if s.x5_usb
                     && (s.po.format != 3 || s.po.photo_hdr != 0 || !matches!(s.po.timer, 0 | 5))
                 {
@@ -234,4 +236,45 @@ fn x5_sequence_checks_photo_settings() {
     assert!(Sequence::eligible(&s));
     s.x5_usb = false;
     assert!(!Sequence::eligible(&s));
+}
+
+#[test]
+fn countdown_runs_once_on_the_responsible_device() {
+    let mut s = St {
+        x6: true,
+        on: true,
+        both: true,
+        mode: Some("PHOTO_SINGLE".into()),
+        vals: Some("PHOTO_SINGLE".into()),
+        ..Default::default()
+    };
+    s.o.video_mode = pb::VideoMode::VideoNone as i32;
+    s.o.lens = pb::Lens::Both as i32;
+    s.o.battery = Some(pb::Battery {
+        level: 90,
+        ..Default::default()
+    });
+    s.po.timer = 5;
+    s.po.format = 3;
+    for x6 in [true, false] {
+        s.x6 = x6;
+        s.x5_usb = !x6;
+        let mut seq = Sequence::default();
+        let (tx, rx) = mpsc::channel();
+        assert_eq!(desktop_timer(&s, "PHOTO_SINGLE"), if x6 { 0 } else { 5 });
+        seq.live_pair(&s, 7);
+        seq.tick(&s, 7, &tx);
+        if !x6 {
+            assert!(rx.try_recv().is_err());
+            seq.run.as_mut().unwrap().due = Instant::now();
+            seq.tick(&s, 7, &tx);
+        }
+        assert!(matches!(rx.try_recv(), Ok(Cmd::Ask { .. })));
+        seq.tick(&s, 7, &tx);
+        assert!(rx.try_recv().is_err());
+    }
+    assert_eq!(desktop_timer(&s, "PHOTO_INTERVAL"), 0);
+    s.vals = Some("PHOTO_INTERVAL".into());
+    s.x6 = true;
+    assert_eq!(desktop_timer(&s, "PHOTO_INTERVAL"), 5);
 }

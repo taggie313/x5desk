@@ -1,7 +1,7 @@
 //! The Camera place's capture side (milestone 3): the camera's live preview ([`Feed`]) or its Webcam Mode ([`Webcam`])
 //! in the 360 viewer, with the Viewer's lens presets, Dewarp, the level and the pace over it; the panel's shooting
-//! face: the camera's modes as cards, the shutter (photo, recording, timelapse, the self-timer the app counts down
-//! itself; the Space bar), highlight marks, and the settings generated from the camera's `/CONF` (`conf`) for its
+//! face: the camera's modes as cards, the shutter (photo, recording, timelapse, the self-timer
+//! and the Space bar), highlight marks, and the settings generated from the camera's `/CONF` (`conf`) for its
 //! current mode with the values it reports. The capture worker (`cam::capture`) runs the requests on the camera
 //! worker's session (`camera::Tap`). On an X5 (fw v1.13.21, `tests::real_writes` / `real_ilog`) these ran, each read
 //! back: switches to the modes in [`conf::SWITCHED`], the settings in [`conf::CHECKED`], the shutters in `conf::SHOT`
@@ -1668,12 +1668,7 @@ impl Capture {
             hit |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
         }
         if hit {
-            // the mode's own self-timer: its values read (another mode's stay after a failed read)
-            let timer = if conf::photo(m) && s.vals.as_deref() == Some(m) {
-                s.po.timer
-            } else {
-                0
-            };
+            let timer = desktop_timer(s, m);
             self.timer = match (self.timer, timer, run) {
                 (Some(_), ..) => None,
                 // the X5 leaves the self-timer to the client
@@ -1721,6 +1716,11 @@ impl Capture {
         }
         if let Some(r) = &timer {
             self.setting(ui, r);
+            if s.x6 && m == "PHOTO_SINGLE" && s.vals.as_deref() == Some(m) && s.po.timer > 0 {
+                ui.label(crate::l10n::t(
+                    "The X6 counts down after each shutter request.",
+                ));
+            }
         }
         if low {
             viewer::text(
@@ -1906,6 +1906,16 @@ fn hm(s: u32) -> String {
 /// `0:42`, `1:02:03`: a running time, s.
 fn clock(s: u64) -> String {
     camera::dur(s * 1000)
+}
+
+/// X6 Single Photo applies the configured delay after TAKE_PHOTO.
+/// X5 expects the desktop to wait before sending it.
+fn desktop_timer(s: &St, m: &str) -> u32 {
+    if conf::photo(m) && s.vals.as_deref() == Some(m) && !(s.x6 && m == "PHOTO_SINGLE") {
+        s.po.timer
+    } else {
+        0
+    }
 }
 
 /// The shutter's label and the line under it in mode `m`: `run`, the camera captures, for this many s; `timer`, the

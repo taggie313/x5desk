@@ -73,6 +73,9 @@ horizon-off|WRITE_PARAMS|keys: 70 params { horizon: 0 } profile: 7
 eis-off|WRITE_PARAMS|keys: 42 params { dark_eis: false } profile: 7
 panoramic-4k30|WRITE_PARAMS|keys: 31 params { resolution: 0 } profile: 7
 loop-3-min|WRITE_PARAMS|keys: 29 params { duration: 180 } profile: 17
+single-photo-state|READ_PARAMS|keys: 25 keys: 26 keys: 40 keys: 77 profile: 6
+single-timer-off|WRITE_PARAMS|keys: 26 params {} profile: 6
+single-timer-five|WRITE_PARAMS|keys: 26 params { timer: 5 } profile: 6
 single-pureshot|TAKE_PHOTO|format: 3
 video-start|START_RECORDING|mode: 1
 video-stop|STOP_RECORDING|mode: 1
