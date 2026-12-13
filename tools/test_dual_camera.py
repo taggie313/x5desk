@@ -58,6 +58,29 @@ class Timing(unittest.TestCase):
         self.assertIsNone(tool["frame_plan"](pair, None))
         self.assertIsNone(tool["frame_plan"](pair, alignment(pair, 5600000)))
 
+    def test_photo_field_24_has_its_own_window(self):
+        start = tool["relative_start"]
+        self.assertEqual(start(clip(774194, 416), 20_000_000), 774402)
+        self.assertEqual(start(clip(462583, 631), 20_000_000), 462898)
+        self.assertEqual(start(clip(8123456), 20_000_000), 8123456)
+        self.assertIsNone(start(clip(8123456), 7_000_000))
+        self.assertIsNone(start(clip(1000000, -20001), 20_000_000))
+
+    def test_equal_nonzero_photo_timers_cancel_before_arming(self):
+        commands = []
+        def prepare(item):
+            model, _ = item
+            timer = 5
+            return (f"READY {model} photo timer={timer} res=11", 1000, 0)
+
+        with patch.dict(tool["main"].__globals__, prepare=prepare,
+                        send=lambda _, cmd: commands.append(cmd)), \
+             patch("sys.argv", ["dual-camera.py", "photo", "--x5", "a", "--x6", "b"]), \
+             patch("subprocess.Popen"):
+            with self.assertRaisesRegex(SystemExit, "timers off"):
+                tool["main"]()
+        self.assertEqual(commands, [])
+
     def test_no_commit_if_other_worker_fails(self):
         class Worker:
             def __init__(self, response):

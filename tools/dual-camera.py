@@ -36,21 +36,29 @@ def prepare(item):
     return ready, rtt, offset
 
 
+def relative_start(text, upper):
+    """Return field 24 relative to the requested deadline, in microseconds."""
+    first = re.search(r"FIRST relative_us=(-?\d+) post_us=(-?\d+)", text)
+    clock = re.search(r"MEDIA rtt_us=(\d+)/(\d+)", text)
+    if not (first and clock):
+        return None
+    a, b = map(int, first.groups())
+    if not (0 <= a < upper and 0 <= b < upper):
+        return None
+    if abs(a - b) > 20000 or max(map(int, clock.groups())) > 20000:
+        return None
+    return (a + b) // 2
+
+
 def alignment(outputs, delay):
     """Estimate overlap in microseconds. Positive skew means X5 starts later."""
     starts, durations = [], []
     for text, shift in zip(outputs, (delay, 0)):
-        first = re.search(r"FIRST relative_us=(-?\d+) post_us=(-?\d+)", text)
         meta = re.search(r"META ms=(\d+)", text)
-        clock = re.search(r"MEDIA rtt_us=(\d+)/(\d+)", text)
-        if not (first and meta and clock):
+        start = relative_start(text, 7_000_000)
+        if not meta or start is None:
             return None
-        a, b = map(int, first.groups())
-        if not (0 <= a < 7_000_000 and 0 <= b < 7_000_000):
-            return None
-        if abs(a - b) > 20000 or max(map(int, clock.groups())) > 20000:
-            return None
-        starts.append(shift + (a + b) // 2)
+        starts.append(shift + start)
         lengths = [int(meta[1]) * 1000]
         lengths.extend(round(float(v) * 1e6) for v in re.findall(r"TRACK .*?secs=([\d.]+)", text))
         durations.append(min(lengths))
@@ -95,7 +103,7 @@ def frame_plan(outputs, estimate):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["record", "preview"])
+    parser.add_argument("action", choices=["record", "preview", "photo"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
@@ -111,6 +119,9 @@ def main():
             )
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             results = list(pool.map(prepare, processes.items()))
+        if args.action == "photo":
+            if not all(" photo timer=0 " in row[0] for row in results):
+                raise RuntimeError("Select 360 Single Photo with timers off on both cameras.")
         target = now() + 2500000
         for model, (ready, rtt, offset) in zip(processes, results):
             print(model, ready, "min_rtt_us", rtt, flush=True)
@@ -132,6 +143,13 @@ def main():
             failed |= proc.wait() != 0
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
+        if args.action == "photo":
+            stamps = [relative_start(text, 20_000_000) for text in outputs]
+            if None in stamps:
+                print("Photos saved. No reliable timestamp comparison.")
+            else:
+                delta = stamps[0] + args.x5_delay_us - stamps[1]
+                print("PHOTO_CLOCK", f"x5_minus_x6_us={delta}")
         if args.action == "record":
             pair = alignment(outputs, args.x5_delay_us)
             if pair is None:

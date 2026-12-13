@@ -58,6 +58,78 @@ fn cadence(tracks: &[media::mp4::Track], movie_ts: u32) -> Option<(u32, u32, usi
     result
 }
 
+fn photo_params(c: &Camera) -> Result<pb::Params> {
+    use pb::Param::*;
+    let keys = [Format, Timer, PhotoHdr, PhotoResolution];
+    let reply = c.params(&keys, pb::Profile::PhotoSingle).wait()?;
+    let p = reply.params.ok_or("no photo parameters")?;
+    check(
+        keys.iter().all(|&k| reply.keys.contains(&(k as i32)))
+            && p.format == 3
+            && p.timer == 0
+            && p.photo_hdr == 0
+            && p.photo_resolution == if c.is_x6() { 25 } else { 11 },
+        "select high-resolution 360 Single Photo, PureShot, timer off, HDR off",
+    )?;
+    Ok(p)
+}
+
+fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64> {
+    let sent = Instant::now();
+    let reply = c
+        .take_photo(pb::TakePhoto {
+            kind: pb::take_photo::Kind::Single as i32,
+            format: p.format,
+        })
+        .wait();
+    let ack = sent.elapsed().as_micros();
+    // Timed out requests may still produce a file. Never issue a second shutter.
+    let uri = match reply {
+        Ok(v) => v.photo.map(|file| file.uri).unwrap_or_default(),
+        Err(link::Error::Timeout) => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    while sent.elapsed() < Duration::from_secs(90) {
+        pause(500);
+        if c.capture_status().wait()?.state != 0 {
+            continue;
+        }
+        let files = c.files(pb::Media::VideoPhoto, pb::Volume::Camera).wait()?;
+        let mut added = files.iter().filter(|f| !before.contains(f));
+        let Some(file) = added.next() else { continue };
+        check(
+            added.next().is_none()
+                && file.to_ascii_lowercase().ends_with(".insp")
+                && (uri.is_empty() || uri == *file),
+            "unexpected photo result",
+        )?;
+        let saved = sent.elapsed().as_micros();
+        let m = media::insv::Meta::parse(&c.file_extra(file, 1).wait()?);
+        check(
+            m.camera
+                == if c.is_x6() {
+                    "Insta360 X6"
+                } else {
+                    "Insta360 X5"
+                }
+                && m.dimension[0] > 0
+                && m.dimension[1] > 0,
+            "unverified photo metadata",
+        )?;
+        check(photo_params(c)? == p, "photo profile changed")?;
+        println!(
+            "PHOTO late_us={late} reply_us={ack} saved_us={saved} uri_confirmed={} dims={}x{} guard={:?} first_us={}",
+            !uri.is_empty(),
+            m.dimension[0],
+            m.dimension[1],
+            m.guard_code,
+            m.first_frame
+        );
+        return Ok(m.first_frame);
+    }
+    Err("no new idle photo confirmed".into())
+}
+
 fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     let epoch = Instant::now();
     let us = || epoch.elapsed().as_micros() as u64;
@@ -94,18 +166,27 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 && o.temp < 50
                 && !o.stitching
                 && o.storage.as_ref().is_some_and(|s| s.free > 5_000_000_000)
-                && o.photo_mode == 100
+                && (o.photo_mode == 100
+                    || (o.photo_mode == pb::PhotoMode::PhotoSingle as i32
+                        && o.video_mode == V::VideoNone as i32
+                        && o.lens() == pb::Lens::Both))
                 && o.lens == c.active_sensor().wait()?.device,
             "preflight",
         )?;
         Ok(o)
     };
     let o = preflight()?;
-    let (mode, state) = match o.video_mode() {
-        V::VideoGimbal => (R::Gimbal, C::GimbalRecording),
-        V::VideoNormal => (R::Normal, C::Recording),
-        V::VideoSuper => (R::Super, C::SuperRecording),
-        V::VideoPure => (R::Pure, C::PureRecording),
+    let photo = if o.photo_mode == pb::PhotoMode::PhotoSingle as i32 {
+        Some(photo_params(c)?)
+    } else {
+        None
+    };
+    let video = match o.video_mode() {
+        V::VideoNone if photo.is_some() => None,
+        V::VideoGimbal => Some((R::Gimbal, C::GimbalRecording)),
+        V::VideoNormal => Some((R::Normal, C::Recording)),
+        V::VideoSuper => Some((R::Super, C::SuperRecording)),
+        V::VideoPure => Some((R::Pure, C::PureRecording)),
         _ => return Err("unsupported recording mode".into()),
     };
     let before = list()?;
@@ -125,50 +206,61 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         check(best.0 != u64::MAX, "media clock unavailable")?;
         Ok(best)
     };
-    let accessory = c.settings(&[RemoteVersion, RemoteType]).wait()?;
     use pb::{Param as P, Profile as F};
-    let profile = match mode {
-        R::Gimbal => F::VideoGimbal,
-        R::Pure => F::VideoPure,
-        R::Super => F::VideoSuper,
-        _ => F::VideoNormal,
-    };
-    let params = c
-        .params(
-            &[
-                P::Resolution,
-                P::ColorMode,
-                P::Hdr,
-                P::Bitrate,
-                P::LensExposure,
-                P::Log,
-                P::VideoExposure,
-            ],
-            profile,
-        )
-        .wait()?;
-    let p = params.params.ok_or("no params")?;
-    print!(
-        "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
-        if c.is_x6() { "x6" } else { "x5" },
-        accessory.remote_type,
-        accessory.remote_version.is_some(),
-        p.resolution,
-        p.color_mode,
-        p.hdr,
-        p.bitrate,
-        p.lens_exposure,
-        p.log,
-        params.keys
-    );
-    println!(
-        " {:?} {:?} files={} free={} temp={}",
-        o.lens(),
-        mode,
-        before.len(),
-        o.storage.as_ref().unwrap().free,
-        o.temp
-    );
+    if let Some(p) = photo {
+        println!(
+            "READY {} photo timer={} res={} files={}",
+            if c.is_x6() { "x6" } else { "x5" },
+            p.timer,
+            p.photo_resolution,
+            before.len()
+        );
+    } else if let Some((mode, _)) = video {
+        let accessory = c.settings(&[RemoteVersion, RemoteType]).wait()?;
+
+        let profile = match mode {
+            R::Gimbal => F::VideoGimbal,
+            R::Pure => F::VideoPure,
+            R::Super => F::VideoSuper,
+            _ => F::VideoNormal,
+        };
+        let params = c
+            .params(
+                &[
+                    P::Resolution,
+                    P::ColorMode,
+                    P::Hdr,
+                    P::Bitrate,
+                    P::LensExposure,
+                    P::Log,
+                    P::VideoExposure,
+                ],
+                profile,
+            )
+            .wait()?;
+        let p = params.params.ok_or("no params")?;
+        print!(
+            "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
+            if c.is_x6() { "x6" } else { "x5" },
+            accessory.remote_type,
+            accessory.remote_version.is_some(),
+            p.resolution,
+            p.color_mode,
+            p.hdr,
+            p.bitrate,
+            p.lens_exposure,
+            p.log,
+            params.keys
+        );
+        println!(
+            " {:?} {:?} files={} free={} temp={}",
+            o.lens(),
+            mode,
+            before.len(),
+            o.storage.as_ref().unwrap().free,
+            o.temp
+        );
+    }
     io::stdout().flush()?;
     let mut lines = io::stdin().lock().lines();
     while let Some(line) = lines.next() {
@@ -181,12 +273,20 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let mut args = line.split_whitespace();
         let action = args.next().ok_or("action")?;
         let at = args.next().ok_or("deadline")?.parse::<u64>()?;
-        check(
-            action == "preview" || (action == "record" && mode != R::Gimbal),
-            "unsupported action for mode",
-        )?;
-        let selected = if mode == R::Gimbal {
-            let reply = c.params(&[P::ViewAngle], profile).wait()?;
+        let gimbal = matches!(video, Some((R::Gimbal, _)));
+        if let Some(p) = photo {
+            check(
+                action == "photo" && photo_params(c)? == p,
+                "photo action or profile changed",
+            )?;
+        } else {
+            check(
+                action == "preview" || (action == "record" && !gimbal),
+                "unsupported action for mode",
+            )?;
+        }
+        let selected = if gimbal {
+            let reply = c.params(&[P::ViewAngle], F::VideoGimbal).wait()?;
             reply
                 .params
                 .filter(|_| reply.keys.contains(&(P::ViewAngle as i32)))
@@ -194,10 +294,17 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         } else {
             None
         };
-        let initial = clock()?;
+        let initial = if action != "preview" {
+            Some(clock()?)
+        } else {
+            None
+        };
         let fresh = preflight()?;
         check(
-            fresh.video_mode == o.video_mode && fresh.lens == o.lens && fresh.storage == o.storage,
+            fresh.photo_mode == o.photo_mode
+                && fresh.video_mode == o.video_mode
+                && fresh.lens == o.lens
+                && fresh.storage == o.storage,
             "state changed",
         )?;
         check(
@@ -212,6 +319,31 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         wait(at);
         let start = us();
         check(start - at < 50_000, "late wake")?;
+        if let Some(p) = photo {
+            let stamp = shoot(c, &before, p, start - at)?;
+            let pre = initial.ok_or("missing clock")?;
+            let post = clock()?;
+            println!(
+                "MEDIA rtt_us={}/{} drift_us={}",
+                pre.0,
+                post.0,
+                post.1 - pre.1
+            );
+            if stamp > 0 {
+                println!(
+                    "FIRST relative_us={} post_us={}",
+                    stamp as i64 + pre.1 - at as i64,
+                    stamp as i64 + post.1 - at as i64
+                );
+            }
+            let end = preflight()?;
+            check(
+                end.photo_mode == o.photo_mode && end.lens == o.lens,
+                "mode changed",
+            )?;
+            return Ok(());
+        }
+        let (mode, state) = video.ok_or("video setup missing")?;
         if action == "preview" {
             let mut first = None;
             let mut times = vec![];
@@ -311,6 +443,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             return Ok(());
         }
 
+        let initial = initial.ok_or("missing clock")?;
         // Do not write to stdout until stopped, even if the coordinator disconnects.
         let ack = c.start_capture(mode).wait();
         let ack_at = us();

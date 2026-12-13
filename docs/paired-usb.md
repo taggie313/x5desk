@@ -33,6 +33,42 @@ own host, checks its trailer and video tracks, reports transfer speed,
 bitrate and available shutter readings, then removes the temporary copy.
 A forced process exit can leave a temporary copy behind.
 
+## Paired 360° photos
+
+Select 360 Single Photo on each camera with PureShot, HDR off and
+the camera timer **off**. Use photo resolution 11 on X5 and 25 on X6.
+The workers never change these settings. Close other USB clients and run
+
+```sh
+python3 tools/dual-camera.py photo \
+  --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5" \
+  --x6 "target/debug/examples/dual_usb x6"
+```
+
+The pair shares the video scheduling handshake. Each worker sends one
+Single shutter and waits for idle and a new INSP for up to 90 seconds.
+A timeout never triggers a second shutter. The X5 returned a URI after
+about 7.5 seconds. The X6 often acknowledged before the file existed
+and supplied no URI. Verify the new album entry and its metadata on
+both cameras. A missing or ambiguous result needs a manual album check.
+
+On 2026-12-13 five pairs yielded ten INSPs. Two early diagnostic pairs
+used five-second timers. With both timers set to five the measured
+timestamp offsets were +0.770 s on X5 and +5.491 s on X6. X5 expects
+the client to wait. X6 applies the timer itself. The paired tool rejects
+nonzero timers even when they match.
+
+PHOTO_CLOCK compares field 24 with media clock 29 on each camera,
+subject to the same 20 ms clock checks as video. Positive means the X5
+timestamp was later. This comparison has no independent optical reference.
+Two timer-off pairs reported X5 later by 311,504 and 299,306 µs. Trying
+`--x5-delay-us=-305000` put X5 99,120 µs earlier. Avoid a fixed correction.
+
+One timer-off pair passed full-resolution desktop panorama and flat
+exports, including a mixed batch with GPano tags. X5 exported 11904 × 5952
+and X6 exported 15520 × 7760. Mean absolute luma differences from the
+camera thumbnails were 13.31 and 16.27 out of 255 after yaw alignment.
+
 ## Timing
 
 1. Check firmware, lens, idle state, power and storage. Match host roles.
