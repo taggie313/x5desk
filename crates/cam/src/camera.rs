@@ -110,12 +110,14 @@ impl Info {
                 matches!(
                     (id.model.as_str(), id.firmware.as_str()),
                     ("Insta360 X6", "v1.4.165") | ("Insta360 X5", "v1.14.21")
-                )
+                ) && item.uris.first().is_some_and(|u| {
+                    let name = u.to_ascii_lowercase();
+                    name.ends_with(".insv")
+                        || (name.ends_with(".mp4")
+                            && item.ms >= 1000
+                            && crate::shutter::single_size(&id.model, item.dim))
+                })
             })
-            && item
-                .uris
-                .first()
-                .is_some_and(|u| u.to_ascii_lowercase().ends_with(".insv"))
     }
 
     pub fn can_list_volume(&self, volume: pb::Volume) -> bool {

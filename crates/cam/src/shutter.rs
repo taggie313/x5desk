@@ -1,4 +1,4 @@
-//! Recorded dual-sensor shutter times in sensor order. Video track order can be reversed.
+//! Recorded shutter times. Dual-sensor order can differ from video track order.
 use link::{Camera, Error, pb};
 use media::insv::{self, EXPOSURE, EXPOSURE1, Exposure, Meta, Trailer};
 
@@ -7,15 +7,38 @@ const MAX_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reading {
     Clip([f64; 2]),
+    FreeFrameFirstSecond(f64),
     FirstSecond {
         primary_ms: f64,
         secondary_ms: Option<f64>,
     },
 }
 
+pub(crate) fn single_size(model: &str, dim: [u32; 2]) -> bool {
+    matches!(
+        (model, dim),
+        ("Insta360 X5", [4608, 4608]) | ("Insta360 X6", [3840, 3840] | [6016, 6016])
+    )
+}
+
+/// A FreeFrame sensor layout observed in saved X5 or X6 MP4s.
+pub fn freeframe(m: &Meta) -> bool {
+    m.stream == 1 && m.category == 3 && single_size(&m.camera, m.dimension)
+}
+
 fn window(m: &Meta) -> Option<usize> {
     if m.first_frame == 0 {
         return None;
+    }
+    // A FreeFrame clip can include pre-roll, missing late samples or a
+    // lens cut. Only use one uninterrupted second starting at field 24.
+    if freeframe(m) {
+        let n = m.fps.round() as u32;
+        return (m.duration_ms >= 1000
+            && matches!(n, 24 | 25 | 30 | 50 | 60)
+            && (m.fps - f64::from(n)).abs() < 0.1
+            && (m.frames >= n || m.camera == "Insta360 X5" && m.frames == 0))
+            .then_some(n as usize);
     }
     match m.camera.as_str() {
         "Insta360 X6"
@@ -33,7 +56,7 @@ fn window(m: &Meta) -> Option<usize> {
     }
 }
 
-/// Read the exposure records of a local dual-track original.
+/// Read the exposure records of a local original.
 pub fn local(t: &Trailer) -> Option<Reading> {
     let n = window(&t.meta)?;
     let read = |kind| {
@@ -41,7 +64,11 @@ pub fn local(t: &Trailer) -> Option<Reading> {
         if len % 16 != 0 || len > MAX_BYTES || len / 16 < n {
             return None;
         }
-        t.frames(kind).ok()
+        // Use the same field-24 alignment as USB. Binary searching the entire
+        // record assumes monotonic timestamps even across lens changes.
+        let mut data = vec![];
+        t.get(kind, &mut data).ok()?;
+        Some(insv::exposure(&data))
     };
     let a = read(EXPOSURE)?;
     let b = if t.recs.iter().any(|r| r.kind == EXPOSURE1) {
@@ -56,7 +83,9 @@ pub fn local(t: &Trailer) -> Option<Reading> {
 /// matching volume, with stable routing through the last metadata read.
 pub fn camera(c: &Camera, uri: &str) -> link::Result<Reading> {
     use pb::{Media::VideoPhoto, Setting::*, Volume};
-    if !(c.is_x6() || c.is_x5_usb()) || !uri.to_ascii_lowercase().ends_with(".insv") {
+    let name = uri.to_ascii_lowercase();
+    let single = name.ends_with(".mp4");
+    if !(c.is_x6() || c.is_x5_usb()) || !(single || name.ends_with(".insv")) {
         return Err(Error::Changed);
     }
     let idle = || {
@@ -98,7 +127,7 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<Reading> {
     }
     idle()?;
     let m = Meta::parse(&c.file_extra(uri, insv::METADATA.into()).wait()?);
-    if m.camera != before.model || window(&m).is_none() {
+    if m.camera != before.model || window(&m).is_none() || single != freeframe(&m) {
         return Err(Error::Desync);
     }
     let read = |k| -> link::Result<_> {
@@ -110,10 +139,14 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<Reading> {
         Ok(insv::exposure(&b))
     };
     let a = read(EXPOSURE)?;
-    let b = match read(EXPOSURE1) {
-        Ok(samples) => Some(samples),
-        Err(Error::Status(400, _)) if c.is_x5_usb() => None,
-        Err(e) => return Err(e),
+    let b = if single {
+        None
+    } else {
+        match read(EXPOSURE1) {
+            Ok(samples) => Some(samples),
+            Err(Error::Status(400, _)) if c.is_x5_usb() => None,
+            Err(e) => return Err(e),
+        }
     };
     let result = summarize(&m, a, b).ok_or(Error::Desync)?;
     idle()?;
@@ -133,7 +166,8 @@ fn aligned<'a>(m: &Meta, data: &'a mut [Exposure]) -> Option<&'a mut [Exposure]>
     for w in samples.windows(2) {
         let dt = w[1].t.checked_sub(w[0].t)?;
         if dt == 0
-            || (m.camera == "Insta360 X5" && (dt as f64 * m.fps - 1_000_000.).abs() > 100_000.)
+            || ((m.camera == "Insta360 X5" || freeframe(m))
+                && (dt as f64 * m.fps - 1_000_000.).abs() > 100_000.)
         {
             return None;
         }
@@ -143,6 +177,12 @@ fn aligned<'a>(m: &Meta, data: &'a mut [Exposure]) -> Option<&'a mut [Exposure]>
 
 fn summarize(m: &Meta, mut a: Vec<Exposure>, mut b: Option<Vec<Exposure>>) -> Option<Reading> {
     let a = aligned(m, &mut a)?;
+    if freeframe(m) {
+        if b.is_some() || a.iter().any(|e| e.time * m.fps > 1.01) {
+            return None;
+        }
+        return Some(Reading::FreeFrameFirstSecond(median_shutter_ms(a)?));
+    }
     let secondary_ms = if let Some(b) = b.as_mut() {
         let b = aligned(m, b)?;
         if a.iter().zip(b.iter()).any(|(x, y)| x.t.abs_diff(y.t) > 100) {
@@ -198,6 +238,49 @@ mod tests {
         assert_eq!(median(&[]), None);
         assert_eq!(median(&[0., 0.01]), None);
         assert_eq!(median(&[f64::NAN]), None);
+    }
+
+    #[test]
+    fn single_first_second_requires_timed_original() {
+        let mut m = Meta {
+            camera: "Insta360 X6".into(),
+            stream: 1,
+            category: 3,
+            dimension: [6016, 6016],
+            first_frame: 1000000,
+            frames: 114,
+            duration_ms: 4560,
+            fps: 25.,
+            ..Default::default()
+        };
+        let mut samples: Vec<_> = (0..28)
+            .map(|i| Exposure {
+                t: 960000 + i * 40000,
+                time: if i == 0 || i > 25 { 0.03 } else { 0.005 },
+            })
+            .collect();
+        let read = |m: &Meta, s: &[Exposure]| summarize(m, s.to_vec(), None);
+        let expected = Some(Reading::FreeFrameFirstSecond(5.));
+        assert_eq!(read(&m, &samples), expected);
+        assert_eq!(read(&m, &samples[..25]), None);
+        assert_eq!(summarize(&m, samples.clone(), Some(samples.clone())), None);
+        samples[12].t += 6000;
+        assert_eq!(read(&m, &samples), None);
+        samples[12].t -= 6000;
+        samples[12].time = 0.05;
+        assert_eq!(read(&m, &samples), None);
+        samples[12].time = 0.005;
+        m.category = 1;
+        assert_eq!(read(&m, &samples), None);
+        m.category = 3;
+        m.frames = 0;
+        assert_eq!(read(&m, &samples), None);
+        m.camera = "Insta360 X5".into();
+        assert_eq!(read(&m, &samples), None);
+        m.dimension = [4608, 4608];
+        assert_eq!(read(&m, &samples), expected);
+        m.duration_ms = 999;
+        assert_eq!(read(&m, &samples), None);
     }
 
     #[test]

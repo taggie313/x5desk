@@ -181,3 +181,31 @@ Verified on X5 v1.14.21 and X6 v1.4.165 with four originals per host.
 
 See [paired USB recording and preview](paired-usb.md) for the two-host
 coordinator, trim estimates, 4K30 results and InstaFrame packet layout.
+
+### FreeFrame MP4 shutter times
+
+Add `--freeframe` after `x5` or `x6` in the usb_shutters commands
+above to read up to four FreeFrame samples among 30 recent MP4s.
+The sample sorts on the camera date/time portion of the name. Library
+details also support both local originals and explicit USB reads on
+the active, unambiguous volume.
+
+Require metadata stream 1, category 3 and square sensor dimensions
+4608 on X5 or 3840 or 6016 on X6. Use sensor dimensions from field
+19 even when the nominal crop in field 44 is rectangular. Decode
+record 4 as repeated little-endian u64 timestamps in µs and f64
+shutter durations in seconds. There is only one reading per frame.
+
+Find a timestamp within 100 µs of field 24, then take one second of
+samples at the rounded nominal frame rate (24, 25, 30, 50 or 60).
+Require at least one second of footage, strictly increasing timestamps,
+spacing within 10% of nominal and positive finite values within one
+frame period plus 1%. Report the median in ms. Do not extrapolate it
+to later lens changes or infer ISO from shutter duration.
+
+On 2026-12-13, ten X5 and 32 X6 MP4s passed. Two downloaded originals
+per model matched the USB readings. X5 reported zero frames in field
+40. Some X5 samples preceded field 24 by hundreds of frames. Some
+X6 clips had gaps later in the track. On X6 the original batch timed
+out on files 8, 16, 24 and 32. After skipping host counter zero all
+32 passed in a single session. Both cameras finished idle.

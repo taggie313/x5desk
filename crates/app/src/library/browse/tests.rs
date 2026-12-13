@@ -612,3 +612,19 @@ fn x6_original_metadata() {
         assert!((actual - value.parse::<f64>().unwrap()).abs() < 0.02);
     }
 }
+
+#[test]
+fn freeframe_recorded_shutter() {
+    let Some(path) = std::env::var_os("FREEFRAME_MP4") else {
+        return;
+    };
+    let expected: f64 = std::env::var("FREEFRAME_FIRST_SECOND_MS")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let tr = trailer(Path::new(&path)).expect("original FreeFrame video");
+    let Some(cam::shutter::Reading::FreeFrameFirstSecond(actual)) = tr.sensor_shutter_ms else {
+        panic!("missing single-lens shutter")
+    };
+    assert!((actual - expected).abs() < 0.001);
+}

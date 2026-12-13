@@ -129,7 +129,7 @@ fn trailer(p: &Path) -> Option<Tr> {
         group: (m.group.kind, m.group.index, m.group.identify.clone()),
         marks: video.then(|| t.marks().ok()).flatten(),
         codec: m.codec,
-        sensor_shutter_ms: if ext(p) == "insv" {
+        sensor_shutter_ms: if matches!(ext(p).as_str(), "insv" | "mp4") {
             cam::shutter::local(&t)
         } else {
             None
@@ -2399,6 +2399,8 @@ impl Library {
                     format!("{ms:.2} ms"),
                 ));
             }
+        } else if let Some(Reading::FreeFrameFirstSecond(ms)) = pair {
+            rows.push(("Median shutter · first second", format!("{ms:.2} ms")));
         } else if let Some(Reading::Clip([a, b])) = pair {
             rows.push(("Median shutter · sensor 0", format!("{a:.2} ms")));
             rows.push(("Median shutter · sensor 1", format!("{b:.2} ms")));

@@ -7,7 +7,7 @@ use link::{
 use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn check(c: &Camera, model: &str) -> Result<()> {
+fn check(c: &Camera, model: &str, freeframe: bool) -> Result<()> {
     let idle = || -> Result<()> {
         if c.capture_status().wait()?.state == 0 {
             Ok(())
@@ -42,10 +42,20 @@ fn check(c: &Camera, model: &str) -> Result<()> {
     );
     idle()?;
     let mut paths = c.files(VideoPhoto, Volume::Camera).wait()?;
-    paths.retain(|u| u.to_ascii_lowercase().ends_with(".insv"));
+    let suffix = if freeframe { ".mp4" } else { ".insv" };
+    paths.retain(|u| u.to_ascii_lowercase().ends_with(suffix));
     paths.sort_unstable();
     paths.dedup();
-    println!("{} INSV originals", paths.len());
+    if freeframe {
+        // MP4 names have different prefixes by mode. Sort by the date
+        // and time following that prefix before limiting the sample.
+        paths.sort_by_key(|u| {
+            cam::album::name(u)
+                .split_once('_')
+                .map(|(_, key)| key.to_owned())
+        });
+    }
+    println!("{} {suffix} originals", paths.len());
     let mut count = 0;
     if c.is_x6() {
         idle()?;
@@ -63,7 +73,9 @@ fn check(c: &Camera, model: &str) -> Result<()> {
         };
         let m = media::insv::Meta::parse(&raw);
         if m.camera != model
-            || if c.is_x6() {
+            || if freeframe {
+                !cam::shutter::freeframe(&m) || !(1000..=60000).contains(&m.duration_ms)
+            } else if c.is_x6() {
                 !matches!(m.stream, 3 | 4) || m.frames == 0 || m.frames > 1800
             } else {
                 m.stream != 4 || !(1000..=60000).contains(&m.duration_ms)
@@ -111,6 +123,11 @@ fn main() -> Result<()> {
         Some("x6") => ("Insta360 X6", link::Plug::X6App),
         _ => return Err("usage: usb_shutters x5|x6".into()),
     };
+    let freeframe = match std::env::args().skip(2).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [arg] if arg == "--freeframe" => true,
+        _ => return Err("usage: usb_shutters x5|x6 [--freeframe]".into()),
+    };
     let start = Instant::now();
     let mut last = None;
     loop {
@@ -133,7 +150,7 @@ fn main() -> Result<()> {
         Camera::x6_usb()
     }
     .wait()?;
-    let result = check(&c, model);
+    let result = check(&c, model, freeframe);
     let close = c.close().wait();
     result?;
     Ok(close?)
