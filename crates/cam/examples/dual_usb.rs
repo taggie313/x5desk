@@ -242,6 +242,20 @@ fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64>
 // remember both numeric axes, so program 3 is required on each host.
 fn manual_pair(c: &Camera, o: &pb::Settings, wb: bool) -> Result<String> {
     use pb::Param::*;
+    if o.photo_mode == pb::PhotoMode::PhotoSingle as i32 && o.lens() == pb::Lens::Both {
+        let mut keys = vec![PhotoExposure];
+        if wb {
+            keys.push(WhiteBalance);
+        }
+        let r = c.params(&keys, pb::Profile::PhotoSingle).wait()?;
+        check(
+            keys.iter().all(|k| r.keys.contains(&(*k as i32))),
+            "missing photo exposure setting",
+        )?;
+        let p = r.params.ok_or("missing photo params")?;
+        let e = p.photo_exposure.ok_or("missing photo exposure")?;
+        return manual_token(e, None, wb.then_some(p.white_balance));
+    }
     check(
         o.video_mode() == V::VideoSuper && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear),
         "select single-lens FreeFrame",
@@ -264,26 +278,51 @@ fn manual_pair(c: &Camera, o: &pb::Settings, wb: bool) -> Result<String> {
         matches!(p.resolution, 24 | 48)
             && p.fov == 14
             && p.horizon == 1
-            && (!c.is_x6() || p.exposure_control == Some(2))
-            && e.program == 3
-            && link::x6::freeframe_exposure(e),
+            && (!c.is_x6() || p.exposure_control == Some(2)),
         "select manual FreeFrame 4K25 or 4K30 MegaView with horizon on",
     )?;
-    let d = link::x6::freeframe_denominator(e.shutter).ok_or("unknown shutter")?;
     let fps = if p.resolution == 48 { 25 } else { 30 };
-    check(d >= fps, "shutter exceeds frame duration")?;
+    manual_token(e, Some(fps), wb.then_some(p.white_balance))
+}
+
+fn manual_token(e: pb::params::Exposure, fps: Option<u32>, balance: Option<u32>) -> Result<String> {
+    check(
+        e.program == 3 && link::x6::freeframe_exposure(e),
+        "select a supported manual ISO and shutter",
+    )?;
+    let d = link::x6::freeframe_denominator(e.shutter).ok_or("unknown shutter")?;
+    check(
+        d >= fps.unwrap_or(30),
+        "shutter too slow for paired capture",
+    )?;
     let mut token = format!("manual={}/{}", e.iso, (1_000_000 + d / 2) / d);
-    if fps == 25 {
+    if fps == Some(25) {
         token.push_str(" fps=25");
     }
-    if wb {
+    if let Some(wb) = balance {
         check(
-            p.white_balance != 0 && link::x6::freeframe_wb(p.white_balance),
+            wb != 0 && link::x6::freeframe_wb(wb),
             "select a fixed white balance",
         )?;
-        token.push_str(&format!(" wb={}", p.white_balance));
+        token.push_str(&format!(" wb={wb}"));
     }
     Ok(token)
+}
+
+#[test]
+fn manual_still_settings() {
+    let e = pb::params::Exposure {
+        program: 3,
+        iso: 200,
+        shutter: 0.01,
+    };
+    assert_eq!(
+        manual_token(e, None, Some(5000)).unwrap(),
+        "manual=200/10000 wb=5000"
+    );
+    assert!(manual_token(e, None, Some(0)).is_err());
+    assert!(manual_token(pb::params::Exposure { program: 5, ..e }, None, None).is_err());
+    assert!(manual_token(pb::params::Exposure { shutter: 0.04, ..e }, None, None).is_err());
 }
 
 // X5 can acknowledge STOP_LAPSE with an empty URI. Accept only a
@@ -467,11 +506,15 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
     let mut rear_freeframe_4k30 = false;
     if let Some(p) = photo {
         println!(
-            "READY {} photo timer={} res={} files={}",
+            "READY {} photo timer={} res={} files={}{}",
             if c.is_x6() { "x6" } else { "x5" },
             p.timer,
             p.photo_resolution,
-            before.len()
+            before.len(),
+            matched
+                .as_ref()
+                .map(|m| format!(" {m}"))
+                .unwrap_or_default()
         );
     } else if stills {
         println!(
@@ -617,7 +660,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         }
         if let Some(expected) = &matched {
             check(
-                action == "record" && manual_pair(c, &o, wb)? == *expected,
+                matches!(action, "record" | "photo") && manual_pair(c, &o, wb)? == *expected,
                 "manual profile changed",
             )?;
             armed.push(' ');
@@ -661,6 +704,12 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 );
             }
             let end = preflight()?;
+            if let Some(expected) = &matched {
+                check(
+                    manual_pair(c, &end, wb)? == *expected,
+                    "photo exposure changed",
+                )?;
+            }
             check(
                 end.photo_mode == o.photo_mode && end.lens == o.lens,
                 "mode changed",

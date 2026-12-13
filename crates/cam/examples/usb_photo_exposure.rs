@@ -10,6 +10,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 struct Photo {
     iso: u16,
     program: u16,
+    white_balance: Option<u32>,
     shutter_ns: u64,
     dims: [u32; 2],
 }
@@ -94,6 +95,7 @@ fn exposure(jpeg: &[u8]) -> Option<Photo> {
     Some(Photo {
         iso,
         program,
+        white_balance: number(0xa403),
         shutter_ns,
         dims,
     })
@@ -147,8 +149,8 @@ fn inspect(c: &Camera, model: &str, targets: &BTreeSet<u64>) -> Result<()> {
             return Err("EXIF dimensions disagree with trailer".into());
         }
         println!(
-            "PHOTO first_us={stamp} iso={} program={} shutter_ns={} dims={}x{}",
-            p.iso, p.program, p.shutter_ns, dims[0], dims[1]
+            "PHOTO first_us={stamp} iso={} program={} shutter_ns={} dims={}x{} wb_mode={:?}",
+            p.iso, p.program, p.shutter_ns, dims[0], dims[1], p.white_balance
         );
     }
     if state()? != saved {
@@ -231,6 +233,7 @@ fn bounded_primary_exif_fields() {
             Some(Photo {
                 iso: 200,
                 program: 1,
+                white_balance: None,
                 shutter_ns: 10_000_000,
                 dims: [15520, 7760]
             })

@@ -77,6 +77,32 @@ class IntervalPhotos(unittest.TestCase):
             self.assertIsNone(fn([self.shots(1), bad]))
 
 
+    def test_stop_before_changed_series_white_balance(self):
+        class Worker:
+            def __init__(self):
+                self.stdout = io.StringIO("ARMED manual=200/10000 wb=5000\n" + clip(1200) + "SAVED\n")
+                self.stdin = io.StringIO()
+                self.sent = []
+
+            def wait(self, timeout=None):
+                return 0
+
+        def ready(item):
+            model, worker = item
+            wb = 5200 if "go" in worker.sent else 5000
+            return (f"READY {model} photo timer=0 res=11 manual=200/10000 wb={wb}", 1, 0)
+
+        workers = [Worker(), Worker()]
+        argv = ["dual-camera.py", "series", "--match-wb", "--x5", "a", "--x6", "b"]
+        with patch.dict(tool["main"].__globals__, prepare=ready,
+                        send=lambda w, msg: w.sent.append(msg)), \
+             patch("sys.argv", argv), patch("time.sleep"), \
+             patch("subprocess.Popen", side_effect=workers), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "Exposure changed"):
+                tool["main"]()
+        for w in workers:
+            self.assertEqual(w.sent[1:], ["go"])
+
     def test_series(self):
         class Worker:
             def __init__(self, reply):

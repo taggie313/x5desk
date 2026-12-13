@@ -80,6 +80,33 @@ def verify_intervals(rows):
     return count
 
 
+def verify_stills(table):
+    expected = {}
+    for row in table("Paired-intervals.csv"):
+        run = "interval_{}_{}s".format(row["run"], int(row["spacing_ms"]) // 1000)
+        expected[run, int(row["index"]), row["model"]] = row["first_us"], row["pixels"]
+    for row in table("Paired-series.csv"):
+        for model, dims in (("x5", "11904x5952"), ("x6", "15520x7760")):
+            key = "series_" + row["run"], int(row["shot"]) - 1, model
+            expected[key] = row[model + "_first_us"], dims
+    count = 0
+    for row in table("Photo-exposures.csv"):
+        run, model = row["run"], row["model"]
+        key = run, int(row["index"]), model
+        require(expected.pop(key, None) == (row["first_us"], row["pixels"]),
+                f"{key} missing, duplicate or mismatched original")
+        iso, shutter = int(row["iso"]), int(row["shutter_ns"])
+        require(min(iso, shutter) > 0, f"{key} missing EXIF measurement")
+        if "_manual" in run:
+            require(row["exif_program"] == "1" and iso == 200 and abs(shutter - 10_000_000) <= 1000,
+                    f"{key} unexpected ISO or shutter for the manual trial")
+        require(int(row["exif_white_balance"]) == int(run.endswith("_fixed_wb")),
+                f"{key} unexpected white balance mode")
+        count += 1
+    require(not expected, "missing EXIF rows")
+    return count
+
+
 def verify(root):
     def table(name):
         with (root / name).open(encoding="utf-8", newline="") as f:
@@ -100,6 +127,8 @@ def verify(root):
         print(verify_series(table("Paired-series.csv")), "computer-paced pairs checked")
     if (root / "Paired-intervals.csv").exists():
         print(verify_intervals(table("Paired-intervals.csv")), "interval originals checked")
+    if (root / "Photo-exposures.csv").exists():
+        print(verify_stills(table), "EXIF rows checked against paired timestamps")
     recordings = group("Paired-recordings.csv")
     photos = group("Paired-photos.csv")
     for n, pair in photos.items():

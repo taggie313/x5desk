@@ -660,13 +660,32 @@ JPEGs one at a time into memory. It checks EXIF dimensions against the
 trailer, prints only numerical measurements, then checks for idle and
 unchanged mode and storage. It does not save the images.
 
-Cross-checked all 51 originals from the five interval runs and four
+Cross-checked all 57 originals from the five interval runs and five
 computer-paced runs (including the partial series) against ExifTool
 on 2026-12-13. Dimensions, ISO, exposure program and shutter agreed in
-every case. The 18 manual files all report ISO 200 and EXIF program 1.
-The nine X5 shutters were 9,999,000 ns and the nine X6 shutters were
+every case. The 24 manual files all report ISO 200 and EXIF program 1.
+The twelve X5 shutters were 9,999,000 ns and the twelve X6 shutters were
 10,000,000 ns. For the 33 automatic files, X5 reported EXIF program 0
 and X6 program 2. These EXIF numbers differ from the USB program enum.
 The observed time range was 199.993–249.994 ms on X5 and 33.32–200 ms
 on X6. EXIF describes the saved image and cannot establish the timing
 of every exposure used in computational processing.
+
+### Matching manual still settings
+
+For high resolution 360 Single Photo, use `--match-manual` with
+`check`, `photo` or `series`. Set the same manual ISO and shutter
+(1/30 s or faster from the supported list) before starting. Use
+`--match-wb` to require matching fixed white balance as well.
+The workers read these values before arming and after saving. Any
+change between rounds cancels the remaining series even if both
+cameras were adjusted together. Each committed shutter can still save.
+
+With 5000 K selected and confirmed, ISO 200, 1/100 s and the same
+−479438 µs X5 offset, the three differences were −2.194, −7.650 and
+−31.072 ms. The six originals showed EXIF WhiteBalance 1 (manual).
+This tag cannot establish the Kelvin value. The camera settings read
+back 5000 K. Both cameras returned to automatic white balance, their
+original exposure settings, five-second single timers and original
+video profiles. Photo-exposures.csv uses zero-based indices. Match it
+to Paired-series.csv by model and first_us, or subtract one from shot.

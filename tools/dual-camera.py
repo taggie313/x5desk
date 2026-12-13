@@ -240,7 +240,7 @@ def matched_manual(results, wb=False):
             manual += balance
         values.append(" ".join(manual))
     if len(values) != 2 or values[0] != values[1]:
-        raise RuntimeError("FreeFrame settings differ. Pair cancelled.")
+        raise RuntimeError("Manual settings differ. Pair cancelled.")
     return values[0]
 
 
@@ -395,7 +395,7 @@ def main():
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
     parser.add_argument("--match-manual", action="store_true",
-                        help="Require matching manual ISO and shutter on matching FreeFrame 4K25 or 4K30 MegaView")
+                        help="Require matching manual ISO and shutter on FreeFrame 4K25/30 MegaView or 360 Single Photo")
     parser.add_argument("--match-wb", action="store_true",
                         help="Require matching fixed white balance as well as manual ISO and shutter")
     parser.add_argument("--frame-map", type=Path, metavar="CSV",
@@ -407,8 +407,8 @@ def main():
         if args.frame_map.exists() or args.frame_map.is_symlink() or not args.frame_map.parent.is_dir():
             parser.error("choose an unused frame map path inside an existing directory")
     args.match_manual |= args.match_wb
-    if args.match_manual and args.action not in ("check", "record"):
-        parser.error("--match-manual requires check or record")
+    if args.match_manual and args.action not in ("check", "record", "photo", "series"):
+        parser.error("--match-manual requires check, record, photo or series")
     if args.highlight_at is not None:
         if args.seconds is None:
             args.seconds = 7
@@ -460,6 +460,9 @@ def main():
             )
         results = both(pool, processes, prepare, PREFLIGHT_SECONDS, "preflight")
         if args.match_manual:
+            stills = [" photo timer=0 " in r[0] for r in results]
+            if any(stills) and not all(stills):
+                raise RuntimeError("Both cameras must use the same capture type.")
             manual = matched_manual(results, args.match_wb)
             armed += " " + manual
             if manual.split()[0].endswith("/40000"):
@@ -486,6 +489,8 @@ def main():
                 target += 20_000_000
                 time.sleep(max(0, (target - now() - 4_000_000) / 1e6))
                 results = both(pool, processes, prepare, (target - now() - 1_500_000) / 1e6, "preflight")
+                if args.match_manual and matched_manual(results, args.match_wb) != manual:
+                    raise RuntimeError("Exposure changed between photos. Remaining shots cancelled.")
                 if not all(" photo timer=0 " in row[0] for row in results):
                     raise RuntimeError("Single photo setup changed. Remaining shots cancelled.")
             for model, (ready, rtt, offset) in zip(processes, results):
