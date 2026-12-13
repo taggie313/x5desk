@@ -528,7 +528,15 @@ impl St {
         {
             return None;
         }
-        if self.x5_usb
+        // X6 configuration 37 omits recording_switch_lens for FreeFrame.
+        // Only the observed 4K30 profile has a verified saved transition.
+        let x6_freeframe = self.x6
+            && m == "VIDEO_SUPER"
+            && self.o.firmware == "v1.4.165"
+            && !self.o.stitching
+            && self.conf.as_ref()?.version == 37
+            && self.po.resolution == 24;
+        if (self.x5_usb || x6_freeframe)
             && (!self.param_keys.contains(&(pb::Param::Resolution as i32))
                 || self
                     .since
@@ -540,7 +548,7 @@ impl St {
             "VIDEO_NORMAL" => C::Recording,
             "VIDEO_PURE" => C::PureRecording,
             "VIDEO_LOOPRECORDING" => C::LoopRecording,
-            "VIDEO_SUPER" if self.x5_usb => C::SuperRecording,
+            "VIDEO_SUPER" if self.x5_usb || x6_freeframe => C::SuperRecording,
             _ => return None,
         };
         if self.cap != state as i32 {
@@ -553,7 +561,7 @@ impl St {
         // clips prove the transition. Never override explicit false.
         let extra =
             self.x5_usb && matches!(m, "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER");
-        if !self.single_rate(m, &rate, true) {
+        if !x6_freeframe && !self.single_rate(m, &rate, true) {
             return None;
         }
         match md.keys.iter().find(|k| k.name == "recording_switch_lens") {
@@ -563,7 +571,7 @@ impl St {
             {
                 return None;
             }
-            None if !extra => return None,
+            None if !extra && !x6_freeframe => return None,
             _ => {}
         }
         match self.o.lens() {
@@ -1336,7 +1344,7 @@ impl W {
                 Temp,
             ];
             if c.is_x6() {
-                keys.push(Storages);
+                keys.extend([Storages, Firmware]);
             }
             if c.is_x5_usb() {
                 keys.extend([Model, Firmware]);
@@ -1959,7 +1967,7 @@ impl W {
                 && (matches!(
                     m.as_str(),
                     "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING"
-                ) || (self.st.x5_usb && m == "VIDEO_SUPER"))
+                ) || (self.st.sensor_controls() && m == "VIDEO_SUPER"))
                 && matches!(self.st.o.lens(), pb::Lens::Front | pb::Lens::Rear)
                 && matches!(o.lens(), pb::Lens::Front | pb::Lens::Rear);
             if (o.lens != self.st.o.lens && !flipped)

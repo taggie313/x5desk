@@ -240,6 +240,43 @@ or `VIDEO_LOOPRECORDING` for `VIDEO_NORMAL` to test the other modes.
 X6_PREVIEW=1 X6_RECORD_LENS=VIDEO_NORMAL X5_CAMERA_SECS=4 tools/camera-test -p app --bin x5desk -- capture::tests::real_camera --exact --nocapture
 ```
 
+#### Paired timing checks and FreeFrame (2026-12-12)
+
+These X6 v1.4.165 recordings used USB control, SD storage, stitching off
+and no preview. Each control kept Rear selected. Switched clips started
+on Rear, changed to Front, then returned to Rear. All frames decoded.
+The Video menu profile was 3840 × 2160 but these files encoded portrait
+pixels. Use the profile ID for control and the actual stream for playback.
+
+| Mode | ID | Encoded pixels | Frames (control / switched) | Max video step ms (control / switched) | Switched gaps |
+| --- | ---: | --- | --- | --- | ---: |
+| Video | 23 | 2160 × 3840 | 1067 / 1107 | 16.684 / 16.684 | 0 |
+| Video | 24 | 2160 × 3840 | 532 / 553 | 33.367 / 66.734 | 3 |
+| PureVideo | 23 | 3840 × 2160 | 1065 / 1085 | 16.684 / 16.684 | 0 |
+| FreeFrame | 24 | 3840 × 3840 | — / 528 | — / 66.734 | 2 |
+
+Audio steps peaked at 21.334 ms. Video 30 fps cuts at 6.406 and 13.347 s
+preceded gaps starting at 6.707, 13.480 and 13.714 s. FreeFrame cuts at
+6.139 and 12.713 s preceded gaps at 6.373 and 13.046 s. Gaps exceed 1.5
+times the median presentation interval. A clean 60 fps sample does not
+rule out the longer gaps seen previously. Run `python3 tools/check-lens-cuts.py
+--control baseline.mp4` for an unswitched file and omit `--control` for
+a two-cut file. The tool returns nonzero for gaps or failed validation.
+
+FreeFrame (`VIDEO_SUPER`, state 17) omits `recording_switch_lens` in
+configuration 37. Method 65 worked on the tested 4K30 profile. The app
+requires confirmed resolution 24, at least three seconds of recording and
+the firmware above. An explicit denial still wins. Repeat with
+`X6_RECORD_LENS=VIDEO_SUPER` in the preview command above. The live
+preview test saved 419 frames with cuts at 5.906 and 10.644 s. Both cuts
+had a 66.73 ms video interval starting 0.334 s later. Audio stayed
+continuous. The worker verified both switches and stopped normally.
+
+In a separate 4K30 standard Video run, TAKE_PHOTO with PureShot (format
+3) returned an empty photo and only the MP4 and proxy appeared. The
+X5 Plain request was refused locally before transmission. No X6 still
+button is enabled by these results.
+
 #### Single-lens capture coverage
 
 Front and Rear saved files in the five common single-lens modes. InstaFrame

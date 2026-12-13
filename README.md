@@ -136,6 +136,7 @@ During **single-lens landscape 4K** (3840 × 2160), select **Front lens** or
 | --- | --- |
 | Video and PureVideo | 24, 25, 30, 50, 60 fps |
 | Loop Recording | 25, 30, 50, 60 fps |
+| FreeFrame | 30 fps on v1.4.165 with stitching off, after three recording seconds |
 
 A cut can briefly pause the picture. At 50 and 60 fps the longest video frame
 interval in standard Video was about 0.18 s. Audio timestamps stayed continuous.

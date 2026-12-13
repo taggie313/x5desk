@@ -1999,3 +1999,38 @@ fn check_timed(mode: String, x6: bool) {
 }
 
 mod x5;
+
+#[test]
+fn x6_freeframe_cut_requires_observed_profile() {
+    use pb::{CaptureState as C, Lens::*};
+    let cfg = |flag: &str| {
+        Some(Arc::new(Conf::parse(37,r#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{"record_resolution":{"list":{"default":["3840_2160_30","3840_2160_25"]}}FLAG}}}"#.replace("FLAG",flag).as_bytes()).unwrap()))
+    };
+    let mut s = St {
+        x6: true,
+        mode: Some("VIDEO_SUPER".into()),
+        vals: Some("VIDEO_SUPER".into()),
+        cap: C::SuperRecording as i32,
+        conf: cfg(""),
+        since: Some(Instant::now() - Duration::from_secs(5)),
+        ..Default::default()
+    };
+    s.o.lens = Rear as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.o.video_mode = pb::VideoMode::VideoSuper as i32;
+    s.o.firmware = "v1.4.165".into();
+    s.po.resolution = 24;
+    assert_eq!(s.recording_lens(), None);
+    s.param_keys.push(pb::Param::Resolution as i32);
+    assert_eq!(s.recording_lens(), Some(Front));
+    s.o.lens = Front as i32;
+    assert_eq!(s.recording_lens(), Some(Rear));
+    s.po.resolution = 48;
+    assert_eq!(s.recording_lens(), None);
+    s.po.resolution = 24;
+    s.conf = cfg(r#","recording_switch_lens":{"list":{"default":["false"]}}"#);
+    assert_eq!(s.recording_lens(), None);
+    s.conf = cfg("");
+    s.o.firmware.clear();
+    assert_eq!(s.recording_lens(), None);
+}

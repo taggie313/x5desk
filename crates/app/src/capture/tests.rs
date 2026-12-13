@@ -668,7 +668,7 @@ fn real_camera() {
         use pb::Lens::{Front, Rear};
         assert!(matches!(
             mode.as_str(),
-            "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING"
+            "VIDEO_NORMAL" | "VIDEO_PURE" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER"
         ));
         let cam = c.tap.lock().unwrap().cam.clone().unwrap();
         assert_eq!(c.st.mode.as_deref(), Some("PHOTO_SINGLE"));

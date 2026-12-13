@@ -42,7 +42,7 @@ def crossings(t, frames):
     return cuts.round(3).tolist()
 
 
-def inspect(path):
+def inspect(path, control=False):
     file = str(path.resolve(strict=True))
     meta = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries",
@@ -62,25 +62,38 @@ def inspect(path):
         "-fps_mode", "passthrough", "-f", "rawvideo", "-",
     ], timeout=180)
     frames = np.frombuffer(data, np.uint8).reshape(-1, w*h)
-    cuts = crossings(t, frames)
+    if len(frames) != len(t):
+        raise ValueError("decoded frame count differs from video packet count")
+    cuts = [] if control else crossings(t, frames)
     rate = Fraction(video["avg_frame_rate"])
+    if rate <= 0:
+        raise ValueError("missing or invalid average video rate")
+    # A gap reduces the average rate. Use the typical interval in this
+    # fixed-rate test instead of treating every frame as a little longer.
+    steps = np.diff(t)
+    gaps = np.flatnonzero(steps > 1.5 * np.median(steps))
     return {
         "width": video["width"], "height": video["height"],
         "fps": str(rate), "frames": len(t), "cuts_s": cuts,
         "video_max_ms": round(float(np.diff(t).max()) * 1000, 3),
         "audio_max_ms": round(float(np.diff(a).max()) * 1000, 3),
-        "video_gaps": int(np.sum(np.diff(t) > 1.5 / float(rate))),
+        "video_gaps": len(gaps),
+        "video_gap_start_s": t[gaps].round(3).tolist(),
+        "video_gap_ms": (steps[gaps] * 1000).round(3).tolist(),
         "audio_gaps": int(np.sum(np.diff(a) > 1.5 * np.median(np.diff(a)))),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--control", action="store_true",
+                        help="check timing on a matching clip without lens switches")
     parser.add_argument("clips", type=Path, nargs="+")
     bad = False
-    for i, path in enumerate(parser.parse_args().clips, 1):
+    args = parser.parse_args()
+    for i, path in enumerate(args.clips, 1):
         try:
-            result = inspect(path)
+            result = inspect(path, control=args.control)
             bad |= bool(result["video_gaps"] or result["audio_gaps"])
             print(json.dumps({"clip": i, **result}))
         except (ValueError, KeyError, OSError, subprocess.SubprocessError, ZeroDivisionError) as exc:
