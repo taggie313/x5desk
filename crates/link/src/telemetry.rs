@@ -11,6 +11,12 @@ pub struct Exposure {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reading {
     X5Shutter(f64),
+    /// Words at 24 and 48 match ISO in standard 360 Video 8K30.
+    /// Keep them raw in PureVideo and other unverified profiles.
+    X5Pair {
+        ms: [f64; 2],
+        words: [u32; 2],
+    },
     X6Shutter(f64),
     X6Pair([Exposure; 2]),
 }
@@ -52,6 +58,17 @@ impl Frame {
             (stream::EXPOSURE, 8) => {
                 let ms = f64::from_bits(stamp(b)) * 1000.;
                 valid(ms).then_some(Reading::X6Shutter(ms))
+            }
+            // X5 repeats other times at 28 and 52 even when the recorded
+            // shutters change. Only 20 and 44 tracked both validated clips.
+            (stream::AUX, 229)
+                if stamp(b) == self.ts && b[8..12] == [0, 2, 220, 0] && word(b, 16) == 4 =>
+            {
+                let ms = [20, 44].map(|i| f32::from_bits(word(b, i)) as f64);
+                ms.into_iter().all(valid).then_some(Reading::X5Pair {
+                    ms,
+                    words: [word(b, 24), word(b, 48)],
+                })
             }
             (stream::AUX, 1353)
                 if stamp(b) == self.ts && b[8..12] == [0, 2, 0x40, 5] && word(b, 16) == 5 =>
@@ -108,7 +125,7 @@ impl History {
             if ts != t || when.elapsed() > std::time::Duration::from_millis(500) {
                 continue;
             }
-            if matches!(r, Reading::X6Pair(_)) {
+            if matches!(r, Reading::X5Pair { .. } | Reading::X6Pair(_)) {
                 return Some(r);
             }
             found.get_or_insert(r);
@@ -167,6 +184,39 @@ mod tests {
         f.ts += 1;
         assert_eq!(f.preview_exposure(), None);
     }
+    #[test]
+    fn x5_uses_active_times_and_ignores_secondary_fields() {
+        let mut f = frame(stream::AUX, 229);
+        f.data[..8].copy_from_slice(&f.ts.to_le_bytes());
+        f.data[8..12].copy_from_slice(&[0, 2, 220, 0]);
+        f.data[16] = 4;
+        for (i, x) in [(20, 30.0f32), (28, 10.), (44, 30.), (52, 20.)] {
+            f.data[i..i + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        f.data[24..28].copy_from_slice(&400u32.to_le_bytes());
+        f.data[48..52].copy_from_slice(&800u32.to_le_bytes());
+        assert_eq!(
+            f.preview_exposure(),
+            Some(Reading::X5Pair {
+                ms: [30., 30.],
+                words: [400, 800]
+            })
+        );
+        f.data[44..48].copy_from_slice(&20f32.to_le_bytes());
+        assert_eq!(
+            f.preview_exposure(),
+            Some(Reading::X5Pair {
+                ms: [30., 20.],
+                words: [400, 800]
+            })
+        );
+        f.data[16] = 5;
+        assert_eq!(f.preview_exposure(), None);
+        f.data[16] = 4;
+        f.data[44..48].fill(0);
+        assert_eq!(f.preview_exposure(), None);
+    }
+
     #[test]
     fn x6_requires_two_complete_channels() {
         let mut f = frame(stream::AUX, 1353);

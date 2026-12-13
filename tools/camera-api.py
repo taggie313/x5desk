@@ -150,7 +150,14 @@ def build(out):
         for num, values in sorted(fields.items()):
             for field, typ in values:
                 add(f"{group}.{num}", field, typ or "enum")
-    data = dict(version=1, methods=ref, notifications=notices, schema=schema, examples=vectors)
+    telemetry = json.loads((root / "docs/preview-examples.json").read_text())
+    for item in telemetry:
+        prefix = bytes.fromhex(item["prefix_hex"])
+        assert len(prefix) <= item["payload_length"]
+        add(f'0x{item["kind"]:02X}', item["model"] + " " + item["mode"],
+            item["description"] + " · " + json.dumps(item["expected"]))
+    data = dict(version=1, methods=ref, notifications=notices, schema=schema, examples=vectors,
+                preview_examples=telemetry)
     (out / "camera-api.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
     subprocess.run(["protoc","--descriptor_set_out=" + str(out / "camera.pb"),*sources],
                    cwd=proto, check=True)
@@ -161,14 +168,15 @@ header{position:sticky;top:0;background:white;padding:12px 0}input{font:inherit;
 table{border-collapse:collapse;width:100%;table-layout:fixed}td{padding:9px;vertical-align:top;border-bottom:1px solid #d6e4e6;overflow-wrap:anywhere}
 td:first-child{width:18%;color:#066760}td:nth-child(2){width:27%;font:14px/1.5 monospace}
 tr:hover{background:#edf8fa}a{color:#006661}pre{white-space:pre-wrap;font:inherit}</style>
-<h1>Camera USB reference</h1><p>X6 v1.4.165 · X5Desk schema · 12 Dec 2026</p>
-<p><a href="#guide">Implementation guide</a> · <a href="camera-api.json">JSON</a> · <a href="camera.pb">Descriptors</a></p>
+<h1>Camera USB reference</h1><p>X6 v1.4.165 · X5 v1.14.21 · X5Desk · 13 Dec 2026</p>
+<p><a href="#guide">Implementation guide</a> · <a href="#preview">Preview telemetry</a> · <a href="camera-api.json">JSON</a> · <a href="camera.pb">Descriptors</a></p>
 <p>Methods, notifications, independent encoding examples and schema fields. Excluded commands are outside X6 support. Schema entries alone do not establish hardware behavior.</p>
 <header><input type=search aria-label="Filter reference" placeholder="Search by number, method, field or example"> <output></output></header>
 <table>""" + "".join(rows) + """</table><script>
 const q=document.querySelector('input'), rows=[...document.querySelectorAll('tr')];
 q.oninput=()=>{let n=0;for(const row of rows){row.hidden=!row.textContent.toLowerCase().includes(q.value.trim().toLowerCase());if(!row.hidden)n++}document.querySelector('output').value=n+' rows'};q.oninput()
 </script><pre id="guide">""" + html.escape((root / "docs/camera-api.md").read_text()) + "</pre>"
+    page += '<pre id="preview">' + html.escape((root / "docs/preview-telemetry.md").read_text()) + "</pre>"
     (out / "camera-api.html").write_text(page)
     print(len(ref), "methods,", len(events), "events,", len(vectors), "vectors,", len(rows), "rows")
 

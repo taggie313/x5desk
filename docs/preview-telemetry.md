@@ -86,3 +86,67 @@ establish a tracking lock.
 Use the [paired preview command](paired-usb.md) to inspect each stream.
 The parser is in `crates/link/src/telemetry.rs`. For offline checks run
 `cargo test -p link --lib telemetry`.
+
+## X5 paired shutter, kind 0x84
+
+On X5 v1.14.21, accept this variant only at 229 bytes with the outer
+timestamp repeated as u64 at offset 0, header bytes 00 02 dc 00 at
+offset 8 and u32 value 4 at offset 16. Ignore 12,802-byte startup data.
+Read positive finite f32 shutter times in milliseconds at 20 and 44.
+The words at 28 and 52 can differ substantially. They are not copies.
+
+In 360 standard Video 8K30 with the HDR preference on, u32 values at
+24 and 48 matched the ISO readback on all 134 valid packets per case.
+
+| Manual shutter | ISO requested | Channel A | Channel B |
+|---|---:|---|---|
+| 1/100 | 400 | 10 ms, ISO 400 | 10 ms, ISO 400 |
+| 1/100 | 800 | 10 ms, ISO 800 | 10 ms, ISO 800 |
+| 1/200 | 800 | 5 ms, ISO 800 | 5 ms, ISO 800 |
+| 1/100 | 200 | 10 ms, ISO 200 | 10 ms, ISO 200 |
+
+Keep those two words raw for PureVideo. The Capture panel labels them
+as ISO only for the tested 8K30 profile with HDR enabled. At 4K30 the
+X5 sometimes supplied only 0x40. A single shutter is shown in that case.
+
+## Simultaneous recording and preview
+
+Six additional short recordings were compared with live packet data
+during the same take. The table uses 0x84 timestamps within half a
+nominal frame of the exposure record range, rounded to the nearest
+record by camera time. Comparisons used a 0.001 ms shutter tolerance.
+Offsets are median preview timestamp minus record 4 timestamp.
+The 4K30 X5 run had only 0x40 and is listed separately.
+
+| Camera and mode | Matched packets | Offset | A / B median ms |
+|---|---:|---:|---|
+| X5 360 Video 8K30 | 134 | −0.52 ms | 29.999 / 29.999 |
+| X5 360 PureVideo 8K30 | 133 | −0.50 ms | 9.987 / 19.992 |
+| X6 360 Video 4K30 | 262 | −7.50 ms | 33.118 / 33.088 |
+| X6 360 Video 8K30 | 263 | −7.50 ms | 33.118 / 33.088 |
+| X6 360 Video 8K50 | 535 | −4.64 ms | 16.660 / 16.660 |
+
+X5 360 standard 4K30 had 132 overlapping 0x40 samples, each matching
+both recorded values near 29.997 ms. Where the two shutters differed,
+channel A matched record 12 and B matched record 4 for all 658 overlapping
+paired samples. Equal readings cannot establish order. Most of the matched
+values were steady, so these comparisons cannot prove exact frame phase
+or establish a universal correction. Keep the channels labeled A and B.
+
+There can be more metadata than preview frames. In the X6 8K50 session,
+403 of 672 valid auxiliary timestamps had a video packet. In X5 PureVideo,
+0x40 sometimes agreed with A and sometimes B. Do not assign it a fixed
+lens. Before recording, both live PureVideo shutters were about 30 ms.
+They diverged after the recording began. A preview reading cannot predict
+the next recording.
+
+## Portable examples
+
+The seven captured examples in `preview-examples.json` are also available
+under `preview_examples` in the generated API JSON. The outer timestamp is
+in milliseconds. Kind is a decimal byte. Decode `prefix_hex` from hex.
+For kind 132 only the first 60 bytes were retained. Pad to `payload_length`
+for an offline parser test. The remainder is unknown and must be ignored.
+The other examples contain the full payload. Run
+`cargo test -p app --bin x5desk captured_preview_packets_match_api_examples`
+to check each example against the Rust decoder.

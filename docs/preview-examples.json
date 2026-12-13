@@ -1,0 +1,124 @@
+[
+  {
+    "model": "X5",
+    "firmware": "v1.14.21",
+    "mode": "360 Video 4K30",
+    "kind": 64,
+    "payload_length": 32,
+    "ts_ms": 15375110,
+    "prefix_hex": "75350d0000000000069bea000000000000000040e17a843f0000000000000000",
+    "expected": {
+      "ms": [
+        9.999999776482582
+      ]
+    },
+    "description": "Single shutter in seconds at 16"
+  },
+  {
+    "model": "X6",
+    "firmware": "v1.4.165",
+    "mode": "360 Video 4K30",
+    "kind": 64,
+    "payload_length": 8,
+    "ts_ms": 63912180,
+    "prefix_hex": "7b14ae47e17a743f",
+    "expected": {
+      "ms": [
+        5.0
+      ]
+    },
+    "description": "Single shutter in seconds at 0"
+  },
+  {
+    "model": "X5",
+    "firmware": "v1.14.21",
+    "mode": "InstaFrame",
+    "kind": 131,
+    "payload_length": 72,
+    "ts_ms": 15290102,
+    "prefix_hex": "f64ee900000000000000000000000000f1d4d03f3437f93e70d8103c3d28b7ba60fd7f3f21af4db700000000000000000000000000000000000000000000803f0000000000000000",
+    "expected": {
+      "header": [
+        0,
+        0
+      ]
+    },
+    "description": "Two opaque words and 14 floats"
+  },
+  {
+    "model": "X6",
+    "firmware": "v1.4.165",
+    "mode": "InstaFrame",
+    "kind": 131,
+    "payload_length": 72,
+    "ts_ms": 63809448,
+    "prefix_hex": "a8a7cd03000000000600000000000000a562d03fcccc4c3e85f9e73a41104db410290531e6ff7f3f92cb403fab25013fcdcccc3a610b363b000000000000803f0000000000000000",
+    "expected": {
+      "header": [
+        6,
+        0
+      ]
+    },
+    "description": "Two opaque words and 14 floats"
+  },
+  {
+    "model": "X5",
+    "firmware": "v1.14.21",
+    "mode": "360 Video 8K30 HDR preference on",
+    "kind": 132,
+    "payload_length": 229,
+    "ts_ms": 16050856,
+    "prefix_hex": "a8eaf400000000000002dc008cebf40004000000000020412003000068ca1f410801000000000000000000000000204120030000efee9f4109010000",
+    "expected": {
+      "ms": [
+        10.0,
+        10.0
+      ],
+      "iso": [
+        800,
+        800
+      ]
+    },
+    "description": "Shutter ms at 20 and 44, ISO at 24 and 48 for this profile"
+  },
+  {
+    "model": "X6",
+    "firmware": "v1.4.165",
+    "mode": "360 Video 4K30",
+    "kind": 132,
+    "payload_length": 1353,
+    "ts_ms": 63890501,
+    "prefix_hex": "45e4ce030000000000024005dde3ce030500000085ebc7418007000085ebc74178000000000000000000000027310442700900002731044297000000",
+    "expected": {
+      "ms": [
+        24.989999771118164,
+        33.04800033569336
+      ],
+      "iso": [
+        120,
+        151
+      ]
+    },
+    "description": "Shutter ms at 20 and 44, ISO at 32 and 56"
+  },
+  {
+    "model": "X6",
+    "firmware": "v1.4.165",
+    "mode": "360 Video 4K30",
+    "kind": 132,
+    "payload_length": 1353,
+    "ts_ms": 63912246,
+    "prefix_hex": "3639cf0300000000000240057d38cf03050000000000a040003200000000a0402003000000000000000000000000a040003200000000a04020030000",
+    "expected": {
+      "ms": [
+        5.0,
+        5.0
+      ],
+      "iso": [
+        800,
+        800
+      ]
+    },
+    "description": "Shutter ms at 20 and 44, ISO at 32 and 56"
+  }
+]

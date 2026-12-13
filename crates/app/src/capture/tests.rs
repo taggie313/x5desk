@@ -2697,4 +2697,63 @@ fn live_exposure_follows_camera_and_mode() {
     s.mode = Some("VIDEO_PURE".into());
     assert_eq!(live_exposure(&s, pair), None);
     assert!(live_exposure(&s, X5Shutter(10.)).is_some());
+    let pair = X5Pair {
+        ms: [9.9869, 19.9917],
+        words: [400, 800],
+    };
+    let label = live_exposure(&s, pair).unwrap();
+    assert!(label.contains("9.99 ms") && label.contains("19.99 ms") && !label.contains("ISO"));
+    s.mode = Some("VIDEO_NORMAL".to_owned());
+    s.po.resolution = 167;
+    assert!(!live_exposure(&s, pair).unwrap().contains("ISO"));
+    s.po.hdr = true;
+    assert!(live_exposure(&s, pair).unwrap().contains("ISO 800"));
+    s.po.resolution = 0;
+    assert!(!live_exposure(&s, pair).unwrap().contains("ISO"));
+}
+
+#[test]
+fn captured_preview_packets_match_api_examples() {
+    use link::telemetry::Reading::*;
+    use serde_json::{Value, json};
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../docs/preview-examples.json")).unwrap();
+    assert_eq!(rows.len(), 7);
+    for row in rows {
+        let hex = row["prefix_hex"].as_str().unwrap();
+        let mut data: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let size = row["payload_length"].as_u64().unwrap() as usize;
+        assert!(data.len() <= size);
+        // Only the prefix is captured for kind 0x84. The decoder must ignore the suffix.
+        data.resize(size, 0xff);
+        let f = link::Frame {
+            kind: row["kind"].as_u64().unwrap() as u8,
+            ts: row["ts_ms"].as_u64().unwrap(),
+            at: std::time::Instant::now(),
+            data,
+        };
+        if f.kind == link::stream::INSTAFRAME {
+            assert_eq!(
+                json!(f.instaframe().unwrap().header),
+                row["expected"]["header"]
+            );
+            continue;
+        }
+        let (model, ms, iso) = match f.preview_exposure().unwrap() {
+            X5Shutter(a) => ("X5", vec![a], Value::Null),
+            X6Shutter(a) => ("X6", vec![a], Value::Null),
+            X5Pair { ms, words } => ("X5", ms.to_vec(), json!(words)),
+            X6Pair([a, b]) => ("X6", vec![a.ms, b.ms], json!([a.iso, b.iso])),
+        };
+        assert_eq!(model, row["model"]);
+        assert_eq!(iso, row["expected"]["iso"]);
+        let expected = row["expected"]["ms"].as_array().unwrap();
+        assert_eq!(ms.len(), expected.len());
+        for (t, v) in ms.iter().zip(expected) {
+            assert!((t - v.as_f64().unwrap()).abs() < 1e-6);
+        }
+    }
 }

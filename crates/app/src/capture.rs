@@ -2012,12 +2012,22 @@ fn live_exposure(s: &St, reading: link::telemetry::Reading) -> Option<String> {
     use link::telemetry::Reading::*;
     let x6 = s.x6 && s.o.firmware == "v1.4.165";
     let normal = s.both && s.mode.as_deref() == Some("VIDEO_NORMAL");
+    let x5 = s.x5_usb && (normal || (s.both && s.mode.as_deref() == Some("VIDEO_PURE")));
     match reading {
-        X5Shutter(ms)
-            if s.x5_usb && (normal || (s.both && s.mode.as_deref() == Some("VIDEO_PURE"))) =>
-        {
-            Some(format!("{}  {ms:.2} ms", t("Live shutter")))
+        X5Pair {
+            ms: [a, b],
+            words: [i, j],
+        } if s.x5_usb && normal && s.po.resolution == 167 && s.po.hdr && i > 0 && j > 0 => {
+            Some(format!(
+                "{}\nA  {a:.2} ms   ISO {i}\nB  {b:.2} ms   ISO {j}",
+                t("Live exposure")
+            ))
         }
+        X5Pair { ms: [a, b], .. } if x5 => Some(format!(
+            "{}\nA  {a:.2} ms    B  {b:.2} ms",
+            t("Live shutter")
+        )),
+        X5Shutter(ms) if x5 => Some(format!("{}  {ms:.2} ms", t("Live shutter"))),
         X6Shutter(ms) if x6 && (normal || s.mode.as_deref() == Some("VIDEO_SUPER")) => {
             Some(format!("{}  {ms:.2} ms", t("Live shutter")))
         }
