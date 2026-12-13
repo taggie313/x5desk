@@ -112,9 +112,9 @@ Keep the key and the empty params message. See `freeframe-ev-zero`.
 
 | Key | Program | Values tested |
 |---|---|---|
-| 39 white balance | Auto or Manual | 0 automatic, 3200, 5000, 5600, 6400 K |
-| 7 compensation | Auto | −3, 0, 3 in tenths of an EV |
-| 24 ISO ceiling | Auto | 0 automatic, 400, 800, 1600 |
+| 39 white balance | Auto or Manual | 0 automatic or 2000–10000 K in 200 K steps |
+| 7 compensation | Auto | −4 to +4 EV in rounded thirds, encoded as tenths |
+| 24 ISO ceiling | Auto | 0 automatic, 400, 800, 1600, 3200 |
 
 On X6 reset with `freeframe-iso-limit-auto`. On X5 use key 24 for
 positive ceilings only. Writing zero on key 24 acknowledges the request
@@ -123,6 +123,32 @@ but retains the prior limit. While already in Auto, send `freeframe-auto`
 24 and compare the entire profile including WB and compensation.
 Changing program can clear an X5 ceiling. Restore the saved program
 before restoring a nonzero limit.
+
+For key 7 the absolute wire values are 0, 3, 7, 10, 13, 17,
+20, 23, 27, 30, 33, 37 and 40. Read the allowed choices from
+the current mode before writing. The 2026-12-13 sweep covered
+all 42 white balance choices in both Auto and Manual, all 25
+compensation choices in Auto and the additional 3200 ceiling.
+These are settings readbacks. See [preview measurements](preview-telemetry.md#visible-changes-in-the-preview)
+for the subset checked against live pictures.
+
+### Repeat the FreeFrame checks
+
+Start idle in a supported FreeFrame profile above, in Auto (program 0,
+Pro selected on X6). Use automatic white balance and ISO ceiling and
+zero compensation. Close other USB clients. Replace x5 with x6 as needed.
+
+```sh
+cargo run -p cam --example freeframe_check -- x5
+cargo run -p cam --example freeframe_check -- x5 --write
+```
+
+The first command reads the current profile and lists the controls
+available through Capture. The second also sets 5600 K, −0.3 EV and
+an ISO ceiling of 800 one at a time, re-reading the full returned profile
+and restoring the starting value between tests. Neither command changes
+mode or records media. If a session is interrupted or the profile changes
+unexpectedly, inspect the last setting before resuming.
 
 ## Recording highlights
 
