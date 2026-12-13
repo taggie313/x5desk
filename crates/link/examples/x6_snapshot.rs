@@ -1,4 +1,4 @@
-//! Read an idle X6's active standard Video parameters. Retain unknown fields
+//! Read an idle X6's active standard Video or FreeFrame parameters. Retain unknown fields
 //! for offline comparison, without changing modes or opening media.
 use link::{
     Camera, code,
@@ -8,9 +8,21 @@ use prost::Message;
 use std::{fs::OpenOptions, io::Write, time::Duration};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args_os()
-        .nth(1)
-        .ok_or("expected output .bin path")?;
+    let mut args = std::env::args_os().skip(1);
+    let path = args.next().ok_or("expected output .bin path")?;
+    let (mode, profile, label) = match args.next() {
+        None => (
+            pb::VideoMode::VideoNormal,
+            pb::Profile::VideoNormal,
+            "standard Video",
+        ),
+        Some(arg) if arg == "--freeframe" && args.next().is_none() => (
+            pb::VideoMode::VideoSuper,
+            pb::Profile::VideoSuper,
+            "FreeFrame",
+        ),
+        _ => return Err("usage: x6_snapshot OUTPUT.bin [--freeframe]".into()),
+    };
     let (camera, _events) = Camera::x6_usb().wait()?;
     let state = || -> link::Result<_> {
         let o = camera
@@ -18,9 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .wait()?;
         if o.model != "Insta360 X6"
             || o.firmware != "v1.4.165"
-            || o.video_mode != pb::VideoMode::VideoNormal as i32
+            || o.video_mode != mode as i32
             || o.photo_mode != pb::PhotoMode::PhotoNone as i32
             || !matches!(o.lens(), pb::Lens::Both | pb::Lens::Front | pb::Lens::Rear)
+            || mode == pb::VideoMode::VideoSuper && o.lens() == pb::Lens::Both
             || camera.capture_status().wait()?.state != 0
             || camera.active_sensor().wait()?.device != o.lens
         {
@@ -30,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let lens = state()?;
     let query = pb::ReadParams {
-        profile: pb::Profile::VideoNormal as i32,
+        profile: profile as i32,
         keys: (1..=115).collect(),
     };
     let bytes = camera
@@ -40,9 +53,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Duration::from_secs(5),
         )
         .wait()?;
-    let p = pb::ReadParamsReply::decode(bytes.as_slice())?
-        .params
-        .ok_or("empty parameter response")?;
+    let reply = pb::ReadParamsReply::decode(bytes.as_slice())?;
+    let p = reply.params.ok_or("empty parameter response")?;
+    if mode == pb::VideoMode::VideoSuper {
+        let key = pb::Param::Resolution;
+        let check = camera.params(&[key], profile).wait()?;
+        if !reply.keys.contains(&(key as i32))
+            || !check.keys.contains(&(key as i32))
+            || check.params.is_none_or(|v| v.resolution != p.resolution)
+        {
+            return Err("FreeFrame resolution not confirmed".into());
+        }
+    }
     if state()? != lens {
         return Err("lens changed".into());
     }
@@ -53,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .open(path)?
         .write_all(&bytes)?;
     println!(
-        "{lens:?} standard Video, resolution {}, field 35 {:?}",
+        "{lens:?} {label}, resolution {}, field 35 {:?}",
         p.resolution, p.color_mode
     );
     Ok(())

@@ -189,7 +189,10 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                 )
             {
                 let valid = match profile {
-                    pb::Profile::VideoSuper => freeframe_rate(params.resolution),
+                    pb::Profile::VideoSuper => {
+                        // 6K landscape rates are tested for idle writes only.
+                        freeframe_rate(params.resolution) || matches!(params.resolution, 417 | 418)
+                    }
                     VideoPure => matches!(params.resolution, 23 | 24 | 48 | 49 | 92),
                     pb::Profile::VideoLooprecording => {
                         matches!(params.resolution, 23 | 24 | 48 | 92)
@@ -650,7 +653,9 @@ fn pro_write_boundaries() {
             ..Default::default()
         }
     ));
-    for resolution in [23, 24, 48, 92, 122, 123, 124, 125, 166, 167, 203, 204, 402] {
+    for resolution in [
+        23, 24, 48, 92, 122, 123, 124, 125, 166, 167, 203, 204, 402, 417, 418,
+    ] {
         let v = V {
             resolution,
             ..Default::default()
@@ -658,7 +663,7 @@ fn pro_write_boundaries() {
         assert!(ok(F::VideoSuper, &[P::Resolution], v));
         assert!(!ok(F::VideoSuper, &[P::Resolution], V { hdr: true, ..v }));
     }
-    for resolution in [0, 49, 126, 165, 205, 999] {
+    for resolution in [0, 49, 126, 165, 205, 416, 419, 999] {
         assert!(!ok(
             F::VideoSuper,
             &[P::Resolution],

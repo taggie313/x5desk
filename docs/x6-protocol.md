@@ -324,6 +324,32 @@ a path. On X6 FreeFrame and Loop Recording, the worker retries a timed-out
 Stop once only if a new capture status still shows the expected recording
 state and the elapsed time has increased.
 
+#### Mapping FreeFrame menu selections over USB
+
+Select a known crop and frame rate on the X6 before connecting in Control
+with Android. With the camera idle on v1.4.165, use a fresh output path.
+
+    cargo run -p link --example x6_snapshot -- sample.bin --freeframe
+
+The example checks the active sensor and mode before and after reading
+VIDEO_SUPER. It requires parameter 31 in both the full response and a
+second targeted read, with matching values. The file contains the first
+raw response. Keep it private. Omitting --freeframe selects standard Video.
+
+On 2026-12-12, the camera reported the following additional menu selections.
+Configuration 37 lists MegaView only for the landscape 16:9 crop among
+the 6K choices. The 6K30 selection returned MegaView (field 33 = 14).
+On Front, idle USB writes of parameter 31 alone returned 418 → 417 → 418.
+Each rate was read back twice with MegaView and field 35 = 1 unchanged.
+The link accepts these two resolution writes for VIDEO_SUPER. Desktop
+rate selection and recording switches still require paired clip evidence.
+This brings the total to 15 of 30 IDs mapped, including 13 with clips.
+
+| ID | Menu profile | Field 33 |
+| ---: | --- | ---: |
+| 417 | 6016_3384_30 | 14 |
+| 418 | 6016_3384_25 | 14 |
+
 #### Single-lens capture coverage
 
 Front and Rear saved files in the five common single-lens modes. InstaFrame

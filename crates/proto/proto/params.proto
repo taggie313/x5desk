@@ -267,6 +267,8 @@ enum Resolution {
   RESOLUTION_360_2880_2880_48  = 338;
   RESOLUTION_3840_1920_120     = 348;
   RESOLUTION_3840_1920_200     = 410;
+  RESOLUTION_6016_3384_30      = 417;
+  RESOLUTION_6016_3384_25      = 418;
 }
 
 enum PhotoResolution {

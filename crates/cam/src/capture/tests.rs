@@ -2072,6 +2072,17 @@ fn x6_freeframe_cut_requires_observed_profile() {
         assert!(s.allowed("record_resolution").iter().any(|v| v == name));
         assert_eq!(s.recording_lens(), Some(Rear), "{name}");
     }
+    // Idle USB writes alone do not qualify a rate for desktop recording controls.
+    for (id, name) in [
+        (417, "RESOLUTION_6016_3384_30"),
+        (418, "RESOLUTION_6016_3384_25"),
+    ] {
+        assert_eq!(pb::Resolution::try_from(id).unwrap().as_str_name(), name);
+        assert!(!link::x6::freeframe_rate(id));
+        s.po.resolution = id;
+        assert_eq!(s.recording_lens(), None);
+        assert!(s.allowed("record_resolution").is_empty());
+    }
     s.po.resolution = 49;
     assert_eq!(s.recording_lens(), None);
     assert!(s.allowed("record_resolution").is_empty());
