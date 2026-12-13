@@ -640,3 +640,33 @@ No compensation is automatic. These are metadata estimates without
 a common optical reference. The test fixture verified manual settings
 by readback and restored exposure, timers and video modes. The public
 command leaves setup to the operator.
+
+### Check still exposure in the originals
+
+Build `cargo build -p cam --example usb_photo_exposure` on each host.
+Close any existing USB worker first. From the corresponding host's
+PHOTO or SHOT lines, pass one or more **first_us** numbers to the
+worker on that host. For example, with two X5 values in shell variables:
+
+```sh
+target/debug/examples/usb_photo_exposure x5 "$first" "$second"
+```
+
+Select originals only from the last 36 INSP paths in lexical order.
+Use the same camera session's files. The timestamps use a boot-relative
+clock and cannot serve as permanent IDs. A duplicate or missing timestamp
+in this sample aborts selection. The reader fetches the complete selected
+JPEGs one at a time into memory. It checks EXIF dimensions against the
+trailer, prints only numerical measurements, then checks for idle and
+unchanged mode and storage. It does not save the images.
+
+Cross-checked all 51 originals from the five interval runs and four
+computer-paced runs (including the partial series) against ExifTool
+on 2026-12-13. Dimensions, ISO, exposure program and shutter agreed in
+every case. The 18 manual files all report ISO 200 and EXIF program 1.
+The nine X5 shutters were 9,999,000 ns and the nine X6 shutters were
+10,000,000 ns. For the 33 automatic files, X5 reported EXIF program 0
+and X6 program 2. These EXIF numbers differ from the USB program enum.
+The observed time range was 199.993–249.994 ms on X5 and 33.32–200 ms
+on X6. EXIF describes the saved image and cannot establish the timing
+of every exposure used in computational processing.
