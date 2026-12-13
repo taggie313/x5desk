@@ -88,6 +88,22 @@ impl Session {
     }
 }
 
+/// Compensation in tenths of an EV. The menu uses rounded thirds.
+pub fn freeframe_ev(ev: i32) -> bool {
+    matches!(
+        ev.unsigned_abs(),
+        0 | 3 | 7 | 10 | 13 | 17 | 20 | 23 | 27 | 30 | 33 | 37 | 40
+    )
+}
+
+pub fn freeframe_wb(k: u32) -> bool {
+    k == 0 || (2000..=10000).contains(&k) && k % 200 == 0
+}
+
+pub fn freeframe_iso_limit(iso: u32) -> bool {
+    matches!(iso, 0 | 400 | 800 | 1600 | 3200)
+}
+
 /// Pro combinations verified on Front FreeFrame. Automatic axes are zero.
 pub fn freeframe_exposure(e: pb::params::Exposure) -> bool {
     let iso = matches!(e.iso, 200 | 400 | 800);
@@ -204,31 +220,13 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             let single = profile == PhotoSingle;
             let normal = profile == VideoNormal;
             let pro = photo || normal;
-            if profile == pb::Profile::VideoSuper {
-                if key(P::Ev) {
-                    return matches!(params.ev, -3 | 0 | 3)
-                        && params
-                            == pb::Params {
-                                ev: params.ev,
-                                ..Default::default()
-                            };
-                }
-                if key(P::IsoMax) {
-                    return matches!(params.iso_max, 0 | 400 | 800 | 1600)
-                        && params
-                            == pb::Params {
-                                iso_max: params.iso_max,
-                                ..Default::default()
-                            };
-                }
-                if key(P::WhiteBalance) {
-                    return matches!(w, 0 | 3200 | 5000 | 5600 | 6400)
-                        && params
-                            == pb::Params {
-                                white_balance: w,
-                                ..Default::default()
-                            };
-                }
+            if profile == pb::Profile::VideoSuper && key(P::Ev) {
+                return freeframe_ev(params.ev)
+                    && params
+                        == pb::Params {
+                            ev: params.ev,
+                            ..Default::default()
+                        };
             }
             if pro && key(P::Ev) {
                 return (-40..=40).contains(&params.ev)
@@ -238,8 +236,8 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
-            if pro && key(P::IsoMax) {
-                return matches!(params.iso_max, 0 | 400 | 800 | 1600 | 3200)
+            if (pro || profile == pb::Profile::VideoSuper) && key(P::IsoMax) {
+                return freeframe_iso_limit(params.iso_max)
                     && params
                         == pb::Params {
                             iso_max: params.iso_max,
@@ -420,8 +418,8 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
             }
             match q.keys.as_slice() {
                 [k] if *k == pb::Param::WhiteBalance as i32 => {
-                    (photo || video)
-                        && (w == 0 || (2000..=10000).contains(&w) && w % 200 == 0)
+                    (photo || video || profile == pb::Profile::VideoSuper)
+                        && freeframe_wb(w)
                         && params
                             == pb::Params {
                                 white_balance: w,
@@ -647,22 +645,22 @@ fn pro_write_boundaries() {
         (
             P::Ev,
             V {
-                ev: -3,
+                ev: -40,
                 ..Default::default()
             },
             V {
-                ev: 10,
+                ev: 11,
                 ..Default::default()
             },
         ),
         (
             P::WhiteBalance,
             V {
-                white_balance: 5600,
+                white_balance: 10000,
                 ..Default::default()
             },
             V {
-                white_balance: 4800,
+                white_balance: 4900,
                 ..Default::default()
             },
         ),
@@ -673,7 +671,7 @@ fn pro_write_boundaries() {
                 ..Default::default()
             },
             V {
-                iso_max: 3200,
+                iso_max: 6400,
                 ..Default::default()
             },
         ),

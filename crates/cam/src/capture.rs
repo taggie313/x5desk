@@ -954,20 +954,23 @@ impl St {
                 "white_balance" => {
                     has(pb::Param::WhiteBalance)
                         && matches!(program, Some(0 | 3))
-                        && matches!(self.po.white_balance, 0 | 3200 | 5000 | 5600 | 6400)
-                        && matches!(v.as_str(), "0" | "3200" | "5000" | "5600" | "6400")
+                        && link::x6::freeframe_wb(self.po.white_balance)
+                        && v.parse().is_ok_and(link::x6::freeframe_wb)
                 }
                 "exposure_bias" => {
                     has(pb::Param::Ev)
                         && program == Some(0)
-                        && matches!(self.po.ev, -3 | 0 | 3)
-                        && matches!(v.as_str(), "-0.3" | "0" | "0.0" | "0.3")
+                        && link::x6::freeframe_ev(self.po.ev)
+                        && v.parse::<f64>().is_ok_and(|n| {
+                            let tenths = (10. * n).round() as i32;
+                            n == f64::from(tenths) / 10. && link::x6::freeframe_ev(tenths)
+                        })
                 }
                 "video_iso_top_limit" => {
                     has(pb::Param::IsoMax)
                         && program == Some(0)
-                        && matches!(self.po.iso_max, 0 | 400 | 800 | 1600)
-                        && matches!(v.as_str(), "0" | "400" | "800" | "1600")
+                        && link::x6::freeframe_iso_limit(self.po.iso_max)
+                        && v.parse().is_ok_and(link::x6::freeframe_iso_limit)
                 }
                 "exposure_iso" => {
                     matches!(program, Some(1 | 3)) && matches!(v.as_str(), "200" | "400" | "800")
