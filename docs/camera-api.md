@@ -89,7 +89,8 @@ manual exposure on the tested X6.
 ## FreeFrame exposure
 
 X6 FreeFrame landscape MegaView uses profile 16. Confirm
-resolution 418 (6K25 Front), 417 (6K30 Front) or 24 (4K30 either lens),
+resolution 418 (6K25 Front), 417 (6K30 Front), 48 (4K25 either lens)
+or 24 (4K30 either lens),
 FOV 14 and horizon 1. Field 100 selects Normal (1)
 or Pro (2). While idle in Pro, write only field 21 as the complete
 program, ISO and shutter triple. Use zero for each automatic axis.
@@ -98,7 +99,8 @@ Manual. Restore the saved Pro exposure before returning to Normal.
 See [verified combinations and recordings](x6-protocol.md#front-freeframe-pro-exposure).
 The capture program is independent of the selected color profile.
 
-X5 4K30 MegaView on either lens also uses profile 16, resolution 24, FOV 14
+X5 MegaView on either lens also uses profile 16, resolution 24 (4K30)
+or 48 (4K25), FOV 14
 and horizon 1. Skip field 100. Use the same four programs on key 21.
 Full Auto (5) remembers the manual axes even when actual shutter time
 differs. See [X5 restoration and evidence](x5-11421.md#front-freeframe-exposure).
@@ -112,7 +114,7 @@ means automatic. For a fixed axis use one of the following values.
   1600, 2000, 2500, 3200 or 6400.
 * Shutter in seconds is 1 divided by 8000, 6400, 5000, 4000, 3200,
   2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 240,
-  200, 160, 120, 100, 80, 60, 50, 40 or 30. Allow 25 only at 6K25.
+  200, 160, 120, 100, 80, 60, 50, 40 or 30. Allow 25 at 4K25 and 6K25.
 
 The X5 returned the transmitted doubles. X6 returned the nearest
 nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
@@ -120,8 +122,13 @@ nanosecond at 1/240, 1/120, 1/60 and 1/30. For example, 1/60 reads
 representation. Require the ISO and program to match exactly.
 Check the active shutter before increasing the frame rate.
 
+**Recorded exception** — At 4K25, Front X6 read back 1/25 but
+all 188 recorded shutter samples indicated 33.333 ms. Front X5
+reported 39.960 ms. At 1/50 on Rear both returned 20 ms. See the
+[paired verification procedure](paired-usb.md#verify-the-shutter-in-both-recordings).
+
 Each supported 30 fps profile passed 84 individual changes, and
-6K25 passed 86. Each ISO was checked in ISO priority and at 1/100 s
+4K25 and 6K25 passed 86 each. Each ISO was checked in ISO priority and at 1/100 s
 in Manual. Each shutter was checked in shutter priority and at ISO
 400 in Manual. Other combinations remain untested outside the earlier
 16-value matrix. Readback alone does not establish light integration
@@ -153,7 +160,11 @@ For key 7 the absolute wire values are 0, 3, 7, 10, 13, 17,
 the current mode before writing. The 2026-12-13 sweep covered
 all 42 white balance choices in both Auto and Manual, all 25
 compensation choices in Auto and the additional 3200 ceiling.
-These are settings readbacks. See [preview measurements](preview-telemetry.md#visible-changes-in-the-preview)
+That full sweep covered both 4K30 lenses on both cameras and X6
+Front 6K25 and 6K30. At 4K25 on both lenses, both cameras confirmed
+automatic WB and 3200, 5000, 5600 and 6400 K in Auto and Manual,
+−0.3, 0 and +0.3 EV in Auto, and a 400 ceiling followed by reset.
+X6 also confirmed 800 and 1600. These are settings readbacks. See [preview measurements](preview-telemetry.md#visible-changes-in-the-preview)
 for the subset checked against live pictures.
 
 ### Repeat the FreeFrame checks

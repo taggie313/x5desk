@@ -431,6 +431,7 @@ impl St {
                 || self.po.horizon != 1
                 || !self.freeframe_profile(match (self.o.lens(), self.po.resolution) {
                     (pb::Lens::Front | pb::Lens::Rear, 24) => "3840_2160_30",
+                    (pb::Lens::Front | pb::Lens::Rear, 48) => "3840_2160_25",
                     (pb::Lens::Front, 417) => "6016_3384_30",
                     (pb::Lens::Front, 418) => "6016_3384_25",
                     _ => return None,
@@ -584,7 +585,7 @@ impl St {
             && self.vals == self.mode
             && conf::active(&self.o, "VIDEO_SUPER", false)
             && matches!(self.o.lens(), pb::Lens::Front | pb::Lens::Rear)
-            && self.po.resolution == 24
+            && matches!(self.po.resolution, 24 | 48)
             && self.po.fov == 14
             && self.po.horizon == 1
             && [Resolution, Fov, Horizon, VideoExposure]
@@ -642,8 +643,29 @@ impl St {
 
     /// Extended standard Video rates are conditional on the camera's current
     /// horizon and color settings. Live cuts were tested with Normal only.
+    fn shutter_fits(&self, seconds: f64) -> bool {
+        let fps = match self.po.resolution {
+            418 | 48 => 25,
+            417 | 24 => 30,
+            _ => return false,
+        };
+        link::x6::freeframe_denominator(seconds).is_some_and(|d| d >= fps)
+    }
+
     fn single_rate(&self, mode: &str, value: &str, cut: bool) -> bool {
         use pb::Param as P;
+        if mode == "VIDEO_SUPER"
+            && self.po.video_exposure.is_some_and(|e| {
+                matches!(e.program, 2 | 3)
+                    && !value
+                        .rsplit('_')
+                        .next()
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .is_some_and(|fps| e.shutter <= 1. / f64::from(fps) + 0.5e-9)
+            })
+        {
+            return false;
+        }
         if self.x5_usb {
             // The X5 uses the same rates for portrait and landscape.
             // Keep these bounded even if a newer configuration adds rates.
@@ -676,14 +698,6 @@ impl St {
         }
         if mode == "VIDEO_SUPER" {
             return self.freeframe_profile(value)
-                && self.po.video_exposure.is_none_or(|e| {
-                    !matches!(e.program, 2 | 3)
-                        || value
-                            .rsplit('_')
-                            .next()
-                            .and_then(|v| v.parse::<u32>().ok())
-                            .is_some_and(|fps| e.shutter <= 1. / f64::from(fps) + 0.5e-9)
-                })
                 && (!cut || link::x6::freeframe_cut(self.po.resolution));
         }
         if x6_single_rate(mode, value) {
@@ -733,7 +747,7 @@ impl St {
                 self.cap == 0 || self.cap == C::PureRecording as i32
             }
             (true, false, "VIDEO_SUPER", false, Lens::Front, 418)
-            | (true, false, "VIDEO_SUPER", false, Lens::Front | Lens::Rear, 24) => {
+            | (true, false, "VIDEO_SUPER", false, Lens::Front | Lens::Rear, 24 | 48) => {
                 self.o.model == "Insta360 X6"
                     && self.o.firmware == "v1.4.165"
                     && (self.cap == 0 || self.cap == C::SuperRecording as i32)
@@ -1005,8 +1019,7 @@ impl St {
                 "exposure_shutter_speed" => {
                     matches!(program, Some(2 | 3))
                         && conf::val(conf::Slot::Shutter, v)
-                            .and_then(link::x6::freeframe_denominator)
-                            .is_some_and(|d| d >= 30 || self.po.resolution == 418)
+                            .is_some_and(|seconds| self.shutter_fits(seconds))
                 }
                 _ => {
                     matches!(
@@ -2177,6 +2190,11 @@ impl W {
             }
             _ => None,
         };
+        if expected.is_some_and(|e| matches!(e.program, 2 | 3) && !s.shutter_fits(e.shutter)) {
+            return Ok(Out::No(
+                "Select a shutter speed that fits this frame rate".into(),
+            ));
+        }
         if (expected.is_some() || tuning.is_some())
             && (!s.freeframe_exposure_controls() || c.active_sensor().wait()?.device != lens)
         {

@@ -1525,6 +1525,23 @@ impl Capture {
                 untested(ui, UNV);
             }
         });
+        if r.sl == Slot::Shutter
+            && self.st.x6
+            && self.st.mode.as_deref() == Some("VIDEO_SUPER")
+            && self.st.po.resolution == 48
+            && self
+                .st
+                .po
+                .video_exposure
+                .is_some_and(|e| matches!(e.program, 2 | 3) && e.shutter == 0.04)
+        {
+            viewer::text(
+                ui,
+                "At 1/25, X6 Front 4K25 recorded about 1/30. Check the saved shutter time.",
+                12.,
+                AMBER,
+            );
+        }
         if let Some(v) = pick.filter(|v| Some(v.as_str()) != c) {
             let _ = self.w.tx.send(Cmd::Set(r.k.clone(), v));
         }

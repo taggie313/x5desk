@@ -228,17 +228,21 @@ fn manual_pair(c: &Camera, o: &pb::Settings, wb: bool) -> Result<String> {
     let p = reply.params.ok_or("missing FreeFrame params")?;
     let e = p.video_exposure.ok_or("missing exposure")?;
     check(
-        p.resolution == 24
+        matches!(p.resolution, 24 | 48)
             && p.fov == 14
             && p.horizon == 1
             && (!c.is_x6() || p.exposure_control == Some(2))
             && e.program == 3
             && link::x6::freeframe_exposure(e),
-        "select manual FreeFrame 4K30 MegaView with horizon on",
+        "select manual FreeFrame 4K25 or 4K30 MegaView with horizon on",
     )?;
     let d = link::x6::freeframe_denominator(e.shutter).ok_or("unknown shutter")?;
-    check(d >= 30, "shutter exceeds frame duration")?;
+    let fps = if p.resolution == 48 { 25 } else { 30 };
+    check(d >= fps, "shutter exceeds frame duration")?;
     let mut token = format!("manual={}/{}", e.iso, (1_000_000 + d / 2) / d);
+    if fps == 25 {
+        token.push_str(" fps=25");
+    }
     if wb {
         check(
             p.white_balance != 0 && link::x6::freeframe_wb(p.white_balance),
@@ -373,7 +377,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             (c.is_x6(), o.lens(), mode, p.resolution),
             (true, pb::Lens::Front, R::Super, 418)
                 | (false, pb::Lens::Both, R::Pure, 167)
-                | (_, pb::Lens::Front | pb::Lens::Rear, R::Super, 24)
+                | (_, pb::Lens::Front | pb::Lens::Rear, R::Super, 24 | 48)
         );
         print!(
             "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
@@ -771,10 +775,14 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                         m.first_frame
                     );
                 }
+                let reading = cam::shutter::local(&tr);
+                if let Some(cam::shutter::Reading::FreeFrameFirstSecond(ms)) = reading {
+                    println!("SHUTTER first_second_ns={:.0}", ms * 1e6);
+                }
                 println!(
                     "MEASURE bytes={size} MBps={:.2} video_mbps={rate:.2} shutters={:?}",
                     size as f64 * 1e-6 / dt,
-                    cam::shutter::local(&tr)
+                    reading
                 );
                 Ok(())
             })();

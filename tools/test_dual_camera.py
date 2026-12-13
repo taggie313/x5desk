@@ -287,6 +287,30 @@ class ManualPair(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             check(pair(good, "manual=640/16667 wb=5600"), True)
 
+    def test_saved_shutter_checks(self):
+        def status(a, b):
+            return tool["check_shutters"]("manual=200/40000 fps=25 wb=5000", [a, b])["status"]
+        x = "SHUTTER first_second_ns=39960001"
+        y = "SHUTTER first_second_ns=33333000"
+        self.assertEqual(status(x, y), "mismatch")
+        self.assertEqual(status(x, x), "consistent")
+        self.assertEqual(status(x, ""), "unverified")
+        self.assertEqual(status(x, x + "\n" + x), "unverified")
+        self.assertEqual(status("", y), "mismatch")
+        self.assertEqual(status("SHUTTER first_second_ns=39650000",
+                                "SHUTTER first_second_ns=40350000"), "mismatch")
+
+    def test_25fps_needs_both_hosts(self):
+        match = tool["matched_manual"]
+        a = "manual=640/40000 fps=25 wb=5000"
+        pair = lambda x, y: [("READY x5 " + x, 0, 0), ("READY x6 " + y, 0, 0)]
+        self.assertEqual(match(pair(a, a), True), a)
+        b = "manual=640/20000"
+        for x, y in [(b, b + " fps=25"), (a, a + " fps=25"), (b, b + " fps=50"),
+                     ("manual=640/40000", "manual=640/40000")]:
+            with self.assertRaises(RuntimeError):
+                match(pair(x, y))
+
     def test_require_equal_verified_manual_values(self):
         check = tool["matched_manual"]
         a = ("READY x5 manual=400/5000", 0, 0)

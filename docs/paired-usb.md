@@ -44,12 +44,12 @@ Use `record --seconds 12` to request a longer interval. Both workers
 must echo the requested number of seconds before either receives go.
 An older worker responding with just ARMED cancels an explicit request.
 Omit the option to retain the original handshake. The current test tool
-accepts whole seconds from 7 to 60. Only 7, 8 and 12 have hardware results.
+accepts whole seconds from 7 to 60. Hardware tests covered 7, 8, 9 and 12 seconds.
 The saved clips are shorter because the camera takes time to start.
 
-Tested
-combinations were X5 360 PureVideo with X6 Front FreeFrame and both in
-360 standard Video. InstaFrame supports preview statistics only.
+Tested combinations include X5 360 PureVideo with X6 Front FreeFrame,
+two cameras in 360 standard Video and two in single-lens FreeFrame
+at 4K25 or 4K30. InstaFrame supports preview statistics only.
 Each recording leaves the original and proxy on the camera. Optional
 `--measure` downloads the new main file to a temporary directory on its
 own host, checks its trailer and video tracks, reports transfer speed,
@@ -305,7 +305,7 @@ would introduce a large systematic error. Read back each actual position.
 
 Use `record --seconds 8 --highlight-at 5` with the worker commands
 above to request one bookmark on each camera. This option requires
-the profiles above or Front or Rear FreeFrame 4K30 (24) on either body. Specify whole seconds from each
+the profiles above or Front or Rear FreeFrame 4K25 (48) or 4K30 (24) on either body. Specify whole seconds from each
 scheduled start command, at least four seconds after start and three
 before stop. An X5 delay shifts that camera's entire schedule.
 Both hosts must echo the same interval and highlight time before go.
@@ -382,7 +382,7 @@ synchronization. Both cameras returned to their original settings.
 ### Require the same manual ISO and shutter
 
 Use the current worker on both hosts. Set each camera to FreeFrame
-4K30 landscape, MegaView, horizon on and Manual (Pro on X6). Select
+4K25 or 4K30 landscape, MegaView, horizon on and Manual (Pro on X6). Select
 the same [supported ISO and shutter](camera-api.md#manual-iso-and-shutter-choices)
 on both. Lens choice can differ.
 Append the flag to the coordinator command, outside both worker strings.
@@ -395,7 +395,11 @@ python3 tools/dual-camera.py record --match-manual --seconds 9 \
 
 Use `check --match-manual` without seconds for a read-only check.
 The coordinator passes the flag to each worker. Each must return
-the same `manual=ISO/shutter_microseconds` in READY. Before ARMED
+the same `manual=ISO/shutter_microseconds` in READY. Both workers
+must append `fps=25` for 4K25. The original 4K30 format has no
+frame rate token. Mixed rates cancel even with identical exposure.
+At 25 fps, 1/25 s is valid. Shorten it before changing to 30 fps.
+Before ARMED
 the worker re-reads the profile, checks that the settings remain
 valid and echoes the same value. A mismatch cancels before go.
 The check never writes a setting. It ran on the Rear pair above and
@@ -415,3 +419,33 @@ ISO 640 and 5000 K. X6 retained the rounded shutter when changing ISO.
 Both originals measured a first-second median of 16.667 ms at
 30000/1001 fps. X5 led by an estimated 754,326 µs. Trimming 23 X5
 frames gave an estimated 13,107 µs residual. All settings restored.
+
+
+### Verify the shutter in both recordings
+
+On 2026-12-13 both cameras confirmed Manual, ISO 200, 5000 K and the
+requested shutter in FreeFrame 4K25. Both MP4 tracks ran at 25 fps.
+All four highlights matched USB. Time estimates come from independent
+camera clocks. Neither take establishes frame lock.
+
+| Take | Lens | Requested | X5 recorded | X6 recorded | Estimated X5 lead | Trim X5 frames | Residual X5 minus X6 |
+|---|---|---|---|---|---|---|---|
+| 23 | Front | 1/25 s | 39.960 ms | 33.333 ms | 887.569 ms | 22 | −7.569 ms |
+| 24 | Rear | 1/50 s | 20 ms | 20 ms | 878.528 ms | 22 | +1.472 ms |
+
+We checked the saved exposure records again over USB. All 188 X6
+samples in take 23 agreed on 33.333 ms. The difference persists past
+startup. Lens and shutter changed together between takes. These two
+results cannot identify the cause or establish Rear behavior at 1/25.
+
+Use `--match-manual` or `--match-wb` and put `--measure` on both
+workers. `SHUTTER first_second_ns` is the rounded median from the
+first complete second of each FreeFrame file. `SHUTTER_CHECK` compares
+each value to the armed shutter and to the other camera within 1% of
+the request. The comparison to the command allows another 500 ns for
+rounding to microseconds. This is a reporting tolerance. It does
+not quantify sensor accuracy. Missing evidence yields `unverified`
+unless an available measurement already indicates `mismatch`.
+A warning preserves useful clips, time estimates and frame maps.
+The check covers shutter metadata only. It cannot verify recorded ISO
+or white balance, or measure true integration time.

@@ -218,7 +218,15 @@ def matched_manual(results, wb=False):
         if len(manual) != 1:
             raise RuntimeError("Missing or ambiguous manual exposure.")
         m = re.fullmatch(r"manual=([1-9][0-9]{2,3})/([1-9][0-9]{2,4})", manual[0])
-        if not m or int(m[1]) not in iso or int(m[2]) not in times:
+        # Existing 4K30 workers send no fps token. Require an explicit 25
+        # from both new workers for 4K25, including the second read at arm.
+        fps = [v for v in tokens if v.startswith("fps=")]
+        if fps and fps != ["fps=25"]:
+            raise RuntimeError("Unsupported manual frame rate.")
+        if fps:
+            manual += fps
+        valid = times | {40000} if fps else times
+        if not m or int(m[1]) not in iso or int(m[2]) not in valid:
             raise RuntimeError("Unsupported manual exposure.")
         if wb:
             balance = [v for v in tokens if v.startswith("wb=")]
@@ -231,6 +239,22 @@ def matched_manual(results, wb=False):
     return values[0]
 
 
+def check_shutters(manual, outputs):
+    """Compare first-second medians with the armed command and each other."""
+    target = int(manual.split()[0].split("/")[1]) * 1000
+    measured = {}
+    for model, text in zip(("x5", "x6"), outputs):
+        ns = re.findall(r"^SHUTTER first_second_ns=([1-9]\d{0,8})$", text, re.M)
+        if len(ns) == 1:
+            measured[model] = int(ns[0])
+    # Allow one percent plus the half-microsecond rounding of the command.
+    mismatch = any(abs(t - target) * 100 > target + 50000 for t in measured.values())
+    if len(measured) == 2:
+        mismatch |= abs(measured["x5"] - measured["x6"]) * 100 > target
+    status = "mismatch" if mismatch else "consistent" if len(measured) == 2 else "unverified"
+    return dict(status=status, requested_ns=target, first_second_ns=measured)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "record", "preview", "photo"])
@@ -241,7 +265,7 @@ def main():
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
     parser.add_argument("--match-manual", action="store_true",
-                        help="Require matching manual ISO and shutter on FreeFrame 4K30 MegaView")
+                        help="Require matching manual ISO and shutter on matching FreeFrame 4K25 or 4K30 MegaView")
     parser.add_argument("--match-wb", action="store_true",
                         help="Require matching fixed white balance as well as manual ISO and shutter")
     parser.add_argument("--frame-map", type=Path, metavar="CSV",
@@ -294,7 +318,10 @@ def main():
             )
         results = both(pool, processes, prepare, PREFLIGHT_SECONDS, "preflight")
         if args.match_manual:
-            armed += " " + matched_manual(results, args.match_wb)
+            manual = matched_manual(results, args.match_wb)
+            armed += " " + manual
+            if manual.split()[0].endswith("/40000"):
+                print("WARNING X6 recorded about 1/30 at 1/25 in Front 4K25. Check saved shutters.", flush=True)
         if args.action == "check":
             for model, (ready, rtt, _) in zip(processes, results):
                 print(model, ready, "min_rtt_us", rtt, flush=True)
@@ -338,6 +365,11 @@ def main():
                 delta = stamps[0] + args.x5_delay_us - stamps[1]
                 print("PHOTO_CLOCK", f"x5_minus_x6_us={delta}")
         if args.action == "record":
+            if args.match_manual:
+                audit = check_shutters(manual, outputs)
+                print("SHUTTER_CHECK", json.dumps(audit, sort_keys=True))
+                if audit["status"] == "mismatch":
+                    print("WARNING Saved shutter times differ. Verify the originals before editing.")
             pair = alignment(outputs, args.x5_delay_us)
             if pair is None:
                 raise SystemExit("Recorded. Timing unavailable or unstable. Check alignment manually.")
