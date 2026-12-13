@@ -330,6 +330,26 @@ impl Gate {
     }
 }
 
+/// A FreeFrame crop change can resize the X6 HEVC preview without a
+/// stream restart. Only replace the decoder at a self-contained access unit.
+fn preview_sps<'a>(au: &[&'a [u8]]) -> Option<&'a [u8]> {
+    let mut sps = None;
+    let (mut vps, mut pps, mut sync) = (false, false, false);
+    for &n in au {
+        if n.len() < 2 {
+            continue;
+        }
+        match video::h265::nal_type(n) {
+            32 => vps = true,
+            33 => sps = Some(n),
+            34 => pps = true,
+            19..=21 => sync = true,
+            _ => {}
+        }
+    }
+    sps.filter(|_| vps && pps && sync)
+}
+
 /// Camera ms more than this apart: frames the camera did not send (it streams at 30 fps).
 const GAP: u64 = 50;
 
@@ -345,6 +365,7 @@ fn run(
     let (mut dec, mut ns, mut att, mut last, mut prev) =
         (None::<Decoder>, vec![], Att::default(), 0u64, 0u64);
     let mut gate = Gate::default();
+    let mut active_sps = Vec::new();
     let lock = || h.lock().unwrap_or_else(|e| e.into_inner());
     let fail = |m: String| {
         let mut h = lock();
@@ -405,6 +426,14 @@ fn run(
                 if !gate.pass(fr.at, au) {
                     lock().c.cut += 1;
                     continue;
+                }
+                if gate.hevc
+                    && let Some(sps) = preview_sps(au)
+                    && active_sps != sps
+                {
+                    active_sps.clear();
+                    active_sps.extend_from_slice(sps);
+                    dec = None;
                 }
                 if dec.is_none() {
                     // the stream starts at an IDR with its parameter sets in band
@@ -483,7 +512,13 @@ fn run(
                 #[cfg(not(target_os = "macos"))]
                 let bad = false;
                 let mut h = lock();
-                if h.ring.is_none() {
+                if h.ring.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &r)) {
+                    // Slot numbers restart at zero. Retire old pictures and
+                    // their pacing history together with the old ring.
+                    h.c.skip += h.q.len() as u64 + (h.held.is_some() && !h.drawn) as u64;
+                    h.q.clear();
+                    h.held = None;
+                    h.nl = 0;
                     h.ring = Some((r, d.view));
                 }
                 h.c.dec += !bad as u64;
@@ -569,6 +604,7 @@ pub struct Feed {
     th: Option<thread::JoinHandle<()>>,
     /// lens bind groups per ring slot
     bg: Vec<[stitch::Src; 2]>,
+    bound_ring: Option<Arc<Ring>>,
     cal: Option<Calib>,
     single: bool,
     /// where the calibration came from, for the UI
@@ -649,6 +685,7 @@ impl Feed {
             quit,
             th: Some(th),
             bg: vec![],
+            bound_ring: None,
             cal: None,
             single: false,
             from: String::new(),
@@ -780,10 +817,20 @@ impl Feed {
 
     /// Makes the preview and the lens bind groups once the calibration and the decoder's ring are there.
     fn prep(&mut self, h: &Hold) -> bool {
+        let Some((ring, rect)) = &h.ring else {
+            return false;
+        };
+        if self
+            .bound_ring
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, ring))
+        {
+            self.bg.clear();
+            self.bound_ring = Some(ring.clone());
+            self.tinted = false;
+        }
         if self.single {
-            let Some((r, rect)) = &h.ring else {
-                return false;
-            };
+            let r = ring;
             self.pv
                 .get_or_insert_with(|| Preview::pano(&self.cx, crate::player::FMT));
             if self.bg.is_empty() {
@@ -1130,6 +1177,15 @@ mod tests {
         nals(&b, &mut v);
         let n: Vec<&[u8]> = v.iter().map(|r| &b[r.clone()]).collect();
         assert_eq!(n, [&[0x67, 1, 2][..], &[0x68, 3], &[0x65, 4, 5, 0, 0]]);
+    }
+
+    #[test]
+    fn preview_reconfiguration_needs_complete_hevc_headers() {
+        let (v, s, p, i) = (&[64, 1][..], &[66, 1, 9][..], &[68, 1][..], &[38, 1][..]);
+        assert_eq!(preview_sps(&[v, s, p, i]), Some(s));
+        for incomplete in [[s, p, i], [v, p, i], [v, s, i], [v, s, p], [v, s, &[]]] {
+            assert_eq!(preview_sps(&incomplete), None);
+        }
     }
 
     /// The gate against losses as the events thread makes them (`cam::camera`: a packet the full channel refuses is
