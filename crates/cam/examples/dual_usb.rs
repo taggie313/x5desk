@@ -19,6 +19,10 @@ fn check(ok: bool, msg: &str) -> Result<()> {
 // An explicit interval must be echoed before the coordinator sends go.
 // Preserve the two-word request and bare ARMED response for older clients.
 fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
+    if action == "interval" {
+        check(seconds == Some("30"), "expected 30 seconds")?;
+        return Ok((30_000_000, "ARMED seconds=30 interval_ms=5000".into()));
+    }
     if action == "timelapse" {
         return match seconds {
             Some("30") => Ok((30_000_000, "ARMED seconds=30 interval_ms=2000".into())),
@@ -39,6 +43,13 @@ fn interval(action: &str, seconds: Option<&str>) -> Result<(u64, String)> {
 
 #[test]
 fn bounded_recording_interval() {
+    assert_eq!(
+        interval("interval", Some("30")).unwrap(),
+        (30_000_000, "ARMED seconds=30 interval_ms=5000".into())
+    );
+    for arg in [None, Some("60"), Some("7")] {
+        assert!(interval("interval", arg).is_err());
+    }
     assert_eq!(
         interval("record", None).unwrap(),
         (7_000_000, "ARMED".into())
@@ -148,17 +159,25 @@ fn cadence(tracks: &[media::mp4::Track], movie_ts: u32) -> Option<(u32, u32, usi
 }
 
 fn photo_params(c: &Camera) -> Result<pb::Params> {
+    still_params(c, pb::Profile::PhotoSingle)
+}
+fn still_params(c: &Camera, profile: pb::Profile) -> Result<pb::Params> {
     use pb::Param::*;
     let keys = [Format, Timer, PhotoHdr, PhotoResolution];
-    let reply = c.params(&keys, pb::Profile::PhotoSingle).wait()?;
+    let reply = c.params(&keys, profile).wait()?;
     let p = reply.params.ok_or("no photo parameters")?;
     check(
         keys.iter().all(|&k| reply.keys.contains(&(k as i32)))
             && p.format == 3
             && p.timer == 0
             && p.photo_hdr == 0
-            && p.photo_resolution == if c.is_x6() { 25 } else { 11 },
-        "select high-resolution 360 Single Photo, PureShot, timer off, HDR off",
+            && match (c.is_x6(), profile) {
+                (true, pb::Profile::PhotoInterval) => matches!(p.photo_resolution, 25 | 27),
+                (false, pb::Profile::PhotoInterval) => matches!(p.photo_resolution, 11 | 12),
+                (true, _) => p.photo_resolution == 25,
+                _ => p.photo_resolution == 11,
+            },
+        "select supported 360 resolution (high for singles), PureShot, timer off, HDR off",
     )?;
     Ok(p)
 }
@@ -333,8 +352,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
                 && !o.stitching
                 && o.storage.as_ref().is_some_and(|s| s.free > 5_000_000_000)
                 && (o.photo_mode == 100
-                    || (o.photo_mode == pb::PhotoMode::PhotoSingle as i32
-                        && o.video_mode == V::VideoNone as i32
+                    || (matches!(
+                        o.photo_mode(),
+                        pb::PhotoMode::PhotoSingle | pb::PhotoMode::PhotoInterval
+                    ) && o.video_mode == V::VideoNone as i32
                         && o.lens() == pb::Lens::Both))
                 && o.lens == c.active_sensor().wait()?.device,
             "preflight",
@@ -351,23 +372,39 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     } else {
         None
     };
+    let stills = o.photo_mode == pb::PhotoMode::PhotoInterval as i32;
+    let series = if stills {
+        Some(still_params(c, pb::Profile::PhotoInterval)?)
+    } else {
+        None
+    };
+    let kind = if stills {
+        pb::LapseMode::Interval
+    } else {
+        pb::LapseMode::Video
+    };
     let lapse = o.video_mode() == V::VideoTimelapse;
     let verify_lapse = || -> Result<u32> {
-        check(o.lens() == pb::Lens::Both && lapse, "select 360 timelapse")?;
-        let p = c
-            .params(&[pb::Param::Resolution], pb::Profile::VideoTimelapse)
-            .wait()?;
-        check(
-            p.keys.contains(&(pb::Param::Resolution as i32))
-                && p.params.ok_or("no profile")?.resolution == 167,
-            "select 8K30",
-        )?;
+        if stills {
+            check(
+                Some(still_params(c, pb::Profile::PhotoInterval)?) == series,
+                "interval photo settings changed",
+            )?;
+        } else {
+            check(o.lens() == pb::Lens::Both && lapse, "select 360 timelapse")?;
+            let p = c
+                .params(&[pb::Param::Resolution], pb::Profile::VideoTimelapse)
+                .wait()?;
+            check(
+                p.keys.contains(&(pb::Param::Resolution as i32))
+                    && p.params.ok_or("no profile")?.resolution == 167,
+                "select 8K30",
+            )?;
+        }
         let opts = c
             .call::<pb::ReadLapseReply>(
                 link::code::READ_LAPSE,
-                &pb::ReadLapse {
-                    mode: pb::LapseMode::Video as i32,
-                },
+                &pb::ReadLapse { mode: kind as i32 },
                 Duration::from_secs(4),
             )
             .wait()?
@@ -386,7 +423,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
     };
     let video = match o.video_mode() {
         V::VideoTimelapse => None,
-        V::VideoNone if photo.is_some() => None,
+        V::VideoNone if photo.is_some() || stills => None,
         V::VideoGimbal => Some((R::Gimbal, C::GimbalRecording)),
         V::VideoNormal => Some((R::Normal, C::Recording)),
         V::VideoSuper => Some((R::Super, C::SuperRecording)),
@@ -419,6 +456,13 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             if c.is_x6() { "x6" } else { "x5" },
             p.timer,
             p.photo_resolution,
+            before.len()
+        );
+    } else if stills {
+        check(verify_lapse()? == 5000, "select 5 s interval photos")?;
+        println!(
+            "READY {} interval interval_ms=5000 timer=0 files={}",
+            if c.is_x6() { "x6" } else { "x5" },
             before.len()
         );
     } else if lapse {
@@ -512,6 +556,11 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             check(
                 action == "photo" && photo_params(c)? == p,
                 "photo action or profile changed",
+            )?;
+        } else if stills {
+            check(
+                action == "interval" && verify_lapse()? == 5000,
+                "interval profile changed",
             )?;
         } else if lapse {
             check(action == "timelapse", "timelapse action required")?;
@@ -704,10 +753,14 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         let (state, ack) = if let Some((mode, state)) = video {
             (state, c.start_capture(mode).wait())
         } else {
-            check(lapse, "video setup missing")?;
+            check(lapse || stills, "video setup missing")?;
             (
-                C::TimelapseRecording,
-                c.start_timelapse(pb::LapseMode::Video).wait(),
+                if stills {
+                    C::IntervalPhotos
+                } else {
+                    C::TimelapseRecording
+                },
+                c.start_timelapse(kind).wait(),
             )
         };
         let ack_at = us();
@@ -734,7 +787,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
             if let Some((mode, _)) = video {
                 c.stop_capture(mode).wait()
             } else {
-                c.stop_timelapse(pb::LapseMode::Video).wait()
+                c.stop_timelapse(kind).wait()
             }
         };
         let mut file = if ack.is_ok() || active.as_ref().is_ok_and(|s| s.state == state as i32) {
@@ -751,7 +804,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         if after.state == state as i32 {
             pause(1300);
             let again = c.capture_status().wait()?;
-            if again.state == after.state && again.elapsed > after.elapsed {
+            if !stills && again.state == after.state && again.elapsed > after.elapsed {
                 file = finish();
                 pause(2500);
                 after = c.capture_status().wait()?;
@@ -778,6 +831,61 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>) -> Result<()> {
         check(active?.state == state as i32, "unexpected state")?;
         let mut uri = file?.uri;
         let mut files = list()?;
+        if stills {
+            let post = clock()?;
+            println!(
+                "MEDIA rtt_us={}/{} drift_us={}",
+                initial.0,
+                post.0,
+                post.1 - initial.1
+            );
+            let mut stable = 0;
+            for _ in 0..12 {
+                pause(750);
+                idle()?;
+                let updated = list()?;
+                stable = if updated == files { stable + 1 } else { 0 };
+                files = updated;
+                if stable >= 4 && files.iter().any(|f| !before.contains(f)) {
+                    break;
+                }
+            }
+            check(stable >= 4, "interval files still changing")?;
+            check(
+                uri.is_empty() || (!before.contains(&uri) && files.contains(&uri)),
+                "interval reply missing from new files",
+            )?;
+            let mut shots = vec![];
+            for file in files.iter().filter(|f| !before.contains(f)) {
+                check(
+                    file.to_ascii_lowercase().ends_with(".insp"),
+                    "unexpected interval file",
+                )?;
+                let m = media::insv::Meta::parse(&c.file_extra(file, 1).wait()?);
+                check(
+                    m.camera == o.model && m.dimension[0] > 0 && m.dimension[1] > 0,
+                    "interval metadata",
+                )?;
+                shots.push((m.first_frame, m.dimension, uri == *file));
+            }
+            shots.sort();
+            check(!shots.is_empty(), "no interval photos saved")?;
+            for (stamp, dims, reply) in shots {
+                println!(
+                    "SHOT first_us={stamp} relative_us={} post_us={} dims={}x{} reply={reply}",
+                    stamp as i64 + initial.1 - at as i64,
+                    stamp as i64 + post.1 - at as i64,
+                    dims[0],
+                    dims[1]
+                );
+            }
+            let end = preflight()?;
+            check(
+                end.photo_mode == o.photo_mode && end.lens == o.lens && verify_lapse()? == 5000,
+                "interval changed",
+            )?;
+            return Ok(());
+        }
         if lapse {
             for _ in 0..10 {
                 if files

@@ -558,3 +558,37 @@ all three trials. The evidence cannot establish which pictures match.
 `TIMELAPSE_CLOCK` compares first timestamps only. Do not apply a
 normal video frame map to accelerated playback or infer one-to-one
 alignment from equal spacing settings.
+
+### Native 360 interval photos
+
+Use the same worker commands with `interval` for one 30 s run.
+Set both cameras to 360 Interval Photo, PureShot, HDR off, timer
+off and 5 s spacing. Use X5 resolution 11 or 12 and X6 25 or 27.
+The worker checks these settings without changing them. This action
+does not accept a staggered start. Each worker uses lapse kind
+Interval, checks capture state 3, stops locally and verifies idle.
+Wait for the file list to stabilize and inspect **every** new INSP.
+The X5 stop reply named the first image and the X6 named the last
+in both trials. Neither reply describes the entire take.
+
+| Trial on 2026-12-13 | Camera | Saved pixels | Field 24 times from scheduled start (s) |
+|---|---|---|---|
+| High | X5 | 11904 × 5952 | 1.121, 13.729, 26.488 |
+| High | X6 | 15520 × 7760 | 0.203, 12.402, 24.422 |
+| Low | X5 | 5888 × 2944 | 1.036, 11.158, 21.207 |
+| Low | X6 | 7776 × 3888 | 0.687, 8.749, 16.621, 24.858 |
+
+Dimensions come from saved metadata. X5 resolution 12 is named
+5952 × 2976 in the enum. Both cameras accepted a reversible low
+resolution write with the other queried photo parameters unchanged.
+The test fixture restored the 3 s spacing, original timers and high
+resolutions, then restored Pure on X5 and FreeFrame on X6.
+
+`INTERVAL` JSON gives two sorted timestamp arrays in microseconds.
+Indices start at zero. A candidate pair must be uniquely nearest in
+both directions and less than 2.5 s apart. Review the signed X5
+minus X6 difference before using a pair. Even the high resolution
+take drifted from 0.918 to 2.066 s apart. Only two low resolution
+pairs passed this loose filter. Invalid clock samples suppress the
+comparison. A shared command deadline cannot guarantee simultaneous
+exposures or six images in this scene.

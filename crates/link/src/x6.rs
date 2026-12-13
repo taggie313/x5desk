@@ -387,7 +387,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                         ..Default::default()
                     };
             }
-            if single && key(P::PhotoResolution) {
+            if (single || profile == PhotoInterval) && key(P::PhotoResolution) {
                 return matches!(params.photo_resolution, 25 | 27)
                     && params
                         == pb::Params {

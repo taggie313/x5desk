@@ -260,7 +260,7 @@ def check_shutters(manual, outputs):
 
 def cue_plan(log, indices):
     """Align the two frames showing a shared visible event. Ignore camera clocks."""
-    if " timelapse interval_ms=" in log or "LAPSE exposure_us=" in log:
+    if " timelapse interval_ms=" in log:
         raise ValueError("Use standard recording logs for event alignment.")
     sections = re.split(r"^(x[56]) TIMING ", log, flags=re.M)
     if len(indices) != 2 or sections[1::2] != ["x5", "x6"]:
@@ -329,16 +329,48 @@ def lapse_summary(text, spacing):
                 min_gap_us=min(gaps, default=None), max_gap_us=max(gaps, default=None))
 
 
+def interval_pairs(outputs):
+    """Pair only reciprocal nearest photo timestamps less than half an interval apart."""
+    def timeline(text):
+        rows = re.findall(r"^SHOT first_us=(\d+) relative_us=(-?\d+) post_us=(-?\d+) ", text, re.M)
+        if not rows or len(rows) != len(re.findall(r"^SHOT ", text, re.M)):
+            return None
+        times = []
+        for raw, before, after in rows:
+            # Each first-frame stamp shares this worker's pre/post media clock samples.
+            reading = relative_start(f"FIRST relative_us={before} post_us={after}\n" + text, 45_000_000)
+            if int(raw) <= 0 or reading is None or (times and reading <= times[-1]):
+                return None
+            times.append(reading)
+        return times
+
+    def nearest(t, times):
+        distances = [abs(t - u) for u in times]
+        best = min(distances)
+        if best < 2_500_000 and distances.count(best) == 1:
+            return distances.index(best)
+
+    a, b = map(timeline, outputs)
+    if not a or not b:
+        return None
+    pairs = []
+    for i, t in enumerate(a):
+        j = nearest(t, b)
+        if j is not None and nearest(b[j], a) == i:
+            pairs.append(dict(x5_index=i, x6_index=j, x5_minus_x6_us=t - b[j]))
+    return dict(x5_us=a, x6_us=b, pairs=pairs)
+
+
 def main():
     if sys.argv[1:2] == ["cue"]:
         return cue_main(sys.argv[2:])
     parser = argparse.ArgumentParser(
         description=__doc__, epilog="For offline alignment from a shared event, run dual-camera.py cue --help")
-    parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse"])
+    parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse", "interval"])
     parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
     parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
-    parser.add_argument("--seconds", type=int, help="Video interval 7–60 s (default 7). Timelapse 30 s at 2 s spacing or 60 s at 5 s spacing")
+    parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
     parser.add_argument("--match-manual", action="store_true",
@@ -362,7 +394,11 @@ def main():
         if args.action != "record" or not 4 <= args.highlight_at <= args.seconds - 3:
             parser.error("highlight needs record, at least 4 seconds after start and 3 before stop")
     suffix, armed = "", "ARMED"
-    if args.action == "timelapse":
+    if args.action == "interval":
+        if args.seconds not in (None, 30) or args.x5_delay_us:
+            parser.error("interval requires 30 seconds and zero delay")
+        suffix, armed = " 30", "ARMED seconds=30 interval_ms=5000"
+    elif args.action == "timelapse":
         if args.seconds not in (None, 30, 60) or args.x5_delay_us:
             parser.error("timelapse requires 30 or 60 seconds and zero delay")
         seconds = args.seconds or 30
@@ -416,6 +452,9 @@ def main():
         if args.action == "timelapse" and not all(
                 f" timelapse interval_ms={spacing} res=167 " in row[0] for row in results):
             raise RuntimeError(f"Select 360 Timelapse 8K30 at {spacing // 1000} s spacing on both cameras.")
+        if args.action == "interval" and not all(
+                " interval interval_ms=5000 timer=0 " in row[0] for row in results):
+            raise RuntimeError("Select 360 Interval Photo at 5 s with timer off on both cameras.")
         target = now() + 2500000
         for model, (ready, rtt, offset) in zip(processes, results):
             print(model, ready, "min_rtt_us", rtt, flush=True)
@@ -443,6 +482,17 @@ def main():
             failed |= proc.wait() != 0
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
+        if args.action == "interval":
+            matches = interval_pairs(outputs)
+            print("INTERVAL", json.dumps(matches, sort_keys=True))
+            if matches is None:
+                print("Photos saved. No reliable timestamp comparison.")
+            else:
+                counts = [len(matches[k]) for k in ("x5_us", "x6_us")]
+                if min(counts) < 6:
+                    print("WARNING Fewer than six photos in 30 seconds. Check actual spacing.")
+                if len(matches["pairs"]) < max(counts):
+                    print("WARNING Some photos have no close match.")
         if args.action == "timelapse":
             a, b = [lapse_summary(out, spacing) for out in outputs]
             print("TIMELAPSE", json.dumps(dict(x5=a, x6=b), sort_keys=True))

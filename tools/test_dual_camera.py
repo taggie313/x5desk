@@ -41,6 +41,30 @@ class Cue(unittest.TestCase):
                 tool["cue_plan"](self.LOG, indices)
 
 
+class IntervalPhotos(unittest.TestCase):
+    @staticmethod
+    def shots(*times):
+        return "MEDIA rtt_us=7012/8099\n" + "".join(
+            f"SHOT first_us={t+1} relative_us={t} post_us={t} dims=1x1\n" for t in times)
+
+    def test_skip_missing_picture(self):
+        a = self.shots(500000, 5500000, 10500000, 25500000)
+        b = self.shots(400000, 10400000, 25400000)
+        result = tool["interval_pairs"]([a, b])
+        self.assertEqual(result["pairs"], [
+            dict(x5_index=i, x6_index=j, x5_minus_x6_us=100000)
+            for i, j in [(0, 0), (2, 1), (3, 2)]])
+
+    def test_no_reuse_ties_or_bad_clocks(self):
+        fn = tool["interval_pairs"]
+        self.assertEqual(fn([self.shots(0, 1000000), self.shots(500000)])["pairs"], [])
+        self.assertEqual(fn([self.shots(0), self.shots(2500000)])["pairs"], [])
+        self.assertEqual(len(fn([self.shots(0, 500000), self.shots(100000)])["pairs"]), 1)
+        for bad in ("", self.shots(1, 1), self.shots(1).replace("7012", "30001"),
+                    self.shots(1).replace("post_us=1", "post_us=30000")):
+            self.assertIsNone(fn([self.shots(1), bad]))
+
+
 class Timing(unittest.TestCase):
     def test_bookmark_trim_and_sort(self):
         outputs = [clip(t) + "CADENCE scale=25 ticks=1 count=125 first_us=2345\n"
