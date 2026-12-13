@@ -55,8 +55,10 @@ pub struct Meta {
     pub tz: i32,
     /// #93, else #10 × 1000.
     pub duration_ms: u32,
-    /// #19 sensor-side size, #44 size of the stored stream (differs in the `.lrv`).
+    /// #19 sensor-side size.
     pub dimension: [u32; 2],
+    /// #44 nominal dimensions. X6 FreeFrame reports the selected crop here.
+    /// Read the MP4 video track for the encoded dimensions, including proxies.
     pub resolution: [u32; 2],
     /// #78 num/den, else #20.
     pub fps: f64,

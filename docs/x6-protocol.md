@@ -373,6 +373,45 @@ MegaView. Keep 417 and 418 available for idle selection and block
 recording switches. Do not infer a recorded switch from a successful
 method 65 response or sensor readback.
 
+#### Completing the FreeFrame rate map (2026-12-12)
+
+All 30 entries in Fisheyes01F VIDEO_SUPER on configuration 37 have
+wire IDs. The remaining 15 below were verified on Front, starting idle
+at 6K25 MegaView. Each case set Dewarp (33 = 13), wrote the requested
+ID (31), checked the readback, recorded a short control and downloaded
+the new original. Each run restored 418 before restoring 14. An accepted
+write can leave 31 unchanged. Treat that as an unsuccessful selection.
+
+| ID | Selected profile | Encoded square side | Control frames |
+| ---: | --- | ---: | ---: |
+| 393 | 3840_2880_60 | 3840 | 284 |
+| 394 | 3840_2880_50 | 3840 | 239 |
+| 397 | 2880_3840_60 | 3840 | 283 |
+| 398 | 2880_3840_50 | 3840 | 239 |
+| 399 | 2880_3840_30 | 3840 | 144 |
+| 400 | 2880_3840_25 | 3840 | 122 |
+| 401 | 3840_3840_60 | 3840 | 282 |
+| 413 | 6016_4512_30 | 6016 | 144 |
+| 414 | 6016_4512_25 | 6016 | 121 |
+| 421 | 4512_6016_30 | 6016 | 146 |
+| 422 | 4512_6016_25 | 6016 | 121 |
+| 425 | 3384_6016_30 | 6016 | 145 |
+| 426 | 3384_6016_25 | 6016 | 123 |
+| 429 | 6016_6016_30 | 6016 | 144 |
+| 430 | 6016_6016_25 | 6016 | 121 |
+
+FreeFrame MP4s carry the selected width and height in the metadata record
+of the Insta360 trailer (field 44, subfields 1 and 2). Field 20 gives the
+nominal rate. The MP4 track and field 19 describe the square encoded image.
+This distinction lets a USB client verify a crop without changing settings
+on the camera display. For an independent check use the original MP4.
+
+    cargo run --offline -p media --example x6_freeframe -- CLIP.mp4
+
+The example prints the profile, encoded size and frame count in argument
+order. It checks metadata against the MP4 track. Use a full decode and
+a stationary scene with distinct lens views to check recording switches.
+
 #### Single-lens capture coverage
 
 Front and Rear saved files in the five common single-lens modes. InstaFrame
