@@ -596,7 +596,16 @@ fn x6_original_metadata() {
     let tr = trailer(Path::new(&path)).expect("original X6 clip");
     assert_eq!(tr.x6_guard, Some(5));
     let actual = tr.video_mbps.unwrap();
-    println!("Video payload {actual:.2} Mbps");
+    println!(
+        "Video payload {actual:.2} Mbps, shutters {:?}",
+        tr.sensor_shutter_ms
+    );
+    if let Ok(values) = std::env::var("X6_EXPECT_SHUTTER_MS") {
+        let (a, b) = values.split_once(',').unwrap();
+        let [x, y] = tr.sensor_shutter_ms.unwrap();
+        assert!((x - a.parse::<f64>().unwrap()).abs() < 0.01);
+        assert!((y - b.parse::<f64>().unwrap()).abs() < 0.01);
+    }
     if let Ok(value) = std::env::var("X6_EXPECT_MBPS") {
         assert!((actual - value.parse::<f64>().unwrap()).abs() < 0.02);
     }

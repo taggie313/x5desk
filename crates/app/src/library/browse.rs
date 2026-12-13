@@ -99,6 +99,7 @@ pub struct Tr {
     codec: u32,
     x6_guard: Option<u32>,
     video_mbps: Option<f64>,
+    sensor_shutter_ms: Option<[f64; 2]>,
 }
 
 /// A local file: its size and modification time (a change reads it again), its trailer if it has one.
@@ -143,6 +144,11 @@ fn trailer(p: &Path) -> Option<Tr> {
         group: (m.group.kind, m.group.index, m.group.identify.clone()),
         marks: video.then(|| t.marks().ok()).flatten(),
         codec: m.codec,
+        sensor_shutter_ms: if ext(p) == "insv" {
+            cam::shutter::local(&t)
+        } else {
+            None
+        },
         x6_guard: m.guard_code.filter(|_| m.camera == "Insta360 X6"),
         video_mbps: if video && m.camera == "Insta360 X6" && ext(p) != "lrv" {
             video_mbps(p)
@@ -2382,6 +2388,27 @@ impl Library {
         };
         if let Some(rate) = tr.as_ref().and_then(|t| t.video_mbps) {
             rows.push(("Average video bitrate", format!("{rate:.2} Mbps")));
+        }
+        let remote = k.as_ref().filter(|item| cam.info.can_read_shutters(item));
+        let pair = tr.as_ref().and_then(|t| t.sensor_shutter_ms).or_else(|| {
+            let item = remote?;
+            let (uri, pair) = cam.info.shutters.as_ref()?;
+            (uri == item.uris.first()?).then_some(*pair)
+        });
+        if let Some([a, b]) = pair {
+            rows.push(("Median shutter · sensor 0", format!("{a:.2} ms")));
+            rows.push(("Median shutter · sensor 1", format!("{b:.2} ms")));
+        }
+        if pair.is_none()
+            && let Some(item) = remote
+            && ui
+                .add_enabled(
+                    !cam.info.busy && !cam.info.preview_hold,
+                    egui::Button::new(t("Read sensor shutter times")),
+                )
+                .clicked()
+        {
+            cam.read_shutters(item);
         }
         if let Some(code) = tr.as_ref().and_then(|t| t.x6_guard).or(it.x6_guard) {
             let label = match code {

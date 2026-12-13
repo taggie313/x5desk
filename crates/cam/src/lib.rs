@@ -16,6 +16,7 @@ pub mod conf;
 pub mod dirs;
 pub mod disk;
 pub mod dl;
+pub mod shutter;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 pub mod work;

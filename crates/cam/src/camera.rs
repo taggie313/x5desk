@@ -84,6 +84,7 @@ pub struct Info {
     pub remote_version: Option<String>,
     /// Read-only, separate from the download queue. Paths may overlap across volumes.
     pub inventory: Option<(pb::Volume, Arc<Vec<String>>)>,
+    pub shutters: Option<(String, [f64; 2])>,
     /// SSID and password of the camera's access point
     pub wifi: Option<(String, String)>,
     /// camera clock minus the computer's, s
@@ -102,6 +103,18 @@ pub struct Info {
 }
 
 impl Info {
+    pub fn can_read_shutters(&self, item: &Item) -> bool {
+        self.src.is_none()
+            && self
+                .id
+                .as_ref()
+                .is_some_and(|id| id.model == "Insta360 X6" && id.firmware == "v1.4.165")
+            && item
+                .uris
+                .first()
+                .is_some_and(|u| u.to_ascii_lowercase().ends_with(".insv"))
+    }
+
     pub fn can_list_volume(&self, volume: pb::Volume) -> bool {
         !self.busy
             && !self.preview_hold
@@ -137,6 +150,7 @@ pub enum Cmd {
     Disconnect,
     Refresh,
     ListVolume(pb::Volume),
+    ReadShutters(String, String),
     /// Item keys whose thumbnails go first.
     Want(Vec<String>),
     /// Not while the camera records.
@@ -629,6 +643,25 @@ impl W {
                     self.note("disconnected", false)
                 }
             }
+            Cmd::ReadShutters(key, uri) => {
+                let Some(c) = self.cam.clone().filter(|c| c.is_x6()) else {
+                    return;
+                };
+                if self.info.src.is_some()
+                    || self.info.busy
+                    || self.info.preview_hold
+                    || !self.keys.get(&key).is_some_and(|(path, _)| path == &uri)
+                {
+                    return;
+                }
+                match crate::shutter::camera(&c, &uri) {
+                    Ok(pair) => {
+                        self.info.shutters = Some((uri, pair));
+                        self.info();
+                    }
+                    Err(e) => self.note(format!("Sensor shutter times unavailable: {e}"), true),
+                }
+            }
             Cmd::ListVolume(volume) => {
                 let Some(c) = self.cam.clone().filter(|c| c.is_x6()) else {
                     return;
@@ -851,10 +884,11 @@ impl W {
             Ok(o) => {
                 let i = &mut self.info;
                 i.battery = o.battery.or(i.battery.take());
-                i.storage = o.storage;
-                if i.storages != o.storages {
+                if i.storage != o.storage || i.storages != o.storages {
+                    i.shutters = None;
                     i.inventory = None;
                 }
+                i.storage = o.storage;
                 i.storages = o.storages;
                 i.remote_type = o.remote_type;
                 i.remote_version = o.remote_version.filter(|v| !v.trim().is_empty());

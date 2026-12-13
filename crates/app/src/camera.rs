@@ -636,6 +636,15 @@ impl Cam {
         }
     }
 
+    pub fn read_shutters(&self, item: &Item) {
+        if let Some(uri) = item.uris.first() {
+            let _ = self
+                .w
+                .tx
+                .send(Cmd::ReadShutters(item.key.clone(), uri.clone()));
+        }
+    }
+
     pub fn refresh(&self) {
         let _ = self.w.tx.send(Cmd::Refresh);
     }
