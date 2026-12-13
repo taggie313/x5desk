@@ -88,6 +88,19 @@ impl Session {
     }
 }
 
+/// Pro combinations verified on Front FreeFrame. Automatic axes are zero.
+pub fn freeframe_exposure(e: pb::params::Exposure) -> bool {
+    let iso = matches!(e.iso, 200 | 400 | 800);
+    let shutter = matches!(e.shutter, 0.005 | 0.01 | 0.02);
+    match e.program {
+        0 => e.iso == 0 && e.shutter == 0.,
+        1 => iso && e.shutter == 0.,
+        2 => e.iso == 0 && shutter,
+        3 => iso && shutter,
+        _ => false,
+    }
+}
+
 #[test]
 fn real_x6() {
     if std::env::var_os("X6_USB").is_none() {
@@ -239,7 +252,7 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
-            if normal && key(P::ExposureControl) {
+            if (normal || profile == pb::Profile::VideoSuper) && key(P::ExposureControl) {
                 return matches!(params.exposure_control, Some(1 | 2))
                     && params
                         == pb::Params {
@@ -341,12 +354,15 @@ pub(crate) fn supported(method: u16, body: &[u8]) -> bool {
                             ..Default::default()
                         };
             }
-            if (normal && key(P::VideoExposure))
+            if ((normal || profile == pb::Profile::VideoSuper) && key(P::VideoExposure))
                 || (photo && q.keys == [P::VideoExposure as i32, P::PhotoExposure as i32])
             {
                 let Some(e) = params.video_exposure else {
                     return false;
                 };
+                if profile == pb::Profile::VideoSuper && !freeframe_exposure(e) {
+                    return false;
+                }
                 return (0..=5).contains(&e.program)
                     && e.iso <= 102400
                     && (0.0..=120.0).contains(&e.shutter)
@@ -740,6 +756,10 @@ fn pro_write_boundaries() {
             ok(F::VideoNormal, &[P::ExposureControl], v),
             matches!(exposure_control, Some(1 | 2))
         );
+        assert_eq!(
+            ok(F::VideoSuper, &[P::ExposureControl], v),
+            matches!(exposure_control, Some(1 | 2))
+        );
         assert!(!ok(F::VideoPure, &[P::ExposureControl], v));
         assert!(!ok(
             F::VideoNormal,
@@ -858,6 +878,29 @@ fn pro_write_boundaries() {
         iso: 400,
         shutter: 0.01,
     };
+    for (program, iso, shutter, valid) in [
+        (0, 0, 0., true),
+        (1, 400, 0., true),
+        (2, 0, 0.02, true),
+        (3, 800, 0.005, true),
+        (0, 400, 0.01, false),
+        (1, 400, 0.01, false),
+        (2, 200, 0.02, false),
+        (3, 0, 0.01, false),
+        (3, 800, 0.1, false),
+        (4, 0, 0., false),
+    ] {
+        let v = V {
+            video_exposure: Some(pb::params::Exposure {
+                program,
+                iso,
+                shutter,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(ok(F::VideoSuper, &[P::VideoExposure], v), valid);
+        assert!(!ok(F::VideoSuper, &[P::VideoExposure], V { fov: 14, ..v }));
+    }
     let photo = V {
         video_exposure: Some(e),
         photo_exposure: Some(e),

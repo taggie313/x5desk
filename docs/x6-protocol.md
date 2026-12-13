@@ -1034,3 +1034,39 @@ after that request were recorded. Separate automatic shutter times are
 observable. Independent manual control remains unverified. Neither
 experimental choice is offered in the UI. The original 8K50 I-Log and
 Front FreeFrame 6K25 settings were restored.
+
+## Front FreeFrame Pro exposure
+
+Tested on 2026-12-13, X6 v1.4.165 configuration 37, Front, 6K25
+landscape 16:9 (418), MegaView (14), horizon 1, stitching off. The
+camera reported color 1. Select profile 16 for both reads and writes.
+Profile 7 belongs to standard Video.
+
+Read keys 31, 33, 70, 100 and 21 with method 10. Require the active
+sensor to agree with setting 82. While idle, method 9 key 100 switches
+from Normal (1, Full Auto program 5) to Pro (2, initially Auto program 0).
+Then key 21 writes an entire exposure triple. Re-read after each change.
+Use the profile values from the camera to restore the Pro preferences
+before restoring Normal. Do not write key 100 and key 21 together.
+
+| Program | ISO | Shutter in seconds |
+|---|---|---|
+| 0 Auto | 0 | 0 |
+| 1 ISO priority | 200, 400, 800 | 0 |
+| 2 Shutter priority | 0 | 0.005, 0.01, 0.02 |
+| 3 Manual | 200, 400, 800 | 0.005, 0.01, 0.02 |
+
+All 16 combinations read back exactly. A separate eleven-step Capture
+worker test checked Normal → Pro → Manual → ISO priority → Shutter
+priority → Auto → Normal with independent reads. New manual axes start
+at ISO 200 or 1/100 s. The UI hides axes under automatic control.
+
+Live 0x40 medians were 10 ms at ISO 200 and 400 with 1/100 s, 5 ms
+at ISO 800 with 1/200 s and 20 ms in 1/50 s shutter priority.
+The 1353-byte 0x84 packets had zero headers. ISO was confirmed by
+settings readback only.
+
+Two MP4s recorded with mode 5 reached state 17. Manual ISO 400 at
+1/200 s yielded 114 shutter samples of 5 ms. Shutter priority at 1/50 s
+yielded 116 samples of 20 ms. USB record 4 matched both downloaded
+originals byte for byte. Full Auto, MegaView and 6K25 were restored.

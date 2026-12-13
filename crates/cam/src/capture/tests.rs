@@ -2492,3 +2492,69 @@ fn saved_highlight_profiles() {
     st.both = true;
     assert!(st.highlights("VIDEO_NORMAL"));
 }
+
+#[test]
+fn freeframe_pro_requires_front_6k25_and_confirmed_axes() {
+    use VideoOption::{FreeFramePro as Pro, Pro as Standard};
+    use pb::Param::*;
+    let mut s=St{
+        x6:true,
+        mode:Some("VIDEO_SUPER".into()),
+        vals:Some("VIDEO_SUPER".into()),
+        conf:Some(Arc::new(Conf::parse(37,br#"{"Fisheyes01F":{"video_sub_mode":["VIDEO_SUPER"],"VIDEO_SUPER":{
+            "record_resolution":{"list":{"default":["6016_3384_25"]}},
+            "fov_type":{"list":{"default":["MEGA_VIEW"]}},
+            "exposure_program":{"list":{"default":["FULL_AUTO","AUTO","ISO_PRIORITY","SHUTTER_PRIORITY","MANUAL"]}},
+            "exposure_iso":{"list":{"default":["0","100","200","400","800","1600"]}},
+            "exposure_shutter_speed":{"list":{"default":["0","1/400","1/200","1/100","1/50","1/25"]}}
+        }}}"#).unwrap())),
+        o:pb::Settings{model:"Insta360 X6".into(),firmware:"v1.4.165".into(),lens:pb::Lens::Front as i32,photo_mode:pb::PhotoMode::PhotoNone as i32,video_mode:pb::VideoMode::VideoSuper as i32,..Default::default()},
+        po:pb::Params{resolution:418,horizon:1,fov:14,exposure_control:Some(1),video_exposure:Some(pb::params::Exposure{program:5,..Default::default()}),..Default::default()},
+        param_keys:[Resolution,Fov,Horizon,ExposureControl,VideoExposure].map(|k|k as i32).to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(s.video_option(Pro(true)), Some(Pro(false)));
+    assert_eq!(s.video_option(Standard(true)), None);
+    assert!(s.allowed("exposure_program").is_empty());
+    s.po.exposure_control = Some(2);
+    s.po.video_exposure = Some(pb::params::Exposure {
+        program: 3,
+        iso: 400,
+        shutter: 0.01,
+    });
+    assert_eq!(s.video_option(Pro(false)), Some(Pro(true)));
+    assert_eq!(s.allowed("exposure_iso"), ["200", "400", "800"]);
+    assert_eq!(
+        s.allowed("exposure_shutter_speed"),
+        ["1/200", "1/100", "1/50"]
+    );
+    let reject = |edit: &dyn Fn(&mut St)| {
+        let mut x = s.clone();
+        edit(&mut x);
+        assert_eq!(x.video_option(Pro(false)), None);
+        assert!(x.allowed("exposure_iso").is_empty());
+    };
+    reject(&|x| x.po.resolution = 417);
+    reject(&|x| x.o.lens = pb::Lens::Rear as i32);
+    reject(&|x| x.o.firmware.clear());
+    reject(&|x| x.po.fov = 13);
+    reject(&|x| x.cap = 17);
+    reject(&|x| x.o.stitching = true);
+    reject(&|x| x.po.horizon = 0);
+    reject(&|x| x.vals = None);
+    for k in &s.param_keys {
+        reject(&|x| x.param_keys.retain(|v| v != k));
+    }
+    for (program, iso, shutter) in [(1, 200, 0.), (2, 0, 0.01), (0, 0, 0.)] {
+        s.po.video_exposure = Some(pb::params::Exposure {
+            program,
+            iso,
+            shutter,
+        });
+        assert_eq!(s.allowed("exposure_iso").is_empty(), iso == 0);
+        assert_eq!(
+            s.allowed("exposure_shutter_speed").is_empty(),
+            shutter == 0.
+        );
+    }
+}

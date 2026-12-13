@@ -79,6 +79,13 @@ single-timer-five|WRITE_PARAMS|keys: 26 params { timer: 5 } profile: 6
 single-pureshot|TAKE_PHOTO|format: 3
 video-start|START_RECORDING|mode: 1
 video-stop|STOP_RECORDING|mode: 1
+freeframe-exposure|READ_PARAMS|keys: 31 keys: 33 keys: 70 keys: 100 keys: 21 profile: 16
+freeframe-pro|WRITE_PARAMS|keys: 100 params { exposure_control: 2 } profile: 16
+freeframe-manual|WRITE_PARAMS|keys: 21 params { video_exposure { program: 3 iso: 400 shutter: 0.005 } } profile: 16
+freeframe-iso-priority|WRITE_PARAMS|keys: 21 params { video_exposure { program: 1 iso: 400 } } profile: 16
+freeframe-shutter-priority|WRITE_PARAMS|keys: 21 params { video_exposure { program: 2 shutter: 0.02 } } profile: 16
+freeframe-auto|WRITE_PARAMS|keys: 21 params { video_exposure {} } profile: 16
+freeframe-normal|WRITE_PARAMS|keys: 100 params { exposure_control: 1 } profile: 16
 freeframe-start|START_RECORDING|mode: 5
 freeframe-stop|STOP_RECORDING|mode: 5
 purevideo-start|START_RECORDING|mode: 11

@@ -85,6 +85,17 @@ the first video frame. See [sensor shutter measurements](x6-protocol.md#reading-
 for validation and limitations. Parameter 61 did not select independent
 manual exposure on the tested X6.
 
+## FreeFrame exposure
+
+Front FreeFrame 6K25 landscape MegaView uses profile 16. Confirm
+resolution 418, FOV 14 and horizon 1. Field 100 selects Normal (1)
+or Pro (2). While idle in Pro, write only field 21 as the complete
+program, ISO and shutter triple. Use zero for each automatic axis.
+Programs 0, 1, 2, 3 mean Auto, ISO priority, shutter priority and
+Manual. Restore the saved Pro exposure before returning to Normal.
+See [verified combinations and recordings](x6-protocol.md#front-freeframe-pro-exposure).
+The capture program is independent of the selected color profile.
+
 ## Recording highlights
 
 While recording, send method 60 once with the elapsed milliseconds

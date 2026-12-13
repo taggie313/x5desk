@@ -206,6 +206,7 @@ fn x6_single_rate(mode: &str, value: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoOption {
     Pro(bool),
+    FreeFramePro(bool),
     DarkEis(bool),
     Sharpness(u32),
     Hdr(bool),
@@ -222,7 +223,7 @@ impl VideoOption {
     fn value(self, both: bool) -> (pb::Param, pb::Params) {
         use pb::{Param as P, Params as V};
         match self {
-            Self::Pro(on) => (
+            Self::Pro(on) | Self::FreeFramePro(on) => (
                 P::ExposureControl,
                 V {
                     exposure_control: Some(if on { 2 } else { 1 }),
@@ -417,6 +418,32 @@ impl St {
         use VideoOption::*;
         if let InstaFrameAngle(n) = target {
             return self.instaframe_angle(n).map(InstaFrameAngle);
+        }
+        if let FreeFramePro(_) = target {
+            use pb::Param::*;
+            if !self.x6
+                || self.cap != 0
+                || self.mode.as_deref() != Some("VIDEO_SUPER")
+                || self.mode != self.vals
+                || !conf::x6_active(&self.o, "VIDEO_SUPER")
+                || self.o.model != "Insta360 X6"
+                || self.o.lens() != pb::Lens::Front
+                || self.po.resolution != 418
+                || self.po.fov != 14
+                || self.po.horizon != 1
+                || !self.freeframe_profile("6016_3384_25")
+                || ![VideoExposure, ExposureControl, Horizon]
+                    .iter()
+                    .all(|&k| self.param_keys.contains(&(k as i32)))
+            {
+                return None;
+            }
+            let e = self.po.video_exposure?;
+            return match self.po.exposure_control {
+                Some(1) if e.program == 5 => Some(FreeFramePro(false)),
+                Some(2) if link::x6::freeframe_exposure(e) => Some(FreeFramePro(true)),
+                _ => None,
+            };
         }
         if !self.x6
             || self.cap != 0
@@ -888,6 +915,26 @@ impl St {
                     || self.po.exposure_control == Some(1))
             {
                 return vec![];
+            }
+            if md.name == "VIDEO_SUPER"
+                && matches!(
+                    key.name.as_str(),
+                    "exposure_program" | "exposure_iso" | "exposure_shutter_speed"
+                )
+            {
+                let pro = VideoOption::FreeFramePro(true);
+                if self.video_option(pro) != Some(pro) {
+                    return vec![];
+                }
+                match key.name.as_str() {
+                    "exposure_iso" => {
+                        values.retain(|v| matches!(v.as_str(), "200" | "400" | "800"))
+                    }
+                    "exposure_shutter_speed" => {
+                        values.retain(|v| matches!(v.as_str(), "1/50" | "1/100" | "1/200"))
+                    }
+                    _ => {}
+                }
             }
             let program = || self.cur(md, "exposure_program");
             match key.name.as_str() {
@@ -1600,6 +1647,13 @@ impl W {
                 }
             }
         }
+        if s.x6 && m == "VIDEO_SUPER" {
+            for k in [pb::Param::ExposureControl, pb::Param::Horizon] {
+                if !ts.contains(&k) {
+                    ts.push(k);
+                }
+            }
+        }
         if s.x6 && m == "VIDEO_NORMAL" {
             for k in [
                 pb::Param::Sharpness,
@@ -1854,6 +1908,8 @@ impl W {
         let (k, p) = target.value(self.st.both);
         let profile = if gimbal {
             pb::Profile::VideoGimbal
+        } else if matches!(target, VideoOption::FreeFramePro(_)) {
+            pb::Profile::VideoSuper
         } else {
             pb::Profile::VideoNormal
         };
@@ -1958,18 +2014,33 @@ impl W {
             self.note(n.clone(), true);
             return Ok(Out::No(n));
         };
-        if (verify_x5
-            || (s.x6
-                && s.o.firmware == "v1.4.165"
-                && s.video_option(VideoOption::Pro(true)) == Some(VideoOption::Pro(true))))
-            && !s.both
-            && m == "VIDEO_NORMAL"
+        let standard = m == "VIDEO_NORMAL"
             && s.po.resolution == 24
+            && (verify_x5
+                || (s.x6
+                    && s.o.firmware == "v1.4.165"
+                    && s.video_option(VideoOption::Pro(true)) == Some(VideoOption::Pro(true))));
+        let pro = VideoOption::FreeFramePro(true);
+        if !s.both
+            && (standard || s.video_option(pro) == Some(pro))
             && sl == conf::Slot::Prog
             && let Write::Photo(q) = &mut w
             && let Some(e) = q.params.as_mut().and_then(|p| p.video_exposure.as_mut())
         {
             single_lens_program(e);
+        }
+        // Exposure is written as a complete triple. Check both automatic
+        // axes too, even if the user only changed the program.
+        let expected = match &w {
+            Write::Photo(q) if s.x6 && m == "VIDEO_SUPER" => {
+                q.params.as_ref().and_then(|p| p.video_exposure)
+            }
+            _ => None,
+        };
+        if expected.is_some()
+            && (s.video_option(pro) != Some(pro) || c.active_sensor().wait()?.device != lens)
+        {
+            return Ok(Out::No("FreeFrame exposure changed".into()));
         }
         if let Some(no) = self.idle(c, "setting change")? {
             return Ok(no);
@@ -2001,6 +2072,10 @@ impl W {
             let s = &self.st;
             if s.o.lens == lens
                 && (!verify_x5 || s.x5_usb && c.active_sensor().wait()?.device == lens)
+                && (expected.is_none()
+                    || (s.po.video_exposure == expected
+                        && s.video_option(pro) == Some(pro)
+                        && c.active_sensor().wait()?.device == lens))
                 && conf::active(&s.o, &m, s.x6)
                 && s.mode.as_ref() == Some(&m)
                 && s.vals == s.mode

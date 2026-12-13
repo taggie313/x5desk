@@ -1202,9 +1202,14 @@ impl Capture {
                     angles.push((InstaFrameAngle(160), "160°"));
                     option("InstaFrame field of view", &angles);
                 }
+                let control = if m == "VIDEO_SUPER" {
+                    FreeFramePro
+                } else {
+                    Pro
+                };
                 option(
                     "Exposure controls",
-                    &[(Pro(false), "Normal"), (Pro(true), "Pro")],
+                    &[(control(false), "Normal"), (control(true), "Pro")],
                 );
                 option(
                     "Low-light stabilization",
