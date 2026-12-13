@@ -33,6 +33,8 @@ pub struct Item {
     pub dim: [u32; 2],
     /// of the first file per its metadata, 0 if unknown: exact for a video's media data, approximate for a photo
     pub size: u64,
+    /// Recorded guard setting, only when the file itself identifies an X6.
+    pub x6_guard: Option<u32>,
     pub fav: bool,
     /// an AEB shot's brackets listed, 0 for anything else (also for a bracket listed alone)
     pub brackets: u32,
@@ -201,6 +203,7 @@ pub fn group(
             };
             it.dim = m.dims.map_or([0; 2], |d| [d.x as u32, d.y as u32]);
             it.size = m.size;
+            it.x6_guard = m.guard_code.filter(|_| m.camera_type == "Insta360 X6");
         }
         if it.date == 0 {
             it.date = name_date(name(u));
@@ -490,6 +493,31 @@ mod tests {
             dims: Some(pb::metadata::Pair { x: d[0], y: d[1] }),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn guard_codes_belong_to_the_recording_camera() {
+        let path = "/DCIM/Camera01/VID_20261213_055343_00_391.insv".to_string();
+        for (model, code, expected) in [
+            ("Insta360 X6", Some(5), Some(5)),
+            ("Insta360 X6", Some(0), Some(0)),
+            ("Insta360 X6", Some(9), Some(9)),
+            ("Insta360 X6", None, None),
+            ("Insta360 X5", Some(5), None),
+            ("", Some(5), None),
+        ] {
+            let m = pb::Metadata {
+                camera_type: model.into(),
+                guard_code: code,
+                ..Default::default()
+            };
+            let items = group(
+                std::slice::from_ref(&path),
+                &[(path.clone(), Some(m))],
+                &Default::default(),
+            );
+            assert_eq!(items[0].x6_guard, expected);
+        }
     }
 
     #[test]

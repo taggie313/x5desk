@@ -83,3 +83,15 @@ one InstaFrame MP4 reported #68 = 5. The Library displays this recorded
 setting for X6 originals, with explicit 0 as off and unknown codes retained.
 A missing field leaves the row hidden. The field does not establish what
 is mounted now and does not change stitching.
+
+### Guard codes before download
+
+On 2026-12-13, the X6 returned model (2) and guard code (68) in the
+metadata for 338 of 400 SD entries. Grouping the 754 media paths produced
+396 Library items. Of these, 332 showed Premium, two Off and 62 had no
+X6-specific label. Use the recording's model even when an X6 hosts the
+card. Codes 3, 4 and 6 appeared outside the model-confirmed X6 subset.
+
+The normal Library details and search details share the guard and measured
+bitrate rows. Bitrate requires a local original. The guard row also works
+directly from USB album metadata or an original on a mounted card.

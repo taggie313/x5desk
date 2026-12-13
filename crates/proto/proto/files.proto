@@ -43,12 +43,14 @@ message Entry {
 }
 
 message Metadata {
+  string camera_type = 2;
   uint64 created    = 7;
   uint64 size       = 9;
   uint32 secs       = 10;
   Pair dims         = 19;
   Group group       = 26;
   string calib_v3   = 54;
+  optional uint32 guard_code = 68;
   uint32 ms         = 93;
   Category category = 129;
 

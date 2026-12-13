@@ -2380,6 +2380,17 @@ impl Library {
                 rows
             }
         };
+        if let Some(rate) = tr.as_ref().and_then(|t| t.video_mbps) {
+            rows.push(("Average video bitrate", format!("{rate:.2} Mbps")));
+        }
+        if let Some(code) = tr.as_ref().and_then(|t| t.x6_guard).or(it.x6_guard) {
+            let label = match code {
+                0 => t("Off (0)").to_owned(),
+                5 => t("Premium (5)").to_owned(),
+                _ => tr!("Unknown ({code})", code = code),
+            };
+            rows.push(("Recorded lens guard setting", label));
+        }
         rows.push((
             "Stored",
             t(match (e.loc.is_some() || have, k.is_some(), card) {
@@ -2547,21 +2558,10 @@ impl Library {
             if it.ms > 0 {
                 v.push(("Duration", cs(it.ms)));
             }
-            if let Some(rate) = tr.and_then(|t| t.video_mbps) {
-                v.push(("Average video bitrate", format!("{rate:.2} Mbps")));
-            }
             if let Some(x) = tr.filter(|t| t.frames > 0) {
                 let s = tr!("{n} at {fps} fps", n = x.frames, fps = rate(x.fps));
                 v.push(("Frames", s));
             }
-        }
-        if let Some(code) = tr.and_then(|t| t.x6_guard) {
-            let label = match code {
-                0 => t("Off (0)").to_owned(),
-                5 => t("Premium (5)").to_owned(),
-                _ => tr!("Unknown ({code})", code = code),
-            };
-            v.push(("Recorded lens guard setting", label));
         }
         if bytes > 0 {
             v.push(("Size", camera::mb(bytes)));
