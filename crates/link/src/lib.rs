@@ -70,7 +70,8 @@ pub mod code {
 
 /// Live-preview packet kinds.
 pub mod stream {
-    /// H.264 Annex-B, one access unit per packet, both fisheyes side by side.
+    /// One Annex-B access unit per packet. X5 can send H.264 and X6
+    /// can send HEVC. Inspect the parameter sets before decoding.
     pub const VIDEO: u8 = 0x20;
     /// Raw IMU batches.
     pub const GYRO: u8 = 0x30;

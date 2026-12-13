@@ -12,6 +12,14 @@ A fresh, valid X6 pair takes precedence over the single shutter reading.
 Never carry exposure forward to another timestamp. These are live readings.
 Use the saved original for recorded exposure.
 
+## Preview video, kind 0x20
+
+The packet payload is an Annex-B access unit. In FreeFrame 4K30 the
+X5 sent H.264 and the X6 sent HEVC. Start a fresh decoder on a stream
+change. Look for HEVC VPS, SPS and PPS together (NAL types 32, 33, 34)
+before identifying HEVC. A single H.264 slice can look like one of
+these types. Wait for a decodable keyframe.
+
 ## Shutter, kind 0x40
 
 | Camera | Payload | Interpretation |
