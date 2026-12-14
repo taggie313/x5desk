@@ -454,8 +454,8 @@ pub const TOOLS: &[Def] = &[
     Def {
         name: "capture_photo",
         tier: Tier::Camera,
-        desc: "Takes a photo in the current photo mode (counting its self-timer down first unless self_timer is \
-               false; a cancel before the shutter takes none). Answers the file the camera named, its album item's \
+        desc: "Takes a photo in the current photo mode. Disable the X6 Single Photo timer before using self_timer \
+               false. A cancel before the shutter takes none. Answers the file the camera named, its album item's \
                key (album_download downloads it) and files (an AEB shot's: every bracket's, and their count), and \
                whether the album lists it. Each call triggers the shutter. Burst takes multiple photos and can return \
                no filename. Use album_list to find them.",

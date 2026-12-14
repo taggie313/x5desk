@@ -289,6 +289,18 @@ impl VideoOption {
 }
 
 impl St {
+    /// X6 Single Photo starts its own countdown on TAKE_PHOTO. The X5
+    /// needs the host to wait. Ignore values from a previous profile.
+    pub fn photo_delays(&self, mode: &str) -> (u32, u32) {
+        if !conf::photo(mode) || self.vals.as_deref() != Some(mode) {
+            (0, 0)
+        } else if self.x6 && mode == "PHOTO_SINGLE" {
+            (0, self.po.timer)
+        } else {
+            (self.po.timer, 0)
+        }
+    }
+
     /// Per-volume estimates, including an explicit zero. Never infer the
     /// selected storage from the order of the returned entries.
     pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {

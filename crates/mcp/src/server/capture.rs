@@ -57,7 +57,7 @@ pub(super) struct SetArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PhotoArgs {
-    /// count the mode's self-timer down first, as the camera's app does (default true; false: at once)
+    /// Honor the timer by default. False skips a desktop countdown. Disable an X6 Single Photo timer on the camera first.
     self_timer: Option<bool>,
 }
 
@@ -132,6 +132,35 @@ const REC: &str = "a recording this host started (or its start) is on the camera
 
 /// The longest self-timer counted down.
 const TIMER: u32 = 30;
+
+fn photo_wait(st: &St, mode: &str, enabled: bool) -> Result<(u32, u32), String> {
+    let (host, device) = st.photo_delays(mode);
+    if !enabled && device > 0 {
+        return Err("X6 Single Photo runs its own timer. Turn the camera timer off for an immediate shot. No shutter sent.".into());
+    }
+    Ok((if enabled { host.min(TIMER) } else { 0 }, device))
+}
+
+#[test]
+fn countdown_runs_once() {
+    let mut st = St {
+        x6: true,
+        vals: Some("PHOTO_SINGLE".into()),
+        ..Default::default()
+    };
+    st.po.timer = 5;
+    let wait = |s: &St, on| photo_wait(s, "PHOTO_SINGLE", on);
+    assert_eq!(wait(&st, true).unwrap(), (0, 5));
+    assert!(wait(&st, false).is_err());
+    st.po.timer = 0;
+    assert_eq!(wait(&st, false).unwrap(), (0, 0));
+    st.x6 = false;
+    st.po.timer = 5;
+    assert_eq!(wait(&st, true).unwrap(), (5, 0));
+    assert_eq!(wait(&st, false).unwrap(), (0, 0));
+    st.vals = None;
+    assert_eq!(wait(&st, true).unwrap(), (0, 0));
+}
 
 /// What a mode's shutter does: photo, record, timelapse, live.
 fn shot_kind(m: &str) -> &'static str {
@@ -627,11 +656,7 @@ impl Conn {
         if !(trusted(&st) && SHOT.contains(&m.as_str())) && !self.untested_ok() {
             return Err(self.untested(format!("the shutter of {m} ({})", conf::label(&m))));
         }
-        // the X5 leaves the self-timer to the app
-        let t = match a.self_timer.unwrap_or(true) {
-            true => st.po.timer.min(TIMER),
-            false => 0,
-        };
+        let (t, device) = photo_wait(&st, &m, a.self_timer.unwrap_or(true))?;
         if t > 0 {
             let say = |_: &State, e: f64| format!("self-timer: {:.0} s", (t as f64 - e).max(0.0));
             let done = self.watch(ctx, t as f64, say, |_| None::<()>).await;
@@ -655,7 +680,8 @@ impl Conn {
         let Out::Sent(u) = o else { return Err(no(o)) };
         let Some(u) = u else {
             return ok(
-                json!({ "uri": null, "note": "the camera took it but named no file: album_list lists it" }),
+                json!({ "uri": null, "self_timer_s": t+device, "camera_timer_s": device,
+                    "note": "The camera accepted the request but named no file. Check album_list after processing before retrying." }),
             );
         };
         // an AEB shot's answer names its last bracket: its item holds them all
@@ -674,7 +700,8 @@ impl Conn {
             "uris": it.uris,
             "brackets": (it.brackets > 0).then_some(it.brackets),
             "in_album": listed,
-            "self_timer_s": t,
+            "self_timer_s": t+device,
+            "camera_timer_s": device,
             "next": "album_download downloads it by its key",
         }))
     }

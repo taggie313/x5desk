@@ -1929,14 +1929,8 @@ fn clock(s: u64) -> String {
     camera::dur(s * 1000)
 }
 
-/// X6 Single Photo applies the configured delay after TAKE_PHOTO.
-/// X5 expects the desktop to wait before sending it.
 fn desktop_timer(s: &St, m: &str) -> u32 {
-    if conf::photo(m) && s.vals.as_deref() == Some(m) && !(s.x6 && m == "PHOTO_SINGLE") {
-        s.po.timer
-    } else {
-        0
-    }
+    s.photo_delays(m).0
 }
 
 /// The shutter's label and the line under it in mode `m`: `run`, the camera captures, for this many s; `timer`, the
