@@ -242,8 +242,26 @@ after the command. With 3 seconds on Front and Rear it landed 3.37 and
 A sequence must account for the camera timer on each request. Cancelling
 future requests cannot recall a shutter already sent.
 
+In MCP, `capture_photo` returns the total configured delay as
+`self_timer_s` and the part executed by the device as `camera_timer_s`.
+Setting `self_timer: false` skips a host delay. On X6 Single Photo with
+a nonzero camera countdown the request fails before the shutter command.
+Turn off the timer explicitly first. If the response has a null URI,
+check the library before retrying to avoid creating a second photo.
+
 For [paired stills](paired-usb.md#paired-360-photos), disable both timers.
 Clock comparisons alone cannot establish the exact exposure instant.
+
+## Remaining capacity in MCP
+
+Use `capture_status.remaining_photos` for image count. In a photo mode
+parameter 41 may count images and does not contribute to
+`remaining_video_s`. On X6 standard video, the current selected volume's
+field 99 estimate takes precedence over the general video estimate.
+Read `remaining_video_s_by_volume.sd` and `.internal` independently.
+A zero is a reported value. Null means there is no verified estimate
+for that volume and mode. Do not add the estimates together or infer
+which volume is selected from their order.
 
 ## 360 interval photos
 

@@ -447,7 +447,11 @@ impl Conn {
             "charging": b.map(|b| cc::level(b).1),
             "storage_free_bytes": i.storage.as_ref().map(|s| s.free),
             "remaining_photos": st.o.photos_left,
-            "remaining_video_s": st.o.video_left.max(st.po.time_left),
+            "remaining_video_s": st.video_seconds(),
+            "remaining_video_s_by_volume": {
+                "internal": st.remaining_video(pb::Volume::Internal),
+                "sd": st.remaining_video(pb::Volume::Sd),
+            },
             "temperature": st.temp.map(|t| json!({
                 "state": t.level().as_str_name(),
                 "value": t.celsius,

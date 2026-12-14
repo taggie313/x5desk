@@ -1588,7 +1588,7 @@ impl Capture {
         let left = (
             s.o.photos_left,
             if estimates.is_empty() {
-                s.o.video_left.max(s.po.time_left)
+                s.video_seconds()
             } else {
                 0
             },

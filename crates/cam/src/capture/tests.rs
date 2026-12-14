@@ -1669,10 +1669,18 @@ fn x6_per_volume_counts_require_current_media() {
             seconds: Some(0),
         },
     ];
+    s.o.storage = Some(s.o.storages[0].clone());
+    s.o.video_left = 121;
+    s.po.time_left = 99999;
+    assert_eq!(s.video_seconds(), 18233);
+    s.o.storage = None;
+    assert_eq!(s.video_seconds(), 121);
+    s.o.storage = Some(s.o.storages[0].clone());
     assert_eq!(s.remaining_video(Sd), Some(18233));
     assert_eq!(s.remaining_video(Internal), Some(2986));
     s.video_times[1].seconds = Some(0);
     assert_eq!(s.remaining_video(Sd), Some(0));
+    assert_eq!(s.video_seconds(), 0);
     s.video_times[1].seconds = None;
     assert_eq!(s.remaining_video(Sd), None);
     s.o.storages[1].card = pb::Card::Missing as i32;
@@ -2870,4 +2878,20 @@ fn interval_sizes_need_both_reversible_values() {
         md.keys[0].list[0].1.remove(if x6 { 3 } else { 1 });
         assert!(choices(&s, &md).is_empty());
     }
+}
+
+#[test]
+fn photo_capacity_is_never_video_seconds() {
+    let mut st = St::default();
+    st.o.video_left = 45;
+    st.po.time_left = 58502;
+    for name in ["PHOTO_INTERVAL", "PHOTO_SINGLE", "PHOTO_STARLAPSE"] {
+        st.mode = Some(name.into());
+        st.vals = st.mode.clone();
+        assert_eq!(st.video_seconds(), 45);
+    }
+    st.mode = Some("VIDEO_PURE".into());
+    assert_eq!(st.video_seconds(), 45);
+    st.vals = st.mode.clone();
+    assert_eq!(st.video_seconds(), 58502);
 }

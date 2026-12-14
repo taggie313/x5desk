@@ -1011,11 +1011,7 @@ impl Cam {
                     }
                 }
                 let photo = st.mode.as_deref().is_some_and(conf::photo);
-                match (
-                    photo,
-                    st.o.photos_left,
-                    st.o.video_left.max(st.po.time_left),
-                ) {
+                match (photo, st.o.photos_left, st.video_seconds()) {
                     (true, n, _) if n > 0 => {
                         chip(ui, Lead::No, &tr!("{n} photos left", n), TEXT, "")
                     }

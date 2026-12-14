@@ -301,6 +301,28 @@ impl St {
         }
     }
 
+    /// Prefer the selected volume's estimate, including an explicit zero.
+    /// Photo profiles can use Param 41 for an image count. Never display
+    /// that value as seconds or borrow time from the other volume.
+    pub fn video_seconds(&self) -> u32 {
+        if let Some(selected) = self.o.storage.as_ref()
+            && let Ok(volume) = pb::Volume::try_from(selected.volume)
+            && let Some(seconds) = self.remaining_video(volume)
+        {
+            return seconds;
+        }
+        let current = self.mode == self.vals
+            && self
+                .mode
+                .as_deref()
+                .is_some_and(|m| m.starts_with("VIDEO_"));
+        if !current || self.x6 && self.mode.as_deref() == Some("VIDEO_NORMAL") {
+            self.o.video_left
+        } else {
+            self.o.video_left.max(self.po.time_left)
+        }
+    }
+
     /// Per-volume estimates, including an explicit zero. Never infer the
     /// selected storage from the order of the returned entries.
     pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {

@@ -163,6 +163,11 @@ async fn capture() {
         (&json!("360"), &json!(false))
     );
     assert_eq!(st["untested_allowed"], false);
+    assert_eq!(
+        st["remaining_video_s_by_volume"],
+        json!({ "internal": null, "sd": null })
+    );
+    assert!(st["remaining_video_s"].is_u64());
     let mode = |n: &str| {
         (st["modes"].as_array().unwrap().iter())
             .find(|x| x["name"] == n)
@@ -524,6 +529,7 @@ async fn self_timer() {
     let t0 = Instant::now();
     let p = ok(&c, "capture_photo", json!({})).await;
     assert_eq!(p["self_timer_s"], 2);
+    assert_eq!(p["camera_timer_s"], 0);
     assert!(t0.elapsed() >= Duration::from_secs(2), "{:?}", t0.elapsed());
     let t0 = Instant::now();
     let p = ok(&c, "capture_photo", json!({ "self_timer": false })).await;
