@@ -335,14 +335,37 @@ def check_second_cue(plan, first, second):
                 exceeds_frame_bound=abs(difference) > band)
 
 
+def check_cues(plan, first, later):
+    """Check event order and the full range of observed clock differences."""
+    # At constant rates each difference of event times can vary by one
+    # period per camera. The extremes suffice to check every pair.
+    def period(m):
+        return Fraction(1_000_000 * plan[m]["rate_den"], plan[m]["rate_num"])
+
+    x5, x6 = period("x5"), period("x6")
+    previous = first
+    low = high = first[1] * x6 - first[0] * x5
+    anchor = low
+    for event in later:
+        check_second_cue(plan, previous, event)
+        offset = event[1] * x6 - event[0] * x5
+        low, high = min(low, offset), max(high, offset)
+        previous = event
+    if high - low > x5 + x6:
+        raise ValueError("Event spacing disagrees beyond frame rounding. Check all cues before mapping.")
+    return dict(events=len(later) + 1, spread_us=round(high - low),
+                max_change_from_first_us=round(max(high - anchor, anchor - low)),
+                frame_bound_us=round(x5 + x6))
+
+
 def cue_main(argv):
     parser = argparse.ArgumentParser(prog=f"{Path(sys.argv[0]).name} cue",
                                      description="Align measured originals at a shared visible event.")
     parser.add_argument("log", type=Path, help="Standard output of one record run with both workers measured")
     parser.add_argument("--frames", nargs=2, type=int, required=True, metavar=("X5", "X6"),
                         help="Zero-based presentation-frame indices of the same event")
-    parser.add_argument("--check-frames", nargs=2, type=int, metavar=("X5", "X6"),
-                        help="Check the first frames showing a second, later shared event")
+    parser.add_argument("--check-frames", nargs=2, action="append", type=int, metavar=("X5", "X6"),
+                        help="Check a later shared event. Repeat in chronological order")
     parser.add_argument("--frame-map", type=Path, required=True, metavar="CSV")
     args = original_options(parser, argv)
     try:
@@ -352,10 +375,12 @@ def cue_main(argv):
             verify_originals(log, args.originals, args.inspector)
             print("ORIGINALS metadata_matched=true")
         if args.check_frames is not None:
-            comparison = check_second_cue(plan, args.frames, args.check_frames)
-            print("CUE_CHECK", json.dumps(comparison, sort_keys=True))
-            if comparison["exceeds_frame_bound"]:
-                raise ValueError("Event spacing disagrees beyond frame rounding. Check both cues before mapping.")
+            summary = check_cues(plan, args.frames, args.check_frames)
+            for event in args.check_frames:
+                comparison = check_second_cue(plan, args.frames, event)
+                print("CUE_CHECK", json.dumps(comparison, sort_keys=True))
+            if len(args.check_frames) > 1:
+                print("CUE_SERIES", json.dumps(summary, sort_keys=True))
         count = write_frame_map(args.frame_map, plan, estimate)
     except (OSError, ValueError) as error:
         parser.error(str(error))

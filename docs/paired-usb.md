@@ -596,8 +596,18 @@ one period per camera, about 73 ms for 30 and 25 fps. A larger gap
 stops CSV creation. A smaller one cannot rule out sub-frame drift.
 The command leaves both playback speeds unchanged.
 
-Tests replayed 18 recorded pairs using selected frame indices to
-check arithmetic and file handling. No known shared visual cue was
+Repeat `--check-frames` in chronological order to check more events.
+The CSV stays aligned at the original `--frames` pair. Each CUE_CHECK
+compares a later event with that first pair. With three or more events,
+CUE_SERIES reports the full range of the observed offsets in microseconds.
+The largest and smallest offsets must also agree within the sum of the
+two frame periods. Two later events can each pass against the first
+and still contradict each other. Repeated or reversed frame indices
+on either camera stop the operation.
+
+Four-event tests on all 19 measured pairs used frame indices selected
+from each map to check arithmetic and file handling. Repeated indices
+were rejected on all 19. No known shared visual cue was
 available on the bench. Never substitute camera bookmark times.
 
 ## Verify the numerical report offline

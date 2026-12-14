@@ -98,6 +98,22 @@ class Cue(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(plan, (5, 3), indices)
 
+    def test_all_events_must_be_consistent(self):
+        first = (6, 5)
+        plan, _ = tool["cue_plan"](self.LOG, first)
+        series = tool["check_cues"]
+        later = [(66, 55), (126, 105)]
+        self.assertEqual(series(plan, first, later)["spread_us"], 4000)
+        with self.assertRaisesRegex(ValueError, "later"):
+            series(plan, first, later[::-1])
+        # Each event passes against the first, but together
+        # their difference exceeds the sum of the two frame periods.
+        conflict = [(66, 56), (126, 104)]
+        for event in conflict:
+            self.assertFalse(tool["check_second_cue"](plan, first, event)["exceeds_frame_bound"])
+        with self.assertRaisesRegex(ValueError, "spacing"):
+            series(plan, first, conflict)
+
     def test_cues_without_clock_estimates(self):
         for indices in [(0, 0), (60, 20), (1, 28), (179, 149)]:
             plan, est = tool["cue_plan"](self.LOG, indices)
