@@ -137,6 +137,34 @@ def packet(code, body, seq=1):
     return (data + struct.pack("<I", crc)).hex()
 
 
+GUIDES = {"camera-api.md": "guide", "preview-telemetry.md": "preview", "paired-usb.md": "paired"}
+
+
+def article(filename, section):
+    source = (root / "docs" / filename).read_text()
+    try:
+        import markdown
+        from markdown.extensions.toc import slugify
+    except ImportError:
+        body = "<pre>" + html.escape(source) + "</pre>"
+    else:
+        # These are trusted, repository-owned docs. Give each article its own
+        # anchor namespace and resolve links within the standalone file.
+        def anchor(title, separator):
+            return section + "-" + slugify(title, separator)
+
+        renderer = markdown.Markdown(
+            extensions=["tables", "fenced_code", "toc"],
+            extension_configs={"toc": {"slugify": anchor, "toc_depth": "2-3"}},
+        )
+        body = renderer.convert(source)
+        for path, key in GUIDES.items():
+            body = body.replace(f'href="{path}#', f'href="#{key}-').replace(
+                f'href="{path}"', f'href="#{key}"')
+        body = renderer.toc + body
+    return f'<article id="{section}"><a href="#lookup">Back to lookup ↑</a>{body}</article>'
+
+
 def build(out):
     out.mkdir(parents=True, exist_ok=True)
     schema = mapping["index"](mapping["local"]())
@@ -148,7 +176,7 @@ def build(out):
     rows = []
 
     def add(key, label, desc):
-        rows.append("<tr>" + "".join("<td>" + html.escape(str(c)) + "</td>"
+        rows.append(f'<tr data-section="{section}">' + "".join("<td>" + html.escape(str(c)) + "</td>"
                                     for c in (key, label, desc)) + "</tr>")
 
     for line in methods.splitlines()[1:]:
@@ -157,13 +185,16 @@ def build(out):
         assert res in schema or res in ("ack", "bytes")
         ref[name] = dict(id=commands[name], request=req, response=res, scope=scope, check=check)
     assert set(ref) == set(commands)
+    section = "Methods"
     for name, i in sorted(commands.items(), key=lambda kv: kv[1]):
         r = ref[name]
         add(i, name, "{request} → {response} · {scope} · {check}".format(**r))
+    section = "Notifications"
     notices = {}
     for i, typ in events.items():
         notices[i] = dict(name=codes[i], body=typ)
         add(i, codes[i], "Notification · " + typ)
+    section = "Examples"
     vectors = {}
     for line in examples.splitlines():
         label, name, txt = line.split("|")
@@ -188,10 +219,12 @@ def build(out):
     assert "Insta360 X6" in decoded and "v1.4.165" in decoded
     vectors["identity"]["reply_hex"] = reply
     add("identity", "Captured response", decoded + " · " + reply)
+    section = "Schema"
     for group, fields in sorted(schema.items()):
         for num, values in sorted(fields.items()):
             for field, typ in values:
                 add(f"{group}.{num}", field, typ or "enum")
+    section = "Telemetry"
     telemetry = json.loads((root / "docs/preview-examples.json").read_text())
     for item in telemetry:
         prefix = bytes.fromhex(item["prefix_hex"])
@@ -207,22 +240,60 @@ def build(out):
     (out / "camera-api.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
     subprocess.run(["protoc","--descriptor_set_out=" + str(out / "camera.pb"),*sources],
                    cwd=proto, check=True)
-    page = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+    page = """<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
 <title>Camera USB reference</title><style>
-body{max-width:1080px;margin:auto;padding:3%;font:16px/1.5 system-ui;color:#17364a}
-header{position:sticky;top:0;background:white;padding:12px 0}input{font:inherit;padding:10px;width:72%}
-table{border-collapse:collapse;width:100%;table-layout:fixed}td{padding:9px;vertical-align:top;border-bottom:1px solid #d6e4e6;overflow-wrap:anywhere}
-td:first-child{width:18%;color:#066760}td:nth-child(2){width:27%;font:14px/1.5 monospace}
-tr:hover{background:#edf8fa}a{color:#006661}pre{white-space:pre-wrap;font:inherit}</style>
-<h1>Camera USB reference</h1><p>X6 v1.4.165 · X5 v1.14.21 · X5Desk · 13 Dec 2026</p>
-<p><a href="#guide">Implementation guide</a> · <a href="#preview">Preview telemetry</a> · <a href="camera-api.json">JSON</a> · <a href="camera.pb">Descriptors</a></p>
-<p>Methods, notifications, independent encoding examples and schema fields. Excluded commands are outside X6 support. Schema entries alone do not establish hardware behavior.</p>
-<header><input type=search aria-label="Filter reference" placeholder="Search by number, method, field or example"> <output></output></header>
-<table>""" + "".join(rows) + """</table><script>
-const q=document.querySelector('input'), rows=[...document.querySelectorAll('tr')];
-q.oninput=()=>{let n=0;for(const row of rows){row.hidden=!row.textContent.toLowerCase().includes(q.value.trim().toLowerCase());if(!row.hidden)n++}document.querySelector('output').value=n+' rows'};q.oninput()
-</script><pre id="guide">""" + html.escape((root / "docs/camera-api.md").read_text()) + "</pre>"
-    page += '<pre id="preview">' + html.escape((root / "docs/preview-telemetry.md").read_text()) + "</pre>"
+body{max-width:1080px;margin:auto;padding:3%;font:16px/1.55 system-ui;color:#17364a;overflow-wrap:anywhere}
+nav,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1rem}
+nav{padding:.8rem 0;border-block:1px solid #bed7da}
+.filters{position:sticky;top:0;background:white;padding:.7rem 0}
+input,select{font:inherit;padding:.5rem;min-width:0;max-width:100%;border:1px solid #547783;border-radius:5px}
+input{flex:1 1 16rem}output{font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:.94rem}
+th,td{padding:.55rem;vertical-align:top;text-align:left;border-bottom:1px solid #d6e4e6;overflow-wrap:anywhere}
+th{background:#eaf5f5}#index{table-layout:fixed}#index th:first-child{width:21%}#index th:nth-child(2){width:26%}
+#index td:first-child{color:#066760}#index td:nth-child(2),code{font:14px/1.5 monospace}
+tr:hover{background:#edf8fa}a{color:#006661;text-underline-offset:.15em}
+article{max-width:52rem;margin:4rem auto;border-top:3px solid #06756a;padding-top:1rem}
+article h2{margin-top:2rem}article li{margin:.35em 0}article ul,article ol{padding-left:1.4em}
+.toc,pre{padding:.8rem;background:#f0f6f8;border-radius:6px}pre{white-space:pre-wrap}
+:target:is(h2,h3){background:#fff4be}
+@media(max-width:620px){
+ #index thead{position:absolute;clip-path:inset(100%)}#index,#index tbody,#index td,#index tr:not([hidden]){display:block}
+ #index td{padding:.14rem 0;border:none}#index tr{padding:.7rem 0;border-bottom:1px solid #bed7da}
+ #index td:first-child{font-weight:bold}article table{display:block;overflow-x:auto}article th,article td{min-width:6rem}
+}
+</style><main><h1>Camera USB reference</h1><p>X6 v1.4.165 · X5 v1.14.21 · X5Desk · 13 Dec 2026</p>
+<nav><a href="#guide">Implementation guide</a><a href="#preview">Preview telemetry</a>
+<a href="#paired">Paired cameras</a><a href="camera-api.json">JSON</a><a href="camera.pb">Descriptors</a></nav>
+<p>Excluded commands are outside X6 support. Schema entries alone do not establish hardware behavior.
+Enter a number for exact method, notification and field IDs. Use Param.35 for a specific field.</p>
+<section id="lookup" aria-label="Reference lookup">
+<div class="filters"><input type=search aria-label="Filter reference" placeholder="Number, method, field or example">
+<select aria-label="Section"><option value="">All sections</option><option>Methods</option>
+<option>Notifications</option><option>Examples</option><option>Schema</option><option>Telemetry</option></select>
+<output aria-live="polite"></output></div>
+<table id="index"><thead><tr><th>Key</th><th>Name</th><th>Definition or evidence</th></tr></thead>
+<tbody>""" + "".join(rows) + """</tbody></table></section><script>
+const q=document.querySelector('input'), section=document.querySelector('select');
+const rows=Array.from(document.querySelectorAll('#index tbody tr'), row=>({
+  row, id:row.cells[0].textContent.split('.').pop().toLowerCase(),
+  text:Array.from(row.cells,c=>c.textContent).join(' ').toLowerCase()
+}));
+function filter(){
+  const term=q.value.trim().toLowerCase(), numeric=/^(?:[0-9]+|0x[0-9a-f]+)$/.test(term);
+  let n=0;
+  for(const {row,id,text} of rows){
+    row.hidden=(section.value!=='' && section.value!==row.dataset.section) ||
+      (numeric ? id!==term : !text.includes(term));
+    if(!row.hidden)n++;
+  }
+  document.querySelector('output').value=n===1?'1 row':n+' rows';
+}
+q.oninput=section.onchange=filter;
+filter();
+</script>"""
+    page += "".join(article(name, key) for name, key in GUIDES.items()) + "</main></html>"
     (out / "camera-api.html").write_text(page)
     print(len(ref), "methods,", len(events), "events,", len(vectors), "vectors,", len(rows), "rows")
 

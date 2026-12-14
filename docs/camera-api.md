@@ -342,7 +342,7 @@ Stop preview for X6 imports. Serialize transfers. Type 7 has u32 stream ID, u16 
 
 ## Rebuild
 
-Run `python3 tools/camera-api.py OUTPUT_DIR` in the development checkout with Python 3.9+ and protoc. Open camera-api.html offline. Search for READ_SETTINGS, Param.35, RecordMode or a notification number. The separate protocol comparison includes unverified reference definitions. The recordings report and dated protocol notes document what was actually tested.
+Run `python3 tools/camera-api.py OUTPUT_DIR` in the development checkout with Python 3.9+ and protoc. Open camera-api.html offline. The optional Python Markdown package (tested with 3.9) adds formatted articles and section links during generation. Without it, the same articles appear as plain Markdown. A numeric search matches exact IDs across sections. Select Schema to restrict it to fields and enum values. Search for READ_SETTINGS, Param.35, RecordMode or a notification number. The separate protocol comparison includes unverified reference definitions. The recordings report and dated protocol notes document what was actually tested.
 
 Required Notice: Copyright 2026 Andreas Monitzer (https://github.com/anlumo/x5desk)
 
