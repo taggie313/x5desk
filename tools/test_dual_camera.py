@@ -322,6 +322,37 @@ class Timing(unittest.TestCase):
                 tool["main"]()
         self.assertEqual(commands, [])
 
+    def test_solo_never_captures(self):
+        for action in ("record", "series", "photo", "timelapse", "interval"):
+            with patch("sys.argv", ["dual-camera.py", action, "--solo", "--x6", "a"]), \
+                    patch("subprocess.Popen") as start, patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    tool["main"]()
+                start.assert_not_called()
+
+    def test_solo_only_explicit(self):
+        for args in [[], ["--x6", "a"], ["--solo"], ["--solo", "--x6", "a", "--x5", "b"],
+                     ["--solo", "--x5", "a", "--match-manual"]]:
+            with patch("sys.argv", ["dual-camera.py", "check", *args]), \
+                    patch("subprocess.Popen") as start, patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    tool["main"]()
+                start.assert_not_called()
+
+    def test_solo_preview(self):
+        sent = []
+        with patch("sys.argv", ["dual-camera.py", "preview", "--solo", "--x6", "a"]), \
+                patch("subprocess.Popen") as start, patch("builtins.print"), \
+                patch.dict(tool["main"].__globals__, send=lambda proc, line: sent.append(line)):
+            worker = start.return_value
+            worker.stdout = io.StringIO("READY x6 res=418\n" + "100\n" * 20 + "ARMED\nPREVIEW\n")
+            worker.returncode = worker.wait.return_value = 0
+            tool["main"]()
+            self.assertEqual(start.call_count, 1)
+            self.assertEqual(sent[:20], ["ping"] * 20)
+            self.assertEqual(sent[20].split()[0], "preview")
+            self.assertEqual(sent[21:], ["go"])
+
     def test_check_only_pings(self):
         sent = []
         with patch("sys.argv", ["dual-camera.py", "check", "--x5", "a", "--x6", "b"]), \

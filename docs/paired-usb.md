@@ -69,6 +69,24 @@ own host, checks its trailer and video tracks, reports transfer speed,
 bitrate and available shutter readings, then removes the temporary copy.
 A forced process exit can leave a temporary copy behind.
 
+## Inspect one camera
+
+For a read-only status check or preview with one connected host, use
+`--solo` and specify just that worker. This is also useful for collecting
+InstaFrame diagnostics before and after a remote action.
+
+```sh
+python3 tools/dual-camera.py check --solo --x6 "target/debug/examples/dual_usb x6"
+python3 tools/dual-camera.py preview --solo --x6 "target/debug/examples/dual_usb x6"
+python3 tools/dual-camera.py preview --solo --x5 "ssh -o BatchMode=yes bluefin ./dual_usb x5"
+```
+
+The worker uses the current camera mode. Add `--light` for a brightness
+sample. Solo operation cannot send a shutter or recording command.
+A missing second host always fails a paired request. In InstaFrame look for
+FRAMING, EXTRA83 and RAW83. See [preview telemetry](preview-telemetry.md)
+for the unassigned fields and the limits of this check.
+
 ## Check preview brightness
 
 Run the earlier preview command with `preview --light` in place of

@@ -562,6 +562,41 @@ fn timelapse_requires_one_new_original() {
     assert!(lapse_original(&old, &now, "new.INSV").is_err());
 }
 
+// Float ranges only, without assigning subject or tracking semantics.
+fn framing_range<'a>(
+    packets: impl Iterator<Item = &'a link::telemetry::InstaFrame>,
+) -> Option<(usize, [f32; 8], [f32; 8])> {
+    let mut low = [f32::INFINITY; 8];
+    let mut high = [f32::NEG_INFINITY; 8];
+    let mut count = 0;
+    for packet in packets {
+        for (i, &v) in packet.values[6..].iter().enumerate() {
+            low[i] = low[i].min(v);
+            high[i] = high[i].max(v);
+        }
+        count += 1;
+    }
+    (count != 0).then_some((count, low, high))
+}
+
+#[test]
+fn stationary_framing_fields_can_move_with_angle() {
+    use link::telemetry::InstaFrame;
+    let mut a = InstaFrame {
+        header: (6, 0),
+        values: [0.; 14],
+    };
+    a.values[6..].copy_from_slice(&[0.9984375, 0.408934, 1. / 640., 1. / 360., 0., 1., 0., 0.]);
+    let mut b = a;
+    b.values[6..8].copy_from_slice(&[0.8419488, 0.4505926]);
+    let (n, low, high) = framing_range([&a, &b].into_iter()).unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(low[0], b.values[6]);
+    assert_eq!(high[1], b.values[7]);
+    assert_eq!(high[2..], low[2..]);
+    assert!(framing_range(std::iter::empty()).is_none());
+}
+
 // Decode a small luma plane on the camera host. Keep pixels out of
 // the coordinator pipe and avoid comparing limited- and full-range codes.
 fn light_report(pixels: &[u8]) -> Result<String> {
@@ -1065,7 +1100,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                         if f.kind == link::stream::INSTAFRAME {
                             if let Some(v) = f.instaframe() {
                                 headers.insert(v.header);
-                                packets.insert(f.ts, v.observed_angle());
+                                packets.insert(f.ts, v);
                             } else {
                                 unknown += 1;
                             }
@@ -1102,17 +1137,24 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 let mut angles = std::collections::BTreeMap::new();
                 let mut matched = 0;
                 let mut unresolved = 0;
-                for (ts, angle) in &packets {
+                for (ts, packet) in &packets {
                     if video.contains(ts) {
                         matched += 1;
-                        if let Some(n) = angle {
-                            *angles.entry(*n).or_insert(0usize) += 1;
+                        if let Some(n) = packet.observed_angle() {
+                            *angles.entry(n).or_insert(0usize) += 1;
                         } else {
                             unresolved += 1;
                         }
                     }
                 }
                 if mode == R::Gimbal {
+                    if let Some((n, low, high)) = framing_range(
+                        packets
+                            .iter()
+                            .filter_map(|(ts, p)| video.contains(ts).then_some(p)),
+                    ) {
+                        println!("RAW83 offsets=40..68 samples={n} min={low:?} max={high:?}");
+                    }
                     println!(
                         "FRAMING selected={selected:?} matched={matched} degrees={angles:?} unresolved={unresolved}"
                     );

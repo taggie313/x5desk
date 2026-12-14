@@ -135,6 +135,38 @@ Converting the first float from radians alone gives incorrect angles at
 110° and above. Both hosts confirmed changes through the Capture worker
 and returned to the original profiles. Native subject lock remains open.
 
+### Unassigned InstaFrame values during angle changes
+
+The preview worker reports RAW83 minima and maxima for the eight f32
+values at offsets 40 through 68 inclusive. The two arrays use the same
+offset order. Only valid packets with an exact video timestamp match
+contribute. A range contains no sequence information. Do not interpret
+a moving value or a nonzero header as subject lock.
+
+In a stationary X6 Front session without a remote, the angle sequence
+was 110 → 160 → 80 → 110 → 80 → 160 → 110 degrees. Preview stayed
+open throughout. Sampling began after each setting settled. All 605
+sampled timestamps were distinct. The header stayed (6, 0).
+Representative values from the first visit to each angle follow.
+
+| Angle | Samples across visits | Offset 40 | Offset 44 |
+|---|---:|---:|---:|
+| 80° | 177 | 0.998438 | 0.335341 |
+| 110° | 250 | 0.998438 | 0.408934 |
+| 160° | 178 | 0.841949 | 0.450593 |
+
+Offsets 48 and 52 stayed near 1/640 and 1/360. The remaining four
+values were 0, 1, 0, 0. In an earlier session, 110° gave about 0.753
+and 0.504 at offsets 40 and 44. These are neither fixed angle constants
+nor evidence of a particular coordinate convention. On this bench,
+a separate solo preview matched 165 of 165 packets to 110° and all
+166 decoded preview frames were dark. No recorded media was needed.
+
+For a future tracking comparison, hold the angle, camera position and
+light fixed. Compare a stationary scene, a moving subject without lock,
+a confirmed lock and release. Repeat the motion and verify the actual
+recorded framing. Use the same mode for every profile snapshot.
+
 ### Recorded InstaFrame output
 
 Seven new stationary USB tests on 2026-12-13 confirmed progressively

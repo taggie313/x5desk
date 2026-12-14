@@ -573,8 +573,10 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, epilog="Offline alignment commands include replay --help and cue --help")
     parser.add_argument("action", choices=["check", "record", "preview", "photo", "timelapse", "interval", "series"])
-    parser.add_argument("--x5", required=True, help="X5 worker command including x5 argument")
-    parser.add_argument("--x6", required=True, help="X6 worker command including x6 argument")
+    parser.add_argument("--x5", help="X5 worker command including x5 argument")
+    parser.add_argument("--x6", help="X6 worker command including x6 argument")
+    parser.add_argument("--solo", action="store_true",
+                        help="Inspect one worker with check or preview. No capture commands.")
     parser.add_argument("--x5-delay-us", type=int, default=0, help="Signed start and stop offset relative to X6")
     parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
@@ -590,6 +592,12 @@ def main():
     parser.add_argument("--frame-map", type=Path, metavar="CSV",
                         help="Record, measure both originals and save nearest presentation-frame pairs")
     args = parser.parse_args()
+    if args.solo:
+        if (args.action not in ("check", "preview") or bool(args.x5) == bool(args.x6)
+                or args.match_manual or args.match_wb or args.x5_delay_us):
+            parser.error("--solo needs check or preview with exactly one worker, no matching or delay")
+    elif not args.x5 or not args.x6:
+        parser.error("paired operation requires both --x5 and --x6")
     if args.frame_map is not None:
         if args.action != "record":
             parser.error("--frame-map requires record")
@@ -653,6 +661,8 @@ def run_workers(args, suffix, armed, *, profiles=None, verify_light=False, spaci
     pool = concurrent.futures.ThreadPoolExecutor(2)
     try:
         for model, cmd in (("x5", args.x5), ("x6", args.x6)):
+            if cmd is None and args.solo:
+                continue
             command = shlex.split(cmd)
             if not command:
                 raise ValueError(f"Missing {model} worker command")
@@ -745,6 +755,8 @@ def run_workers(args, suffix, armed, *, profiles=None, verify_light=False, spaci
             outputs.append(proc.stdout.read().strip())
             print(model, outputs[-1], flush=True)
             failed |= proc.wait() != 0
+        if failed and args.solo:
+            raise SystemExit("Preview did not complete. Check camera state.")
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
         if args.light:
