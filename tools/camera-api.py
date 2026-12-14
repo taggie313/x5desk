@@ -20,7 +20,7 @@ STOP_RECORDING|StopRecording|StopRecordingReply|capture|Use the matching record 
 WRITE_SETTINGS|WriteSettings|WriteSettingsReply|mode|Only verified submodes on keys 40 and 41. Read both keys and lens 82 again.
 READ_SETTINGS|ReadSettings|ReadSettingsReply|read|Check echoed keys. Model 48 and firmware 30 identify the responding unit.
 WRITE_PARAMS|WriteParams|WriteParamsReply|profile|Use the active profile and the smallest valid key set. Read 10 again and verify dependent fields.
-READ_PARAMS|ReadParams|ReadParamsReply|read|Inspect reported keys. For standard Video decode the same body as VideoTimesReply too.
+READ_PARAMS|ReadParams|ReadParamsReply|read|Inspect reported keys. For standard Video and FreeFrame decode the same body as VideoTimesReply too.
 READ_EXTRA|ReadExtra|bytes|read|Raw trailer data. Verify kind and bounds before decoding thumbnails or marks.
 DELETE_FILES|DeleteFiles|DeleteFilesReply|excluded|Outside the X6 USB implementation. No write example.
 LIST_FILES|ListFiles|ListFilesReply|read|Page by returned count. Stop at total or an empty page. Deduplicate by volume and path.
@@ -63,6 +63,7 @@ front|SET_ACTIVE_SENSOR|device: 1
 rear|SET_ACTIVE_SENSOR|device: 2
 panoramic|SET_ACTIVE_SENSOR|device: 3
 profile|READ_PARAMS|keys: 31 keys: 35 keys: 41 keys: 99 profile: 7
+freeframe-storage|READ_PARAMS|keys: 31 keys: 35 keys: 41 keys: 99 profile: 16
 metering-state|READ_PARAMS|keys: 100 keys: 21 keys: 46 profile: 7
 pro|WRITE_PARAMS|keys: 100 params { exposure_control: 2 } profile: 7
 manual-exposure|WRITE_PARAMS|keys: 21 params { video_exposure { program: 3 iso: 400 shutter: 0.01 } } profile: 7

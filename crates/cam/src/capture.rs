@@ -316,28 +316,36 @@ impl St {
                 .mode
                 .as_deref()
                 .is_some_and(|m| m.starts_with("VIDEO_"));
-        if !current || self.x6 && self.mode.as_deref() == Some("VIDEO_NORMAL") {
+        if !current
+            || self.x6 && matches!(self.mode.as_deref(), Some("VIDEO_NORMAL" | "VIDEO_SUPER"))
+        {
             self.o.video_left
         } else {
             self.o.video_left.max(self.po.time_left)
         }
     }
 
+    fn volume_profile(&self) -> Option<pb::Profile> {
+        let mode = self.mode.as_deref()?;
+        if !self.x6 || self.conf.as_ref()?.version != 37 || !conf::x6_active(&self.o, mode) {
+            return None;
+        }
+        match mode {
+            "VIDEO_NORMAL" | "VIDEO_SUPER" => conf::func(mode),
+            _ => None,
+        }
+    }
+
     /// Per-volume estimates, including an explicit zero. Never infer the
     /// selected storage from the order of the returned entries.
     pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {
-        if !self.x6
-            || self.mode.as_deref() != Some("VIDEO_NORMAL")
-            || self.mode != self.vals
-            || !conf::x6_active(&self.o, "VIDEO_NORMAL")
-            || self.conf.as_ref()?.version != 37
-            || !matches!(volume, pb::Volume::Internal | pb::Volume::Sd)
-            || !self
-                .o
-                .storages
-                .iter()
-                .any(|s| s.volume == volume as i32 && s.card == 0 && s.total > 0)
-        {
+        self.volume_profile()?;
+        if self.mode != self.vals || !matches!(volume, pb::Volume::Internal | pb::Volume::Sd) {
+            return None;
+        }
+        let mut cards = self.o.storages.iter().filter(|s| s.volume == volume as i32);
+        let card = cards.next()?;
+        if cards.next().is_some() || card.card != pb::Card::Ok as i32 || card.total == 0 {
             return None;
         }
         let mut matches = self
@@ -1846,7 +1854,11 @@ impl W {
             }
         }
         if s.x6 && m == "VIDEO_SUPER" {
-            for k in [pb::Param::ExposureControl, pb::Param::Horizon] {
+            for k in [
+                pb::Param::ExposureControl,
+                pb::Param::Horizon,
+                pb::Param::ColorMode,
+            ] {
                 if !ts.contains(&k) {
                     ts.push(k);
                 }
@@ -1868,8 +1880,8 @@ impl W {
                 }
             }
         }
-        let response = if s.x6 && m == "VIDEO_NORMAL" && cf.version == 37 {
-            let (r, times) = link::x6::video_params(c, &ts)?;
+        let response = if let Some(profile) = s.volume_profile() {
+            let (r, times) = link::x6::profile_video_params(c, &ts, profile)?;
             s.video_times = times;
             r
         } else {
@@ -1931,18 +1943,18 @@ impl W {
         // Refresh only estimates, never silently combine a changed rate or
         // color profile with the previous settings snapshot.
         let s = &mut self.st;
-        if s.x6
-            && s.mode.as_deref() == Some("VIDEO_NORMAL")
+        if let Some(profile) = s.volume_profile()
             && s.mode == s.vals
-            && s.conf.as_ref().is_some_and(|cf| cf.version == 37)
-            && let Ok((reply, times)) = link::x6::video_params(
+            && let Ok((reply, times)) = link::x6::profile_video_params(
                 &c,
                 &[
                     pb::Param::Resolution,
                     pb::Param::ColorMode,
                     pb::Param::TimeLeft,
                 ],
+                profile,
             )
+            && reply.keys.contains(&(pb::Param::Resolution as i32))
             && let Some(p) = reply.params
             && p.resolution == s.po.resolution
             && p.color_mode == s.po.color_mode

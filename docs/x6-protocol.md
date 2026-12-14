@@ -771,7 +771,24 @@ In 26 of 29 pre-capture snapshots field 41 differed from the SD estimate,
 often still reflecting the previous profile. Avoid combining estimates
 or choosing the larger value. A missing or duplicate entry is not a zero.
 To check the initial load and periodic refresh on an idle X6 with space
-on both volumes, run the following in standard Video.
+on both volumes, run the following in standard Video or FreeFrame.
+
+On 2026-12-13 the same field in profile 16 tracked Front FreeFrame
+resolution with MegaView and horizon lock on. The camera stayed idle.
+Field 41 matched SD during these reads. Use field 99 for each volume.
+A repeated volume in either the media list or the estimates makes that
+volume's estimate unavailable.
+
+| Resolution ID | Menu | Internal seconds | SD seconds |
+|---|---|---:|---:|
+| 418 | 6K25 | 2668 | 14122 |
+| 417 | 6K30 | 2668 | 14122 |
+| 24 | 4K30 | 3652 | 19333 |
+| 48 | 4K25 | 3652 | 19333 |
+| 418 | 6K25 restored | 2668 | 14122 |
+
+The initial worker load and refresh agreed after restoration. These
+are estimated times for the available space during testing.
 
 ```sh
 X6_VOLUME_TIMES=1 tools/camera-test -p cam --lib real_x6_volume_times -- --nocapture

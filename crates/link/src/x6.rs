@@ -26,15 +26,26 @@ pub fn video_params(
     c: &Camera,
     keys: &[pb::Param],
 ) -> Result<(pb::ReadParamsReply, Vec<pb::video_times_reply::Estimate>)> {
+    profile_video_params(c, keys, pb::Profile::VideoNormal)
+}
+
+/// Read the volume estimates from the same response as the active video settings.
+pub fn profile_video_params(
+    c: &Camera,
+    keys: &[pb::Param],
+    profile: pb::Profile,
+) -> Result<(pb::ReadParamsReply, Vec<pb::video_times_reply::Estimate>)> {
     use prost::Message;
-    if !c.is_x6() {
+    if !c.is_x6() || !matches!(profile, pb::Profile::VideoNormal | pb::Profile::VideoSuper) {
         return Err(Error::Desync);
     }
     let mut keys: Vec<_> = keys.iter().map(|k| *k as i32).collect();
-    keys.push(pb::Param::VolumeTimes as i32);
+    if !keys.contains(&(pb::Param::VolumeTimes as i32)) {
+        keys.push(pb::Param::VolumeTimes as i32);
+    }
     let q = pb::ReadParams {
         keys,
-        profile: pb::Profile::VideoNormal as i32,
+        profile: profile as i32,
     };
     let b = c
         .raw(crate::code::READ_PARAMS, q.encode_to_vec(), crate::T)
@@ -46,6 +57,9 @@ pub fn video_params(
         .and_then(|x| x.times)
         .map(|x| x.entries)
         .unwrap_or_default();
+    if !r.keys.contains(&(pb::Param::VolumeTimes as i32)) {
+        return Ok((r, Vec::new()));
+    }
     Ok((r, times))
 }
 

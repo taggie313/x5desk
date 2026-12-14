@@ -257,7 +257,7 @@ Clock comparisons alone cannot establish the exact exposure instant.
 
 Use `capture_status.remaining_photos` for image count. In a photo mode
 parameter 41 may count images and does not contribute to
-`remaining_video_s`. On X6 standard video, the current selected volume's
+`remaining_video_s`. On X6 standard Video and FreeFrame, the selected volume's
 field 99 estimate takes precedence over the general video estimate.
 Read `remaining_video_s_by_volume.sd` and `.internal` independently.
 A zero is a reported value. Null means there is no verified estimate

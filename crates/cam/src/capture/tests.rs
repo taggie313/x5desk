@@ -1692,7 +1692,30 @@ fn x6_per_volume_counts_require_current_media() {
     s.x6 = false;
     assert_eq!(s.remaining_video(Internal), None);
     s.x6 = true;
-    s.video_times.push(s.video_times[0]);
+    s.mode = Some("VIDEO_SUPER".into());
+    s.vals = s.mode.clone();
+    assert_eq!(s.remaining_video(Internal), None);
+    s.o.video_mode = pb::VideoMode::VideoSuper as i32;
+    s.o.lens = pb::Lens::Front as i32;
+    s.both = false;
+    s.po.resolution = 418;
+    s.video_times[0].seconds = Some(2668);
+    s.video_times[1].seconds = Some(14122);
+    assert_eq!(s.remaining_video(Internal), Some(2668));
+    assert_eq!(s.video_seconds(), 14122);
+    s.o.storages.push(s.o.storages[0].clone());
+    assert_eq!(s.remaining_video(Sd), None);
+    assert_eq!(s.video_seconds(), 121);
+    s.o.storages.pop();
+    s.video_times.clear();
+    assert_eq!(s.video_seconds(), 121);
+    s.video_times = vec![
+        Estimate {
+            volume: 2,
+            seconds: Some(2668)
+        };
+        2
+    ];
     assert_eq!(s.remaining_video(Internal), None);
 }
 
