@@ -272,7 +272,124 @@ fn still_params(c: &Camera, profile: pb::Profile) -> Result<pb::Params> {
     Ok(p)
 }
 
-fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64> {
+fn valid_storage(s: &pb::Storage) -> bool {
+    s.card == pb::Card::Ok as i32 && s.free > 5_000_000_000 && s.free <= s.total
+}
+
+fn compare_lists(
+    default: &[String],
+    active: &[String],
+    other: &[String],
+    before: Option<&[String]>,
+) -> Result<usize> {
+    use std::collections::HashSet;
+    let unique: HashSet<_> = default.iter().collect();
+    let selected: HashSet<_> = active.iter().collect();
+    check(
+        unique.len() == default.len() && selected.len() == active.len() && unique == selected,
+        "default and active inventories disagree or contain duplicate entries",
+    )?;
+    let other_set: HashSet<_> = other.iter().collect();
+    check(
+        other_set.len() == other.len(),
+        "duplicate alternate volume entries",
+    )?;
+    if let Some(old) = before {
+        let previous: HashSet<_> = old.iter().collect();
+        check(
+            unique
+                .intersection(&other_set)
+                .all(|u| previous.contains(u)),
+            "new URI also present on other volume",
+        )?;
+    }
+    Ok(unique.intersection(&other_set).count())
+}
+
+// READ_EXTRA and download take a URI without a volume. Check all new files
+// in one pass so an interval sequence doesn't relist both volumes per image.
+fn inventory(
+    c: &Camera,
+    s: &pb::Storage,
+    files: &[String],
+    before: Option<&[String]>,
+) -> Result<String> {
+    use pb::Volume::{Internal, Sd};
+    let idle = || {
+        check(
+            c.capture_status().wait()?.state == 0,
+            "inventory needs idle",
+        )
+    };
+    let summary = if c.is_x6() {
+        let (active, other) = match pb::Volume::try_from(s.volume) {
+            Ok(Sd) => (Sd, Internal),
+            Ok(Internal) => (Internal, Sd),
+            _ => return Err("unknown X6 volume".into()),
+        };
+        idle()?;
+        let selected = c.files(pb::Media::VideoPhoto, active).wait()?;
+        idle()?;
+        let alternate = c.files(pb::Media::VideoPhoto, other).wait()?;
+        let duplicates = compare_lists(files, &selected, &alternate, before)?;
+        format!(
+            "source={active:?} other={other:?} other_files={} shared_paths={duplicates}",
+            alternate.len()
+        )
+    } else {
+        "source=Camera".to_owned()
+    };
+    idle()?;
+    let current = c
+        .settings(&[Storage])
+        .wait()?
+        .storage
+        .ok_or("storage unavailable")?;
+    check(
+        current.volume == s.volume
+            && current.total == s.total
+            && matches!(
+                pb::Card::try_from(current.card),
+                Ok(pb::Card::Ok | pb::Card::Full)
+            ),
+        "storage changed",
+    )?;
+    Ok(summary)
+}
+
+#[test]
+fn inventory_distinguishes_volume_and_order() {
+    let selected = ["a".to_string(), "b".to_string()];
+    let reversed = [selected[1].clone(), selected[0].clone()];
+    assert_eq!(compare_lists(&selected, &reversed, &[], None).unwrap(), 0);
+    assert_eq!(
+        compare_lists(&selected, &reversed, &selected[..1], Some(&selected[..1])).unwrap(),
+        1
+    );
+    assert!(compare_lists(&selected, &selected[..1], &[], None).is_err());
+    assert!(compare_lists(&selected, &reversed, &selected[1..], Some(&selected[..1])).is_err());
+    let dup = ["a".to_string(), "a".to_string()];
+    assert!(compare_lists(&dup, &dup, &[], None).is_err());
+    let mut s = pb::Storage {
+        total: 10_000_000_000,
+        free: 6_000_000_000,
+        ..Default::default()
+    };
+    assert!(valid_storage(&s));
+    s.card = pb::Card::Locked as i32;
+    assert!(!valid_storage(&s));
+    s.card = 0;
+    s.free = s.total + 1;
+    assert!(!valid_storage(&s));
+}
+
+fn shoot(
+    c: &Camera,
+    storage: &pb::Storage,
+    before: &[String],
+    p: pb::Params,
+    late: u64,
+) -> Result<u64> {
     let sent = Instant::now();
     let reply = c
         .take_photo(pb::TakePhoto {
@@ -302,6 +419,7 @@ fn shoot(c: &Camera, before: &[String], p: pb::Params, late: u64) -> Result<u64>
             "unexpected photo result",
         )?;
         let saved = sent.elapsed().as_micros();
+        inventory(c, storage, &files, Some(before))?;
         let m = media::insv::Meta::parse(&c.file_extra(file, 1).wait()?);
         check(
             m.camera
@@ -580,10 +698,12 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             "firmware",
         )?;
         check(
-            o.battery.as_ref().is_some_and(|b| b.level > 30)
+            o.battery
+                .as_ref()
+                .is_some_and(|b| (31..=100).contains(&cam::camera::level(b).0))
                 && o.temp < 50
                 && !o.stitching
-                && o.storage.as_ref().is_some_and(|s| s.free > 5_000_000_000)
+                && o.storage.as_ref().is_some_and(valid_storage)
                 && (o.photo_mode == 100
                     || (matches!(
                         o.photo_mode(),
@@ -667,6 +787,10 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         _ => return Err("unsupported recording mode".into()),
     };
     let before = list()?;
+    let storage = o.storage.as_ref().ok_or("missing storage")?;
+    let origin = inventory(c, storage, &before, None)?;
+    let (percent, charging) = cam::camera::level(o.battery.as_ref().ok_or("missing battery")?);
+    let health = format!("{origin} battery_pct={percent} charging={charging}");
     let clock = || -> Result<(u64, i64)> {
         let mut best = (u64::MAX, 0);
         for i in 0..if paced { 40 } else { 20 } {
@@ -688,7 +812,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
     let mut rear_freeframe_4k30 = false;
     if let Some(p) = photo {
         println!(
-            "READY {} photo timer={} res={} files={}{}",
+            "READY {} photo timer={} res={} files={} {health}{}",
             if c.is_x6() { "x6" } else { "x5" },
             p.timer,
             p.photo_resolution,
@@ -700,14 +824,14 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         );
     } else if stills {
         println!(
-            "READY {} interval interval_ms={photo_spacing} timer=0 files={}",
+            "READY {} interval interval_ms={photo_spacing} timer=0 files={} {health}",
             if c.is_x6() { "x6" } else { "x5" },
             before.len()
         );
     } else if lapse {
         let ms = verify_lapse()?;
         println!(
-            "READY {} timelapse interval_ms={ms} res=167 files={}",
+            "READY {} timelapse interval_ms={ms} res=167 files={} {health}",
             if c.is_x6() { "x6" } else { "x5" },
             before.len()
         );
@@ -763,7 +887,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             params.keys
         );
         println!(
-            " {:?} {:?} files={} free={} temp={}{}",
+            " {:?} {:?} files={} free={} temp={} {health}{}",
             o.lens(),
             mode,
             before.len(),
@@ -878,7 +1002,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         let start = us();
         check(start - at < 50_000, "late wake")?;
         if let Some(p) = photo {
-            let stamp = shoot(c, &before, p, start - at)?;
+            let stamp = shoot(c, storage, &before, p, start - at)?;
             let pre = initial.ok_or("missing clock")?;
             let post = clock()?;
             println!(
@@ -1129,6 +1253,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 uri.is_empty() || (!before.contains(&uri) && files.contains(&uri)),
                 "interval reply missing from new files",
             )?;
+            inventory(c, storage, &files, Some(&before))?;
             let mut shots = vec![];
             for file in files.iter().filter(|f| !before.contains(f)) {
                 check(
@@ -1198,6 +1323,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             (o.lens, o.video_mode) == (end.lens, end.video_mode),
             "mode changed",
         )?;
+        inventory(c, storage, &files, Some(&before))?;
         println!(
             "SAVED additions={} mode_unchanged=true",
             files.iter().filter(|f| !before.contains(f)).count()

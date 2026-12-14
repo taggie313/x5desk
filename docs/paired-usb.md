@@ -32,6 +32,19 @@ measures the host connection. It sends only pings after READY, then
 closes both sessions. Passing this check does not guarantee a specific
 action is available. Each action rechecks its own requirements.
 
+The worker checks for a ready card with more than 5 GB free and a
+battery level above 30 percent. READY includes the power indicator,
+percentage and listing source. On X5 this is the camera's default list.
+On X6 both explicit inventories must be readable and the default list
+must match the selected volume. Order is irrelevant. The worker reports
+the alternate inventory count and number of shared paths. After capture
+it rejects a new path shared between volumes before reading metadata
+or downloading. If verification fails after a shutter, inspect both
+volumes before retrying. No files are moved or removed from the camera.
+On 2026-12-13 the X6 SD and default lists matched at 900 files with
+zero internal entries. Retrieval from nonempty internal storage remains
+untested. The X5 reported 513 entries.
+
 The coordinator allows 30 seconds for both initial handshakes. Both
 workers must confirm arming at least 100 ms before the earliest scheduled
 command. A stalled worker is closed before go. Once either go may have
