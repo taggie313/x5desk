@@ -63,6 +63,7 @@ front|SET_ACTIVE_SENSOR|device: 1
 rear|SET_ACTIVE_SENSOR|device: 2
 panoramic|SET_ACTIVE_SENSOR|device: 3
 profile|READ_PARAMS|keys: 31 keys: 35 keys: 41 keys: 99 profile: 7
+metering-state|READ_PARAMS|keys: 100 keys: 21 keys: 46 profile: 7
 pro|WRITE_PARAMS|keys: 100 params { exposure_control: 2 } profile: 7
 manual-exposure|WRITE_PARAMS|keys: 21 params { video_exposure { program: 3 iso: 400 shutter: 0.01 } } profile: 7
 normal-single|WRITE_PARAMS|keys: 35 params { color_mode: 2 } profile: 7

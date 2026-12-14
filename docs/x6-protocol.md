@@ -694,6 +694,27 @@ and **distinct_readings** above one for changes. A repeated field counts
 as one ordered collection. The key echo alone is insufficient. Keep binary
 snapshots private. The CSV includes snapshot basenames and no camera values.
 
+For a reversible change, take three readings at the same lens, rate
+and profile using the same keys. Save the starting state, the changed
+state and the restored state. For example, when testing a remote on
+InstaFrame, use `--instaframe` for all three snapshots. The offline
+comparator needs only Python and keeps unknown field numbers.
+
+```sh
+python3 tools/compare-params.py before.bin during.bin after.bin
+```
+
+The report groups parameter numbers by their observed values. For
+`returned`, only the middle reading differs. For `persisted`, only
+the first differs. For `drifted`, only the last differs. All three
+differ for `unstable`. The `echo_only` list includes keys absent from
+all three parameter bodies. A missing field differs from explicit zero.
+Repeated values retain wire order. Nested messages are compared as bytes.
+The report omits filenames and values. A field that returns to baseline
+is a candidate for retesting. A single sequence cannot establish cause.
+The saved InstaFrame before, during and after recording replies had 59
+unchanged fields, with no candidate lock indicator in these replies.
+
 For the opt-in write test, start on either single lens in standard Video at
 4K30 with Normal selected. It switches both lenses to Dolby and back and
 returns to the starting lens. It does not start a recording.
@@ -743,6 +764,15 @@ the program, ISO and shutter again after switching. A manual exposure
 also changed field 46 on both single lenses. Switching to Normal alone
 did not reset all the previous values. The test harness restored the
 original exposure while still in Pro, then Normal and the metering flag.
+
+The local schema now decodes optional field 46 as metering_enable.
+Comparing stored standard 4K30 responses on each single lens showed
+20, 21 and 100 changing and returning for Pro. Manual ISO 400 at
+1/100 s also changed 46 from 1 to 0 and back to 1. On 2026-12-13
+two paired read-only checks reported true on X5 360 PureVideo 8K30
+and false on X6 Front FreeFrame 6K25. These observations cannot
+establish the metering algorithm or whether a scene was metered.
+Do not use 46 alone to classify the exposure program.
 
 On both single lenses at 4K30, the camera reported Auto, Manual (ISO 400,
 1/100 s), ISO priority (400), and shutter priority (1/100 s) through

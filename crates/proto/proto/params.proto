@@ -26,6 +26,7 @@ message Params {
   uint32 time_left                 = 41;
   optional bool dark_eis = 42;
   uint32 burst_count               = 44;
+  optional bool metering_enable    = 46; // Observe independently of exposure program.
   uint32 burst_secs                = 51;
   double zoom                      = 53;
   LensExposure lens_exposure       = 61;
@@ -94,6 +95,7 @@ enum Param {
   PARAM_DARK_EIS         = 42;
   PARAM_EXPOSURE_CONTROL = 100;
   PARAM_BURST_COUNT      = 44;
+  PARAM_METERING_ENABLE  = 46;
   PARAM_BURST_SECS       = 51;
   PARAM_ZOOM             = 53;
   PARAM_LENS_EXPOSURE    = 61;

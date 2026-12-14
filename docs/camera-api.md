@@ -66,6 +66,7 @@ paired recordings, measurement method and scope.
 ### X6 recording and accessory checks
 
 - Read 31, 35 and 63 before changing HDR preference. The new Normal 360 Video cases are 4K30 (0) and 8K30 (167) on v1.4.165 configuration 37. Keep 8K50 (402) support. A false protobuf bool may be omitted from the payload, so include key 63 explicitly. Read back and restore the prior value.
+- For exposure read 100, 21 and 46 together. Parameter 46 is the optional metering flag. Preserve absence even when its key is echoed. Do not infer Manual from false. On X6 single-lens standard Video 4K30 both lenses reported false in Manual and true after restoring Full Auto. Other automatic profiles returned false. This flag is independent of global 134. No metering writes are needed for inspection.
 - Treat missing bitrate field 32 as unavailable even if echoed. Neither recording hints nor preview requests controlled the saved bitrate in testing.
 - Read remote settings 49 and 50 independently of file metadata. LIST_ENTRIES metadata and trailer record 1 both include guard code 68 on tested X6 originals. Check model field 2 before interpreting the code. Native InstaFrame target selection remains unverified.
 - For measurements, limitations and reproduction steps see [X6 bench results](x6-protocol.md#x6-bench-results-2026-12-13).

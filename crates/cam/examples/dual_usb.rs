@@ -726,6 +726,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             P::Hdr,
             P::Bitrate,
             P::LensExposure,
+            P::MeteringEnable,
             P::Log,
             P::VideoExposure,
         ];
@@ -747,7 +748,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 | (_, pb::Lens::Front | pb::Lens::Rear, R::Super, 24 | 48)
         );
         print!(
-            "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} keys={:?} ",
+            "READY {} remote={:?}/{} res={} color={:?} hdr={} bitrate={:?} lens_exp={} log={} metering={:?} keys={:?} ",
             if c.is_x6() { "x6" } else { "x5" },
             accessory.remote_type,
             accessory.remote_version.is_some(),
@@ -757,6 +758,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
             p.bitrate,
             p.lens_exposure,
             p.log,
+            p.metering_enable
+                .filter(|_| params.keys.contains(&(P::MeteringEnable as i32))),
             params.keys
         );
         println!(
