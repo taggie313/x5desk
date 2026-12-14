@@ -114,6 +114,7 @@ pub struct St {
     pub po: pb::Params,
     pub param_keys: Vec<i32>,
     pub video_times: Vec<pb::video_times_reply::Estimate>,
+    pub photo_counts: Vec<pb::photo_counts_reply::Estimate>,
     pub lapse: Option<pb::LapseOptions>,
     pub o: pb::Settings,
     pub cap: i32,
@@ -325,21 +326,20 @@ impl St {
         }
     }
 
-    fn volume_profile(&self) -> Option<pb::Profile> {
+    fn capacity_profile(&self, photos: bool) -> Option<pb::Profile> {
         let mode = self.mode.as_deref()?;
         if !self.x6 || self.conf.as_ref()?.version != 37 || !conf::x6_active(&self.o, mode) {
             return None;
         }
-        match mode {
-            "VIDEO_NORMAL" | "VIDEO_SUPER" => conf::func(mode),
+        match (photos, mode) {
+            (false, "VIDEO_NORMAL" | "VIDEO_SUPER") | (true, "PHOTO_SINGLE" | "PHOTO_INTERVAL") => {
+                conf::func(mode)
+            }
             _ => None,
         }
     }
 
-    /// Per-volume estimates, including an explicit zero. Never infer the
-    /// selected storage from the order of the returned entries.
-    pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {
-        self.volume_profile()?;
+    fn current_card(&self, volume: pb::Volume) -> Option<()> {
         if self.mode != self.vals || !matches!(volume, pb::Volume::Internal | pb::Volume::Sd) {
             return None;
         }
@@ -348,6 +348,36 @@ impl St {
         if cards.next().is_some() || card.card != pb::Card::Ok as i32 || card.total == 0 {
             return None;
         }
+        Some(())
+    }
+
+    /// Image count only while Single or Interval Photo is active. A query
+    /// for an inactive profile can return the current video's seconds.
+    pub fn remaining_photos(&self, volume: pb::Volume) -> Option<u32> {
+        self.capacity_profile(true)?;
+        self.current_card(volume)?;
+        let mut matches = self
+            .photo_counts
+            .iter()
+            .filter(|s| s.volume == volume as i32);
+        let value = matches.next()?.images?;
+        matches.next().is_none().then_some(value)
+    }
+
+    pub fn photo_capacity(&self) -> u32 {
+        self.o
+            .storage
+            .as_ref()
+            .and_then(|s| pb::Volume::try_from(s.volume).ok())
+            .and_then(|v| self.remaining_photos(v))
+            .unwrap_or(self.o.photos_left)
+    }
+
+    /// Per-volume estimates, including an explicit zero. Never infer the
+    /// selected storage from the order of the returned entries.
+    pub fn remaining_video(&self, volume: pb::Volume) -> Option<u32> {
+        self.capacity_profile(false)?;
+        self.current_card(volume)?;
         let mut matches = self
             .video_times
             .iter()
@@ -1744,6 +1774,7 @@ impl W {
         self.st.vals = None;
         self.st.lapse = None;
         self.st.video_times.clear();
+        self.st.photo_counts.clear();
         let mut read = || {
             use pb::Setting::*;
             let mut keys = vec![
@@ -1809,7 +1840,13 @@ impl W {
         }
     }
 
-    /// The current mode's params: every key its settings use, and the remaining time.
+    const PHOTO_SIZE_KEYS: [pb::Param; 3] = [
+        pb::Param::PhotoResolution,
+        pb::Param::Format,
+        pb::Param::PhotoHdr,
+    ];
+
+    /// The current mode's parameters and remaining capacity.
     fn values(&mut self, c: &Camera) -> link::Result<()> {
         let s = &mut self.st;
         let (Some(m), Some(cf)) = (&s.mode, &s.conf) else {
@@ -1880,9 +1917,23 @@ impl W {
                 }
             }
         }
-        let response = if let Some(profile) = s.volume_profile() {
+        let response = if let Some(profile) = s.capacity_profile(false) {
             let (r, times) = link::x6::profile_video_params(c, &ts, profile)?;
             s.video_times = times;
+            r
+        } else if let Some(profile) = s.capacity_profile(true) {
+            for k in Self::PHOTO_SIZE_KEYS {
+                if !ts.contains(&k) {
+                    ts.push(k);
+                }
+            }
+            let (r, counts) = link::x6::photo_params(c, &ts, profile)?;
+            if Self::PHOTO_SIZE_KEYS
+                .iter()
+                .all(|k| r.keys.contains(&(*k as i32)))
+            {
+                s.photo_counts = counts;
+            }
             r
         } else {
             c.params(&ts, fm).wait()?
@@ -1924,13 +1975,21 @@ impl W {
         use pb::Setting::*;
         let mut ts = vec![Battery, Storage, VideoLeft, PhotosLeft, Temp];
         if c.is_x6() {
-            ts.push(Storages);
+            ts.extend([Storages, PhotoMode, VideoMode, Lens]);
             self.st.video_times.clear();
+            self.st.photo_counts.clear();
         }
+        let mut same_profile = false;
         if let Ok(o) = c.settings(&ts).wait() {
             let x = &mut self.st.o;
+            same_profile =
+                (o.photo_mode, o.video_mode, o.lens) == (x.photo_mode, x.video_mode, x.lens);
             x.battery = o.battery.or(x.battery.take());
-            x.storage = o.storage.or(x.storage.take());
+            x.storage = if c.is_x6() {
+                o.storage
+            } else {
+                o.storage.or(x.storage.take())
+            };
             if c.is_x6() {
                 x.storages = o.storages;
             }
@@ -1943,7 +2002,8 @@ impl W {
         // Refresh only estimates, never silently combine a changed rate or
         // color profile with the previous settings snapshot.
         let s = &mut self.st;
-        if let Some(profile) = s.volume_profile()
+        if same_profile
+            && let Some(profile) = s.capacity_profile(false)
             && s.mode == s.vals
             && let Ok((reply, times)) = link::x6::profile_video_params(
                 &c,
@@ -1961,6 +2021,19 @@ impl W {
         {
             s.video_times = times;
             s.po.time_left = p.time_left;
+        }
+        if same_profile
+            && let Some(profile) = s.capacity_profile(true)
+            && s.mode == s.vals
+            && let Ok((reply, counts)) = link::x6::photo_params(&c, &Self::PHOTO_SIZE_KEYS, profile)
+            && Self::PHOTO_SIZE_KEYS
+                .iter()
+                .all(|k| reply.keys.contains(&(*k as i32)))
+            && let Some(p) = reply.params
+            && (p.photo_resolution, p.format, p.photo_hdr)
+                == (s.po.photo_resolution, s.po.format, s.po.photo_hdr)
+        {
+            s.photo_counts = counts;
         }
         // a failed load tried again at most once a minute (a /CONF that did not parse not fetched again)
         let m = self.st.mode.as_deref();

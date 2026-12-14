@@ -20,7 +20,7 @@ STOP_RECORDING|StopRecording|StopRecordingReply|capture|Use the matching record 
 WRITE_SETTINGS|WriteSettings|WriteSettingsReply|mode|Only verified submodes on keys 40 and 41. Read both keys and lens 82 again.
 READ_SETTINGS|ReadSettings|ReadSettingsReply|read|Check echoed keys. Model 48 and firmware 30 identify the responding unit.
 WRITE_PARAMS|WriteParams|WriteParamsReply|profile|Use the active profile and the smallest valid key set. Read 10 again and verify dependent fields.
-READ_PARAMS|ReadParams|ReadParamsReply|read|Inspect reported keys. For standard Video and FreeFrame decode the same body as VideoTimesReply too.
+READ_PARAMS|ReadParams|ReadParamsReply|read|Inspect reported keys. Check the active mode before interpreting 99. Use VideoTimesReply for standard Video or FreeFrame and PhotoCountsReply for Single or Interval photos.
 READ_EXTRA|ReadExtra|bytes|read|Raw trailer data. Verify kind and bounds before decoding thumbnails or marks.
 DELETE_FILES|DeleteFiles|DeleteFilesReply|excluded|Outside the X6 USB implementation. No write example.
 LIST_FILES|ListFiles|ListFilesReply|read|Page by returned count. Stop at total or an empty page. Deduplicate by volume and path.
@@ -75,6 +75,8 @@ horizon-off|WRITE_PARAMS|keys: 70 params { horizon: 0 } profile: 7
 eis-off|WRITE_PARAMS|keys: 42 params { dark_eis: false } profile: 7
 panoramic-4k30|WRITE_PARAMS|keys: 31 params { resolution: 0 } profile: 7
 loop-3-min|WRITE_PARAMS|keys: 29 params { duration: 180 } profile: 17
+single-photo-capacity|READ_PARAMS|keys: 40 keys: 41 keys: 99 keys: 25 keys: 77 keys: 26 profile: 6
+interval-photo-capacity|READ_PARAMS|keys: 40 keys: 41 keys: 99 keys: 25 keys: 77 keys: 26 profile: 3
 single-photo-state|READ_PARAMS|keys: 25 keys: 26 keys: 40 keys: 77 profile: 6
 single-timer-off|WRITE_PARAMS|keys: 26 params {} profile: 6
 single-timer-five|WRITE_PARAMS|keys: 26 params { timer: 5 } profile: 6

@@ -255,7 +255,11 @@ Clock comparisons alone cannot establish the exact exposure instant.
 
 ## Remaining capacity in MCP
 
-Use `capture_status.remaining_photos` for image count. In a photo mode
+Use `capture_status.remaining_photos` for the selected storage and
+`remaining_photos_by_volume.internal` or `.sd` for individual X6 Single
+Photo and Interval Photo estimates. An unavailable per-volume count is
+null. The general counter can report zero while thousands of photos fit.
+In a photo mode
 parameter 41 may count images and does not contribute to
 `remaining_video_s`. On X6 standard Video and FreeFrame, the selected volume's
 field 99 estimate takes precedence over the general video estimate.
@@ -263,6 +267,41 @@ Read `remaining_video_s_by_volume.sd` and `.internal` independently.
 A zero is a reported value. Null means there is no verified estimate
 for that volume and mode. Do not add the estimates together or infer
 which volume is selected from their order.
+
+### Confirm units before decoding field 99
+
+First read settings 40, 41 and 82 to identify the active photo mode,
+video mode and lens. Require the other mode to be inactive (100). Query
+only the matching photography profile. The same field 99 wire layout
+carries different units. In active Single or Interval Photo, decode the
+reply as both ReadParamsReply and PhotoCountsReply. In standard Video
+or FreeFrame use VideoTimesReply instead. A key echo alone cannot tell
+you the units. Discard estimates on a mode, lens, resolution, photo
+format, HDR or storage change and refresh the settings together.
+
+The X6 returned 14,122 in the SD entry when queried for **inactive**
+photo profiles 6 and 3 while recording mode was Front FreeFrame 6K25.
+That matched the active video time in seconds. Switching modes before
+reading produced these image counts on 2026-12-13. All used PureShot
+with photo HDR off. Counts are camera estimates for the space available
+on that date.
+
+| Active mode | Resolution ID | Internal images | SD images |
+|---|---:|---:|---:|
+| Front or Rear Single Photo | 26 | 6451 | 34148 |
+| 360 Single Photo | 25 | 1142 | 6042 |
+| 360 Interval Photo | 25 | 1142 | 6042 |
+| 360 Interval Photo | 27 | 5115 | 27075 |
+
+The capture worker agreed on initial load and periodic refresh in all
+five cases. Returning to 25 restored 1142 and 6042. The general photo
+counter remained zero. No shutter was triggered in these capacity tests.
+To repeat the read-only worker check with space on both volumes and the
+camera already in the desired mode, run the following.
+
+```sh
+X6_PHOTO_COUNTS=1 tools/camera-test --offline -p cam --lib real_x6_volume_times -- --nocapture
+```
 
 ## 360 interval photos
 

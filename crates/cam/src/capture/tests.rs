@@ -1709,6 +1709,27 @@ fn x6_per_volume_counts_require_current_media() {
     s.o.storages.pop();
     s.video_times.clear();
     assert_eq!(s.video_seconds(), 121);
+    s.photo_counts = vec![pb::photo_counts_reply::Estimate {
+        volume: Sd as i32,
+        images: Some(34148),
+    }];
+    assert_eq!(s.remaining_photos(Sd), None);
+    s.mode = Some("PHOTO_SINGLE".into());
+    s.vals = s.mode.clone();
+    assert_eq!(s.remaining_photos(Sd), None);
+    s.o.video_mode = pb::VideoMode::VideoNone as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoSingle as i32;
+    assert_eq!(s.photo_capacity(), 34148);
+    assert_eq!(s.remaining_photos(Internal), None);
+    assert_eq!(s.video_seconds(), 121);
+    s.photo_counts[0].images = Some(0);
+    assert_eq!(s.remaining_photos(Sd), Some(0));
+    s.photo_counts.push(s.photo_counts[0]);
+    assert_eq!(s.remaining_photos(Sd), None);
+    s.o.video_mode = pb::VideoMode::VideoSuper as i32;
+    s.o.photo_mode = pb::PhotoMode::PhotoNone as i32;
+    s.mode = Some("VIDEO_SUPER".into());
+    s.vals = s.mode.clone();
     s.video_times = vec![
         Estimate {
             volume: 2,
@@ -1721,7 +1742,8 @@ fn x6_per_volume_counts_require_current_media() {
 
 #[test]
 fn real_x6_volume_times() {
-    if std::env::var("X6_VOLUME_TIMES").as_deref() != Ok("1") {
+    let photo = std::env::var("X6_PHOTO_COUNTS").as_deref() == Ok("1");
+    if !photo && std::env::var("X6_VOLUME_TIMES").as_deref() != Ok("1") {
         return;
     }
     let (c, _events) = Camera::x6_usb().wait().unwrap();
@@ -1747,7 +1769,14 @@ fn real_x6_volume_times() {
             s.video_times, s.po.time_left
         );
         for v in [pb::Volume::Internal, pb::Volume::Sd] {
-            assert!(s.remaining_video(v).is_some_and(|t| t > 0));
+            if photo {
+                eprintln!("photo estimate {v:?} {:?}", s.remaining_photos(v));
+                assert!(s.remaining_photos(v).is_some_and(|t| t > 0));
+                assert_eq!(s.remaining_video(v), None);
+            } else {
+                assert!(s.remaining_video(v).is_some_and(|t| t > 0));
+                assert_eq!(s.remaining_photos(v), None);
+            }
         }
     }
     c.close().wait().unwrap();

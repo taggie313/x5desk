@@ -168,6 +168,11 @@ async fn capture() {
         json!({ "internal": null, "sd": null })
     );
     assert!(st["remaining_video_s"].is_u64());
+    assert_eq!(
+        st["remaining_photos_by_volume"],
+        json!({"internal": null, "sd": null})
+    );
+    assert!(st["remaining_photos"].is_u64());
     let mode = |n: &str| {
         (st["modes"].as_array().unwrap().iter())
             .find(|x| x["name"] == n)

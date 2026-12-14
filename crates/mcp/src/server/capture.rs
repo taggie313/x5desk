@@ -446,7 +446,11 @@ impl Conn {
             "battery_percent": b.map(|b| cc::level(b).0),
             "charging": b.map(|b| cc::level(b).1),
             "storage_free_bytes": i.storage.as_ref().map(|s| s.free),
-            "remaining_photos": st.o.photos_left,
+            "remaining_photos": st.photo_capacity(),
+            "remaining_photos_by_volume": {
+                "internal": st.remaining_photos(pb::Volume::Internal),
+                "sd": st.remaining_photos(pb::Volume::Sd),
+            },
             "remaining_video_s": st.video_seconds(),
             "remaining_video_s_by_volume": {
                 "internal": st.remaining_video(pb::Volume::Internal),

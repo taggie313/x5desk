@@ -155,6 +155,19 @@ message VideoTimesReply {
   Times times = 2;
 }
 
+// Same wire layout as VideoTimesReply. Only use with the active photo
+// profile. An inactive photo query during video can return seconds.
+message PhotoCountsReply {
+  message Counts {
+    repeated Estimate entries = 99;
+  }
+  message Estimate {
+    optional uint32 images = 1;
+    int32 volume = 2;
+  }
+  Counts counts = 2;
+}
+
 message WriteParams {
   repeated Param keys = 1 [packed = false];
   Params params       = 2;

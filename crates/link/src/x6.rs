@@ -39,17 +39,7 @@ pub fn profile_video_params(
     if !c.is_x6() || !matches!(profile, pb::Profile::VideoNormal | pb::Profile::VideoSuper) {
         return Err(Error::Desync);
     }
-    let mut keys: Vec<_> = keys.iter().map(|k| *k as i32).collect();
-    if !keys.contains(&(pb::Param::VolumeTimes as i32)) {
-        keys.push(pb::Param::VolumeTimes as i32);
-    }
-    let q = pb::ReadParams {
-        keys,
-        profile: profile as i32,
-    };
-    let b = c
-        .raw(crate::code::READ_PARAMS, q.encode_to_vec(), crate::T)
-        .wait()?;
+    let b = capacity_read(c, keys, profile)?;
     let r = pb::ReadParamsReply::decode(&b[..])?;
     // A missing extension should not make the rest of the controls unavailable.
     let times = pb::VideoTimesReply::decode(&b[..])
@@ -61,6 +51,46 @@ pub fn profile_video_params(
         return Ok((r, Vec::new()));
     }
     Ok((r, times))
+}
+
+/// Only call for an active Single or Interval Photo profile.
+pub fn photo_params(
+    c: &Camera,
+    keys: &[pb::Param],
+    profile: pb::Profile,
+) -> Result<(pb::ReadParamsReply, Vec<pb::photo_counts_reply::Estimate>)> {
+    use prost::Message;
+    if !c.is_x6()
+        || !matches!(
+            profile,
+            pb::Profile::PhotoSingle | pb::Profile::PhotoInterval
+        )
+    {
+        return Err(Error::Desync);
+    }
+    let b = capacity_read(c, keys, profile)?;
+    let r = pb::ReadParamsReply::decode(&b[..])?;
+    let counts = pb::PhotoCountsReply::decode(&b[..])
+        .ok()
+        .and_then(|x| x.counts)
+        .filter(|_| r.keys.contains(&(pb::Param::VolumeTimes as i32)))
+        .map(|x| x.entries)
+        .unwrap_or_default();
+    Ok((r, counts))
+}
+
+fn capacity_read(c: &Camera, keys: &[pb::Param], profile: pb::Profile) -> Result<Vec<u8>> {
+    use prost::Message;
+    let mut keys: Vec<_> = keys.iter().map(|k| *k as i32).collect();
+    if !keys.contains(&(pb::Param::VolumeTimes as i32)) {
+        keys.push(pb::Param::VolumeTimes as i32);
+    }
+    let q = pb::ReadParams {
+        keys,
+        profile: profile as i32,
+    };
+    c.raw(crate::code::READ_PARAMS, q.encode_to_vec(), crate::T)
+        .wait()
 }
 
 pub struct Session {

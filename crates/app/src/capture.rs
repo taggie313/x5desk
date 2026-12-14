@@ -1577,22 +1577,27 @@ impl Capture {
                 Shot::Photo(_) => !s.sensor_controls() || (s.cap == 0 && !low),
                 _ => run || !low,
             };
+        let photo = conf::photo(m);
         let estimates = [
             (pb::Volume::Internal, "Internal"),
             (pb::Volume::Sd, "SD card"),
         ]
         .into_iter()
-        .filter_map(|(volume, label)| s.remaining_video(volume).map(|secs| (label, secs)))
+        .filter_map(|(volume, label)| {
+            let estimate = if photo {
+                s.remaining_photos(volume)
+            } else {
+                s.remaining_video(volume)
+            };
+            estimate.map(|value| (label, value))
+        })
         .collect::<Vec<_>>();
         // Field 41 can still refer to the previous rate after a mode change.
-        let left = (
-            s.o.photos_left,
-            if estimates.is_empty() {
-                s.video_seconds()
-            } else {
-                0
-            },
-        );
+        let left = if estimates.is_empty() {
+            (s.photo_capacity(), s.video_seconds())
+        } else {
+            (0, 0)
+        };
         let t = (self.timer).map(|t| {
             t.saturating_duration_since(Instant::now())
                 .as_secs_f64()
@@ -1649,15 +1654,26 @@ impl Capture {
         });
         if !estimates.is_empty() {
             ui.horizontal_wrapped(|ui| {
-                viewer::text(ui, "Recording time left", 12., SECOND);
-                for (label, seconds) in estimates {
-                    let duration = if seconds > 0 && seconds < 60 {
+                viewer::text(
+                    ui,
+                    if photo {
+                        "Photos left"
+                    } else {
+                        "Recording time left"
+                    },
+                    12.,
+                    SECOND,
+                );
+                for (label, value) in estimates {
+                    let display = if photo {
+                        value.to_string()
+                    } else if value > 0 && value < 60 {
                         "<1 min".to_string()
                     } else {
-                        hm(seconds)
+                        hm(value)
                     };
                     ui.label(
-                        egui::RichText::new(format!("{} {}", crate::l10n::t(label), duration))
+                        egui::RichText::new(format!("{} {}", crate::l10n::t(label), display))
                             .size(12.),
                     );
                 }
