@@ -847,7 +847,8 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
         }
         if let Some(expected) = &matched {
             check(
-                matches!(action, "record" | "photo") && manual_pair(c, &o, wb)? == *expected,
+                matches!(action, "record" | "photo" | "preview")
+                    && manual_pair(c, &o, wb)? == *expected,
                 "manual profile changed",
             )?;
             armed.push(' ');

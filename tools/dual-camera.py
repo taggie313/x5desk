@@ -1,6 +1,7 @@
 """Schedule two USB hosts using monotonic clock offsets. No camera clock writes."""
 import argparse
 import csv
+from contextlib import redirect_stdout
 from pathlib import Path
 import concurrent.futures
 from fractions import Fraction
@@ -508,6 +509,8 @@ def main():
     parser.add_argument("--seconds", type=int, help="Recording command interval in whole seconds (7–60, default 7)")
     parser.add_argument("--highlight-at", type=int, metavar="SECOND",
                         help="Request one saved bookmark this many seconds after each start command")
+    parser.add_argument("--require-light", action="store_true",
+                        help="Preview first and cancel recording unless both hosts report variation")
     parser.add_argument("--light", action="store_true",
                         help="Check preview brightness with ffmpeg on each worker host")
     parser.add_argument("--match-manual", action="store_true",
@@ -530,6 +533,7 @@ def main():
             args.seconds = 7
         if args.action != "record" or not 4 <= args.highlight_at <= args.seconds - 3:
             parser.error("highlight needs record, at least 4 seconds after start and 3 before stop")
+    spacing = None
     suffix, armed = "", "ARMED"
     if args.light:
         if args.action != "preview":
@@ -558,6 +562,22 @@ def main():
         parser.error("delay exceeds one second")
     if args.action == "check" and args.x5_delay_us:
         parser.error("check does not schedule a capture")
+    profiles = None
+    if args.require_light:
+        if args.action != "record":
+            parser.error("--require-light requires record")
+        preview = argparse.Namespace(**vars(args))
+        preview.action = "preview"
+        preview.light = True
+        preview.frame_map = None
+        preview.x5_delay_us = 0
+        # Keep the recorded log replayable with only one pair of deadlines.
+        with redirect_stdout(sys.stderr):
+            profiles = run_workers(preview, "", "ARMED light", verify_light=True)
+    run_workers(args, suffix, armed, profiles=profiles, spacing=spacing)
+
+
+def run_workers(args, suffix, armed, *, profiles=None, verify_light=False, spacing=None):
     processes = {}
     checked = committed = False
     pool = concurrent.futures.ThreadPoolExecutor(2)
@@ -589,6 +609,11 @@ def main():
             armed += " " + manual
             if manual.split()[0].endswith("/40000"):
                 print("WARNING X6 recorded about 1/30 at 1/25 on both lenses in 4K25. Try 1/50.", flush=True)
+        current = [row[0].split(" files=", 1)[0] for row in results]
+        if args.match_manual:
+            current.append(manual)
+        if profiles is not None and current != profiles:
+            raise RuntimeError("Profile changed after preview. Recording cancelled.")
         if args.action == "check":
             for model, (ready, rtt, _) in zip(processes, results):
                 print(model, ready, "min_rtt_us", rtt, flush=True)
@@ -653,12 +678,17 @@ def main():
         if failed:
             raise SystemExit("Incomplete pair. Check both cameras before another take.")
         if args.light:
+            unsuitable = []
             for model, out in zip(processes, outputs):
                 status = re.findall(r"^LIGHT .* status=(flat|dark|variation)$", out, re.M)
                 if len(status) != 1:
                     raise RuntimeError(f"{model} preview brightness unverified.")
                 if status != ["variation"]:
+                    unsuitable.append(model)
                     print(f"WARNING {model} preview is {status[0]}. Inspect lighting and exposure.")
+            if verify_light and unsuitable:
+                raise RuntimeError(f"Recording cancelled after preview on {', '.join(unsuitable)}.")
+            return current
         if args.action == "interval":
             matches = interval_pairs(outputs)
             print("INTERVAL", json.dumps(matches, sort_keys=True))

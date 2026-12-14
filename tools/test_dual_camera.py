@@ -404,6 +404,54 @@ for line in sys.stdin:
                 tool["main"]()
         self.assertEqual(sent, [])
 
+    def test_require_light(self):
+        class Worker:
+            def __init__(self, result):
+                self.stdout = io.StringIO(result)
+                self.stdin = io.StringIO()
+                self.sent = []
+
+            def wait(self, timeout=None):
+                return 0
+
+        for status, changed, err in [
+            ("dark", False, "cancelled after preview"),
+            ("flat", False, "cancelled after preview"),
+            ("unknown", False, "brightness unverified"),
+            ("variation", True, "Profile changed"),
+            ("variation", False, None),
+        ]:
+            with self.subTest(status=status, changed=changed):
+                workers = [Worker(f"ARMED light\nLIGHT frames=150 status={v}\n")
+                           for v in ("variation", status)]
+                shots = [Worker("ARMED seconds=12\n" + clip(1000)) for _ in range(2)]
+                def prepare(item):
+                    res = 418 if changed and item[1] in shots else 167
+                    return f"READY {item[0]} res={res} files=20", 1, 0
+
+                argv = ["dual-camera.py", "record", "--require-light", "--seconds", "12",
+                        "--x5", "a", "--x6", "b"]
+                with patch.dict(tool["main"].__globals__, prepare=prepare,
+                                send=lambda w, msg: w.sent.append(msg)), \
+                     patch("sys.argv", argv), patch("builtins.print"), \
+                     patch("subprocess.Popen", side_effect=workers + shots) as start:
+                    if err:
+                        with self.assertRaisesRegex(SystemExit, err):
+                            tool["main"]()
+                    else:
+                        tool["main"]()
+                    self.assertEqual(start.call_count, 2 if status != "variation" else 4)
+                    for i, w in enumerate(workers):
+                        self.assertIn("--light", start.call_args_list[i].args[0])
+                        self.assertTrue(w.sent[0].startswith("preview "))
+                        self.assertEqual(w.sent[1:], ["go"])
+                    for w in shots:
+                        if err:
+                            self.assertEqual(w.sent, [])
+                        else:
+                            self.assertTrue(w.sent[0].startswith("record "))
+                            self.assertEqual(w.sent[1:], ["go"])
+
     def record_pair(self, first, second, seconds, success, highlight=None, manual=False, lapse=False):
         class Worker:
             def __init__(self, response):

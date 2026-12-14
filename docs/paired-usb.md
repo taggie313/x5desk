@@ -78,6 +78,16 @@ heuristics for inspecting exposure before a take. They do not change
 settings or prevent a later recording. Variation alone cannot prove
 that an image is usable.
 
+For an unattended take, add `--require-light` to `record`. The coordinator
+first runs a separate paired preview and sends its diagnostics to stderr.
+Keep stdout separate for replay. A missing result, flat image or dark
+image on either host cancels the take. If both report variation, the
+coordinator reconnects, compares the reported video profiles and schedules
+fresh deadlines. Use `--match-manual` or `--match-wb` to compare those
+settings across the two sessions too. Rebuild both workers for manual
+preview checks. Lighting and automatic exposure can still change between
+preview and capture. Omit the flag for intentionally dark scenes.
+
 In a dim scene with the original automatic profiles restored, the
 check flagged 175 of 175 X5 frames and 173 of 173 X6 frames as dark.
 The X5 had a small bright region peaking at 165 even though the mean
