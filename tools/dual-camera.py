@@ -344,9 +344,13 @@ def cue_main(argv):
     parser.add_argument("--check-frames", nargs=2, type=int, metavar=("X5", "X6"),
                         help="Check the first frames showing a second, later shared event")
     parser.add_argument("--frame-map", type=Path, required=True, metavar="CSV")
-    args = parser.parse_args(argv)
+    args = original_options(parser, argv)
     try:
-        plan, estimate = cue_plan(args.log.read_text(encoding="utf-8"), args.frames)
+        log = args.log.read_text(encoding="utf-8")
+        plan, estimate = cue_plan(log, args.frames)
+        if args.originals:
+            verify_originals(log, args.originals, args.inspector)
+            print("ORIGINALS metadata_matched=true")
         if args.check_frames is not None:
             comparison = check_second_cue(plan, args.frames, args.check_frames)
             print("CUE_CHECK", json.dumps(comparison, sort_keys=True))
@@ -480,14 +484,55 @@ def replay(log):
                 bookmarks=bookmark_pairs(plan, pair, markers))
 
 
+def original_options(parser, argv):
+    parser.add_argument("--originals", type=Path, nargs=2, metavar=("X5", "X6"),
+                        help="Require matching original media before writing results")
+    parser.add_argument("--inspector", type=Path, help="Path to local dual_usb executable")
+    args = parser.parse_args(argv)
+    if args.inspector and not args.originals:
+        parser.error("--inspector requires --originals")
+    if args.inspector is None:
+        args.inspector = Path("target/debug/examples/dual_usb")
+    return args
+
+
+def verify_originals(log, paths, inspector):
+    """Compare local metadata with both worker reports after validating the log."""
+    outputs = re.split(r"^x[56] TIMING ", log, flags=re.M)[1:]
+    if len(outputs) != 2 or len(paths) != 2:
+        raise ValueError("Expected two original files and two worker reports.")
+    for model, path, text, marks in zip(("x5", "x6"), paths, outputs, verified_markers(outputs)):
+        if not path.is_file():
+            raise ValueError(f"{model} original missing.")
+        info = subprocess.run([str(inspector.resolve()), "inspect", str(path)], text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if info.returncode:
+            raise ValueError(f"{model} could not inspect original. Check worker version and file.")
+        expected = [f"ORIGINAL {model} bytes={path.stat().st_size}"]
+        expected.extend(line for line in text.splitlines() if line.startswith("TRACK "))
+        expected.extend(line for line in text.splitlines() if line.startswith("CADENCE "))
+        sizes = re.findall(r"^MEASURE bytes=(\d+) ", text, re.M)
+        if sizes and sizes != [str(path.stat().st_size)]:
+            raise ValueError(f"{model} original size differs from log.")
+        lines = info.stdout.splitlines()
+        if [line for line in lines if not line.startswith("MARK ")] != expected:
+            raise ValueError(f"{model} original camera, tracks or first frame differ from log.")
+        if marks and [line for line in lines if line.startswith("MARK ")] != [f"MARK {v}" for v in marks]:
+            raise ValueError(f"{model} original bookmark differs from log.")
+
+
 def replay_main(argv):
     parser = argparse.ArgumentParser(prog=f"{Path(sys.argv[0]).name} replay",
                                      description="Rebuild a measured recording's timing JSON offline.")
     parser.add_argument("log", type=Path)
     parser.add_argument("--frame-map", type=Path, metavar="CSV", help="New file for matched frames")
-    args = parser.parse_args(argv)
+    args = original_options(parser, argv)
     try:
-        report = replay(args.log.read_text(encoding="utf-8"))
+        log = args.log.read_text(encoding="utf-8")
+        report = replay(log)
+        if args.originals:
+            verify_originals(log, args.originals, args.inspector)
+            report["original_metadata_matched"] = True
         if args.frame_map:
             report["pairs"] = write_frame_map(args.frame_map, report["frames"], report["estimate"])
     except (OSError, ValueError) as error:

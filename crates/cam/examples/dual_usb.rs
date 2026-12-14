@@ -1273,17 +1273,7 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
                 let size = path.metadata()?.len();
                 let mp = media::mp4::Mp4::open(&path)?;
                 let rate = mp.video_mbps().ok_or("missing video rate")?;
-                for t in mp.tracks.iter().filter(|t| &t.handler == b"vide") {
-                    check(t.secs() > 0. && !t.samples.is_empty(), "empty track")?;
-
-                    println!(
-                        "TRACK {}x{} frames={} secs={:.6}",
-                        t.width,
-                        t.height,
-                        t.samples.len(),
-                        t.secs()
-                    );
-                }
+                print_tracks(&mp)?;
                 let tr = media::insv::Trailer::open(&path)?;
                 check(
                     tr.meta.first_frame == m.first_frame && rate > 0.,
@@ -1356,7 +1346,53 @@ fn run(c: &Camera, rx: &std::sync::mpsc::Receiver<link::Event>, paced: bool) -> 
     check(!paced, "series cancelled")
 }
 
+fn print_tracks(mp: &media::mp4::Mp4) -> Result<()> {
+    for t in mp.tracks.iter().filter(|t| &t.handler == b"vide") {
+        check(t.secs() > 0. && !t.samples.is_empty(), "empty track")?;
+
+        println!(
+            "TRACK {}x{} frames={} secs={:.6}",
+            t.width,
+            t.height,
+            t.samples.len(),
+            t.secs()
+        );
+    }
+    Ok(())
+}
+
+// Replay verification reads the local file only. Keep serials and paths out
+// of the response, including when the extension differs from the container.
+fn inspect_original() -> Result<()> {
+    let mut args = std::env::args_os().skip(2);
+    let path = std::path::PathBuf::from(args.next().ok_or("expected original")?);
+    check(args.next().is_none() && path.is_file(), "expected one file")?;
+    let tr = media::insv::Trailer::open(&path)?;
+    let model = match tr.meta.camera.as_str() {
+        "Insta360 X5" => "x5",
+        "Insta360 X6" => "x6",
+        _ => return Err("unknown camera".into()),
+    };
+    let mp = media::mp4::Mp4::open(&path)?;
+    let (scale, ticks, count) = cadence(&mp.tracks, mp.timescale).ok_or("invalid track timing")?;
+    let first = tr.meta.first_frame;
+    check(first > 0, "missing first frame")?;
+    println!("ORIGINAL {model} bytes={}", path.metadata()?.len());
+    print_tracks(&mp)?;
+    println!("CADENCE scale={scale} ticks={ticks} count={count} first_us={first}");
+    let mut data = vec![];
+    if tr.get(media::insv::HIGHLIGHT, &mut data)? {
+        for stamp in media::insv::marks(&data) {
+            println!("MARK {}", stamp.checked_sub(first).ok_or("invalid mark")?);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("inspect")) {
+        return inspect_original();
+    }
     let (c, rx) = match std::env::args().nth(1).as_deref() {
         Some("x5") => Camera::usb(),
         Some("x6") => Camera::x6_usb(),

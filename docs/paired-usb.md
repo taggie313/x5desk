@@ -527,6 +527,25 @@ appear. Legacy MARKS diagnostic lines lack that flag and are omitted.
 An incomplete take, poor clock, mixed runs or inconsistent track lengths
 prevent CSV creation. An existing destination is never replaced.
 
+To check the source files before creating a CSV, add the two local
+originals in camera order to either `replay` or `cue`:
+
+```sh
+python3 tools/dual-camera.py replay take.log --originals X5.insv X6.mp4 --frame-map verified.csv
+```
+
+Build the current dual_usb example first or specify its local path with
+`--inspector`. Its `inspect` command opens no USB session. It compares
+camera model, video tracks, dimensions, frame counts, timing and field
+24 against the log. It also checks file size when logged and any verified
+bookmark offsets. A match checks metadata only. It cannot establish
+byte identity, an optical sync point or picture quality. Keep paths out
+of shared logs. The JSON includes `original_metadata_matched` only after
+both files pass.
+
+On takes 12 and 13 all four local originals matched. Substituting the
+X6 original from take 12 into take 13 prevented frame map creation.
+
 The private kit includes the timing lines from take 29 in
 `Minute-example.txt`. Using that file in the extracted directory with
 `python3 dual-camera.py replay Minute-example.txt` should return a

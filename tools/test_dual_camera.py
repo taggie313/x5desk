@@ -3,6 +3,7 @@ from pathlib import Path
 import io
 from fractions import Fraction
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +28,28 @@ class Replay(unittest.TestCase):
         "HIGHLIGHT verified_in_file=true\n"
         "CADENCE scale=25 ticks=1 count=60 first_us=100\n"
         for model in ("x5", "x6")))
+
+    def test_original_check(self):
+        from subprocess import CompletedProcess
+        check = tool["verify_originals"]
+        def run(model, stamp=100, mark=1000000):
+            return CompletedProcess([], 0, (
+                f"ORIGINAL {model} bytes=0\nTRACK 3840x3840 frames=60 secs=2.400000\n"
+                f"CADENCE scale=25 ticks=1 count=60 first_us={stamp}\nMARK {mark}\n"))
+
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / n for n in ("one", "two")]
+            for p in paths:
+                p.touch()
+            worker = Path("local-worker")
+            with patch("subprocess.run", side_effect=[run("x5"), run("x6")]):
+                check(self.LOG, paths, worker)
+            for bad in [run("x5"), run("x6", stamp=99), run("x6", mark=999999),
+                        CompletedProcess([], 1)]:
+                with patch("subprocess.run", side_effect=[run("x5"), bad]), self.assertRaises(ValueError):
+                    check(self.LOG, paths, worker)
+            with patch("subprocess.run", return_value=run("x5")), self.assertRaisesRegex(ValueError, "size"):
+                check(self.LOG.replace("TRACK", "MEASURE bytes=88 MBps=5\nTRACK"), paths, worker)
 
     def test_recomputes_delayed_take(self):
         replay = tool["replay"]
