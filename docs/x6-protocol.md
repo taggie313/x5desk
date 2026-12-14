@@ -686,6 +686,27 @@ cargo run -p link --example x6_snapshot -- target/dolby.bin
 python3 tools/protocol-map.py path/to/schema.zip --snapshot target/normal.bin --snapshot target/dolby.bin >target/protocol.csv
 ```
 
+For the active profile use no mode flag for standard Video, or exactly
+one of `--instaframe`, `--pure` and `--freeframe`. The example requires
+the expected idle camera, confirms the active sensor, and reads resolution
+again before saving a new file. It never changes mode. Three X6 Front
+FreeFrame 6K25 captures of the parameter reply on 2026-12-13 were byte
+identical. Each contained 59 distinct parameter fields for 115 keys.
+
+There is an experimental X5 v1.14.21 option. Put `--x5` after the
+output path and before the mode flag. For example, in 360 PureVideo:
+
+```sh
+cargo run -p link --example x6_snapshot -- target/x5-pure.bin --x5 --pure
+```
+
+The X5 option requests only the eight keys tested by paired Video
+preflight. Do not send the broad X6 query to X5. An earlier snapshot
+attempt timed out and the camera disappeared from USB. The failing
+stage was not isolated. The smaller query worked during paired checks.
+The complete X5 snapshot command still needs a live test. Compare
+snapshots from the same model and query only.
+
 The CSV pairs field or enum numbers within related definitions. A matching
 number is a lead, not proof that the X6 implements the same behavior.
 The inventory includes factory identifiers for reference only. No method
