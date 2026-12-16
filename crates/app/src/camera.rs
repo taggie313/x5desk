@@ -19,6 +19,13 @@
 //! and imports through the download queue. The album shows in the Library's browser (`library::browse`), which draws
 //! it through the album's state and actions here: its items, thumbnail textures, download, delete, favorite and the
 //! confirmations.
+//!
+//! While this window hosts agents (unix), the window tells the screen what of theirs it shows: an agent's recording on
+//! the window's camera ([`Cam::agent_rec`]: Disconnect then asks first, [`Cam::disc`], and the window stops that
+//! recording before it disconnects), while the window waits to take agents over, what for ([`Cam::wait`], said in the
+//! not-connected state), an agent's delete on the camera ([`Cam::agent_del`], a chip in the header), and the card an
+//! agent's `card_open` showed in the album as the window's host says ([`Cam::agent_card`]: the Library's note while the
+//! album shows it; a card the worker shows by itself, mounted while no camera is connected, is none).
 
 use crate::{
     activity::{Act, Row, mmss, short},
@@ -76,7 +83,7 @@ impl Shelf {
         &mut self,
         ctx: &egui::Context,
         k: String,
-        t: Option<(u32, u32, Vec<u8>)>,
+        t: Option<(u32, u32, Arc<Vec<u8>>)>,
         asked: bool,
     ) {
         if t.is_some() && self.map.len() >= TEX && !asked {
@@ -311,6 +318,19 @@ pub struct Cam {
     pub import: bool,
     /// the queue's entries finished before today, as this start found them (Activity's Earlier while unchanged)
     old: HashMap<PathBuf, St>,
+    /// the window sets these: the card an agent's `card_open` showed (its host's word: the Library's note while the
+    /// album shows it), an agent's recording runs on its camera (how long since it began), what its takeover waits for
+    /// (while the camera is not connected), an agent's delete on the camera ("An agent is deleting 9 files", while
+    /// connected); Disconnect pressed while an agent records (the window asks)
+    pub agent_card: Option<PathBuf>,
+    pub agent_rec: Option<Duration>,
+    pub wait: Option<String>,
+    pub agent_del: Option<String>,
+    pub disc: bool,
+    /// the wait text as the not-connected state drew it in the last pass, the delete's as the header did (the test
+    /// hook says them)
+    pub drew_wait: Option<String>,
+    pub drew_del: Option<String>,
 }
 
 fn x6(i: &Info) -> bool {
@@ -393,7 +413,9 @@ impl Cam {
     /// saying why). `p`: the client id and the
     /// thumbnail cache ([`Prefs::thumbs`](crate::settings::Prefs::thumbs)); `disks`: where to look for mounted cards;
     /// `ble`: the Bluetooth adapter and commands to run at once (test hook); `keep`: the camera settings and the
-    /// download queue are the user's (not under the hook: neither read nor written).
+    /// download queue are the user's (not under the hook: neither read nor written); `defer`: the window takes the
+    /// agents' endpoint over first (`mcp::window`), so a camera plugged in (the simulated one too) is connected only
+    /// once that clears [`Tap::defer`](cam::camera::Tap::defer).
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         ctx: &egui::Context,
@@ -406,6 +428,7 @@ impl Cam {
         disks: Option<disk::Watch>,
         ble: (bt::Open, Vec<bt::Cmd>),
         keep: bool,
+        defer: bool,
     ) -> Cam {
         let cfg = crate::xdg("XDG_CONFIG_HOME", ".config").map(|d| d.join("x5desk"));
         let cfg = cfg.filter(|_| keep);
@@ -446,10 +469,13 @@ impl Cam {
             }),
             p.thumbs(),
             usb && !s,
+            defer,
         );
         if s {
             let _ = c.w.tx.send(Cmd::Plug(Plug::App));
-            let _ = c.w.tx.send(Cmd::Connect { clock: true });
+            if !defer {
+                let _ = c.w.tx.send(Cmd::Connect { clock: true });
+            }
         }
         if let Some(d) = disks {
             let _ = c.w.tx.send(Cmd::Watch(d));
@@ -464,7 +490,7 @@ impl Cam {
         &self.set.dest
     }
 
-    /// The camera worker's commands (the `cdrop=` hook's bus).
+    /// The camera worker's commands (the `cdrop=` hook's bus, an agents' host's).
     pub fn cmds(&self) -> mpsc::Sender<Cmd> {
         self.w.tx.clone()
     }
@@ -494,6 +520,7 @@ impl Cam {
         self.dlg = Some(rx);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with(
         ctx: &egui::Context,
         pane: Option<Pane>,
@@ -502,9 +529,12 @@ impl Cam {
         connect: Connect,
         cache: Cache,
         usb: bool,
+        defer: bool,
     ) -> Cam {
         let auto = Arc::new(AtomicBool::new(set.auto));
         let (c, tap) = (ctx.clone(), Taps::default());
+        // before the worker hears the bus
+        tap.lock().unwrap().defer = defer;
         let w = Worker::spawn(
             connect,
             q.clone(),
@@ -543,6 +573,13 @@ impl Cam {
             real: true,
             import: false,
             old: HashMap::new(),
+            agent_card: None,
+            agent_rec: None,
+            wait: None,
+            agent_del: None,
+            disc: false,
+            drew_wait: None,
+            drew_del: None,
         }
     }
 
@@ -588,7 +625,7 @@ impl Cam {
         };
         let none: Connect = Box::new(|| Err(link::Error::NoDevice).into());
         let ctx = egui::Context::default();
-        let mut c = Cam::with(&ctx, None, set, q, none, Cache::at(None), false);
+        let mut c = Cam::with(&ctx, None, set, q, none, Cache::at(None), false, false);
         let ((tx, crx), (utx, rx)) = (mpsc::channel(), mpsc::channel());
         c.w = Worker::fake(tx, rx);
         (c, utx, crx)
@@ -768,7 +805,7 @@ impl Cam {
                 }
                 Up::Thumb(k, t) => {
                     if let (Some(s), Some(p)) = (&self.sink, &t)
-                        && s.send((k.clone(), p.clone())).is_err()
+                        && s.send((k.clone(), (p.0, p.1, p.2.to_vec()))).is_err()
                     {
                         self.sink = None
                     }
@@ -799,6 +836,8 @@ impl Cam {
                     );
                     self.stats = Some(s)
                 }
+                // an agent's command's outcome: its host's
+                Up::Acted(..) => {}
             }
         }
         if let Some(r) = &self.dlg
@@ -935,7 +974,7 @@ impl Cam {
     fn head(&mut self, ui: &mut egui::Ui, cap: &mut Capture) {
         let (line, tip) = self.line();
         let i = &self.info;
-        let (on, st) = (i.conn == Conn::On, &cap.st);
+        let (on, web, st) = (i.conn == Conn::On, cap.web_ok(), &cap.st);
         let since = st.since.filter(|_| on && crate::capture::running(st.cap));
         let (state, c) = match i.conn {
             Conn::On => match since {
@@ -1043,12 +1082,20 @@ impl Cam {
                     let s: String = n.chars().take(40).collect();
                     chip(ui, Lead::No, &s, DANGER, &n)
                 }
+                // an agent's delete through this window's host (the camera's other writes wait for it)
+                if let Some(s) = &self.agent_del {
+                    let tip =
+                        "Through this window: the camera's other changes wait until it is done";
+                    chip(ui, Lead::No, s, AMBER, tip);
+                    self.drew_del = Some(s.clone())
+                }
             }
             // at the right: on this row, or right-aligned on the next one when it doesn't fit
             let items = ["Live preview", "Webcam Mode"];
+            let uvc = "The camera in Webcam Mode (UVC): its own 360° equirect or flat picture";
             let tips = [
                 "The camera in app mode (USB): its preview, stitched here",
-                "The camera in Webcam Mode (UVC): its own 360° equirect or flat picture",
+                if web { uvc } else { crate::webcam::ONLY },
             ];
             // Cancel here only over Webcam Mode: the not-connected state has its own
             let b = match i.conn {
@@ -1078,6 +1125,8 @@ impl Cam {
                 Some(cap.src as usize),
                 false,
                 &tips,
+                // Webcam Mode where it doesn't run: its tip says why, it isn't picked
+                &[true, web],
                 13.0,
             ) {
                 cap.src = [Src::Preview, Src::Webcam][k];
@@ -1095,16 +1144,21 @@ impl Cam {
                     };
                 }
             }
+            // Disconnect while an agent's recording runs on this camera: the window asks first
             if let Some(s) = b
-                && btn(ui, None, s, false, false, None, true).clicked()
+                && (btn(ui, None, s, false, false, None, true).clicked()
+                    || (s == "Disconnect" && crate::press::hit("disconnect")))
             {
-                let _ = self.w.tx.send(Cmd::Disconnect);
+                match (s, self.agent_rec) {
+                    ("Disconnect", Some(_)) => self.disc = true,
+                    _ => drop(self.w.tx.send(Cmd::Disconnect)),
+                }
             }
         });
     }
 
     /// Auto-connect's switch.
-    fn auto(&mut self, ui: &mut egui::Ui) {
+    fn auto_row(&mut self, ui: &mut egui::Ui) {
         let tip = "Connect as soon as the X5 shows up on USB in app mode";
         if viewer::row(ui, "Auto-connect", self.set.auto, tip) {
             self.set.auto = !self.set.auto;
@@ -1132,12 +1186,15 @@ impl Cam {
             (_, Some(Plug::Other)) => "Camera in another USB mode",
             _ => "No camera connected",
         });
-        let s = match (i.conn, i.plug) {
-            (Conn::Off, Some(Plug::App)) => {
+        let (s, waits) = match (i.conn, i.plug, &self.wait) {
+            // this window waits to take agents over: what for
+            (Conn::Off, _, Some(w)) => (w.clone(), true),
+            (Conn::Off, Some(Plug::App), _) => (
                 t("The X5 is on USB in app mode: connect for its live preview, modes and settings.")
-                    .into()
-            }
-            _ => status(i),
+                    .into(),
+                false,
+            ),
+            _ => (status(i), false),
         };
         let err = self
             .note
@@ -1163,12 +1220,16 @@ impl Cam {
                         tile(ui, 48.0);
                         ui.label(egui::RichText::new(title).font(semibold(20.0)).color(TEXT));
                         viewer::text(ui, &s, 13.0, SECOND);
+                        self.drew_wait = waits.then(|| s.clone());
                         if let Some((e, _)) = &err {
                             viewer::text(ui, e, 13.0, DANGER);
                         }
                         if let Some((a, main)) = act {
                             ui.add_space(4.0);
-                            if btn(ui, None, a, main, false, None, true).clicked() {
+                            // the test hook's `press=connect` presses Connect as a click on it would
+                            if btn(ui, None, a, main, false, None, true).clicked()
+                                || (a == "Connect" && crate::press::hit("connect"))
+                            {
                                 let c = match main {
                                     true => Cmd::Connect { clock: true },
                                     false => Cmd::Disconnect,
@@ -1223,7 +1284,7 @@ impl Cam {
             }
             let s = "Plug the X5 in and choose Android App on its USB menu.";
             viewer::text(ui, s, 12.0, SECOND);
-            self.auto(ui);
+            self.auto_row(ui);
         });
         let mut a = None;
         viewer::section(ui, true, |ui| {
@@ -1411,7 +1472,7 @@ impl Cam {
         });
         viewer::section(ui, true, |ui| {
             caps(ui, "Connection");
-            self.auto(ui);
+            self.auto_row(ui);
             if viewer::quiet(ui, Some(NEXT), "Bluetooth and Wi-Fi", false).clicked() {
                 self.face = Face::Link;
             }
@@ -1719,6 +1780,31 @@ impl Cam {
                 let _ = self.w.tx.send(c);
             }
         }
+    }
+}
+
+/// Copies of the worker's reports for the tests: the window's agents' host asks for its own once it has its kept files.
+#[cfg(test)]
+impl Cam {
+    /// Copies of the worker's reports from now on, its current [`Info`] and last album first (an agents' host beside
+    /// this screen).
+    pub fn tee(&self) -> Receiver<Up> {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.w.tx.send(Cmd::Tee(tx));
+        rx
+    }
+}
+
+/// What the window's agents' host on this screen's workers takes (`mcp::window`, with [`Cam::cmds`] and the tap).
+impl Cam {
+    /// The download queue, read only (what an agents' host's delete checks).
+    pub fn queue(&self) -> dl::Ro {
+        dl::Ro::new(&self.q)
+    }
+
+    /// Auto-connect as the worker reads it (an agents' host too); Auto-connect's switch sets it.
+    pub fn auto(&self) -> Arc<AtomicBool> {
+        self.auto.clone()
     }
 }
 

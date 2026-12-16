@@ -17,7 +17,7 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::RenderState};
 use media::mjpeg::{self, Mjpeg};
-// the camera's microphone comes with UVC capture, which is Linux only (`media::uvc`)
+// V4L2 and the X5's microphone through ALSA: Linux only
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 use media::{
     aacenc,
@@ -44,6 +44,10 @@ pub enum Input {
     Uvc(u32, u32),
     File(PathBuf),
 }
+
+/// [`Input::Uvc`] opens here: V4L2 (64-bit Linux). Elsewhere the screens say so and don't start it.
+pub const UVC: bool = cfg!(all(target_os = "linux", target_pointer_width = "64"));
+pub const ONLY: &str = "Linux only: Webcam Mode's UVC capture goes through V4L2.";
 
 /// A decoded picture: RGBA, size, its number, when its JPEG arrived (CLOCK_MONOTONIC ns).
 struct Dec {
@@ -736,6 +740,15 @@ impl crate::live::Source for Webcam {
     }
 }
 
+/// Whether an X5 in Webcam Mode is on the bus (V4L2: never elsewhere).
+#[cfg(test)]
+fn present() -> bool {
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    return media::uvc::Uvc::find().is_ok();
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+    false
+}
+
 /// The camera is one device: the tests that stream from it take turns.
 #[cfg(test)]
 pub static CAM: Mutex<()> = Mutex::new(());
@@ -784,6 +797,7 @@ pub(crate) mod tests {
     /// The X5 in Webcam Mode with its microphone held by another stream (skipped without it; nothing of what it shows
     /// or hears is kept): the pictures come, the sound does not. No AudioSpecificConfig (the outputs send silence), a
     /// note for the Capture screen, its report and the Live screen's name of the source.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     #[test]
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     fn mic_busy() {
@@ -819,11 +833,7 @@ pub(crate) mod tests {
     #[test]
     fn captures() {
         let d = std::env::var_os("X5_WEBCAM").map(PathBuf::from);
-        // UVC capture is Linux only: elsewhere only the captures run
-        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-        let cam = media::uvc::Uvc::find().is_ok();
-        #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
-        let cam = false;
+        let cam = present();
         if d.is_none() && !cam {
             eprintln!("X5_WEBCAM not set, no X5 in Webcam Mode: skipping");
             return;

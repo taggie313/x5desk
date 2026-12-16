@@ -20,6 +20,7 @@ fn notes() {
         wake: Box::new(|| {}),
         bad: false,
         retry: None,
+        tees: Tees::default(),
     };
     let cap = |s: C, t| {
         Note::Capture(pb::CaptureNote {
@@ -516,6 +517,7 @@ fn check_shutters(selection: &str, x6: bool) {
     assert_eq!(id.model, if x6 { "Insta360 X6" } else { "Insta360 X5" });
     let (tx, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -705,6 +707,7 @@ fn check_controls(selection: &str, x6: bool) {
     assert_eq!(id.model, if x6 { "Insta360 X6" } else { "Insta360 X5" });
     let (tx, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1379,6 +1382,7 @@ fn real_x6_color() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1454,6 +1458,7 @@ fn real_x6_video_options() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1525,6 +1530,7 @@ fn real_x6_rates_and_intervals() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1749,6 +1755,7 @@ fn real_x6_volume_times() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1792,6 +1799,7 @@ fn real_x6_exposure_controls() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -1938,6 +1946,7 @@ fn real_x6_loop_duration() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -2258,6 +2267,7 @@ fn real_x6_lens_presets() {
     let (c, _events) = Camera::x6_usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
@@ -2946,4 +2956,69 @@ fn photo_capacity_is_never_video_seconds() {
     assert_eq!(st.video_seconds(), 45);
     st.vals = st.mode.clone();
     assert_eq!(st.video_seconds(), 58502);
+}
+
+/// Another host following the session: `Follow` with the session the worker has keeps its state and reads nothing,
+/// while `Cam` with it still reads it anew (the app's screen and cam's tests resend it to reload); `Follow` with
+/// another session is `Cam`. A report goes out after each.
+#[test]
+fn follow() {
+    let f = fake();
+    let (w, c, _sim) = rig(&f);
+    let (st, _) = run(&w, &f, Cmd::Note(Note::Temp(Default::default())), &[]);
+    assert_eq!(st.notes, 1);
+    let reads = [code::READ_SETTINGS, code::CAPTURE_STATUS, code::READ_PARAMS];
+    let n = f.lock().unwrap().log.len();
+    w.tx.send(Cmd::Follow(1, Some(c.clone()))).unwrap();
+    let (sid, st) = w.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!((sid, st.notes, st.on), (1, 1, true), "kept");
+    assert!(f.lock().unwrap().log[n..].is_empty(), "nothing read");
+    let (st, l) = run(&w, &f, Cmd::Cam(1, Some(c.clone())), &reads);
+    assert!(
+        st.notes == 0 && st.on && st.mode.is_some() && !l.is_empty(),
+        "read anew"
+    );
+    let n = f.lock().unwrap().log.len();
+    w.tx.send(Cmd::Follow(2, Some(c.clone()))).unwrap();
+    let (sid, st) = w.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(sid == 2 && st.mode.is_some(), "another session: read");
+    assert!(
+        f.lock().unwrap().log[n..]
+            .iter()
+            .any(|l| l.0 == code::READ_SETTINGS)
+    );
+    // a Follow of an older session, come after a later session's Cam: kept, nothing read
+    let (st, _) = run(&w, &f, Cmd::Note(Note::Temp(Default::default())), &[]);
+    let n = f.lock().unwrap().log.len();
+    w.tx.send(Cmd::Follow(1, Some(c.clone()))).unwrap();
+    let (sid, st2) = w.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!((sid, st2.notes), (2, st.notes), "an older session's: kept");
+    assert!(f.lock().unwrap().log[n..].is_empty(), "nothing read");
+    drop(w);
+    c.close().wait().unwrap();
+}
+
+/// A tee gets the report after its own command first, then every report the app's channel gets; one whose receiver
+/// is gone is dropped and the others go on.
+#[test]
+fn tee() {
+    let f = fake();
+    let (w, c, _sim) = rig(&f);
+    let (tx, a) = mpsc::channel();
+    w.tx.send(Cmd::Tee(tx)).unwrap();
+    let first = next(&w);
+    let got = a.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!((got.0, got.1.mode), (1, first.mode));
+    let (tx, b) = mpsc::channel();
+    w.tx.send(Cmd::Tee(tx)).unwrap();
+    next(&w);
+    drop(a);
+    for k in 0..3 {
+        let (st, _) = run(&w, &f, Cmd::Note(Note::Temp(Default::default())), &[]);
+        assert_eq!(st.notes, k + 1);
+    }
+    let v: Vec<u64> = b.try_iter().map(|x| x.1.notes).collect();
+    assert_eq!(v, [0, 1, 2, 3], "its own first, then each");
+    drop(w);
+    c.close().wait().unwrap();
 }

@@ -225,6 +225,7 @@ fn simulated_preset() {
     .unwrap();
     let (tx, _) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),

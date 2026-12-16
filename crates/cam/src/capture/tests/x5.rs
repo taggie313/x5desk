@@ -119,6 +119,7 @@ fn session() -> (Camera, W, Receiver<link::Event>) {
     let (c, events) = Camera::usb().wait().unwrap();
     let (up, _rx) = mpsc::channel();
     let mut w = W {
+        tees: Default::default(),
         cam: None,
         sid: 0,
         st: St::default(),
