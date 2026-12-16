@@ -82,6 +82,8 @@ pub struct Info {
     /// Absent values are common even on a successful settings read.
     pub remote_type: Option<i32>,
     pub remote_version: Option<String>,
+    /// Uninterpreted X4 accessory status candidates. Never use as optical corrections.
+    pub x4_status: [Option<i32>; 2],
     /// Read-only, separate from the download queue. Paths may overlap across volumes.
     pub inventory: Option<(pb::Volume, Arc<Vec<String>>)>,
     pub shutters: Option<(String, crate::shutter::Reading)>,
@@ -109,7 +111,9 @@ impl Info {
             && self.id.as_ref().is_some_and(|id| {
                 matches!(
                     (id.model.as_str(), id.firmware.as_str()),
-                    ("Insta360 X6", "v1.4.165") | ("Insta360 X5", "v1.14.21")
+                    ("Insta360 X6", "v1.4.165")
+                        | ("Insta360 X5", "v1.14.21")
+                        | ("Insta360 X4", "v1.9.21")
                 ) && item.uris.first().is_some_and(|u| {
                     let name = u.to_ascii_lowercase();
                     name.ends_with(".insv")
@@ -798,7 +802,14 @@ impl W {
                 // the clock has its notes after the listing
                 self.opts();
                 let st = c.capture_status().wait();
-                let conn = match self.sync && !c.is_x6() {
+                let conn = match self.sync
+                    && !c.is_x6()
+                    && self
+                        .info
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| id.model != "Insta360 X4")
+                {
                     true => self.time(&c, conn),
                     false => conn,
                 };
@@ -882,6 +893,23 @@ impl W {
         use pb::Setting::*;
         let keys: &[_] = if c.is_x6() {
             &[Battery, Storage, Storages, RemoteVersion, RemoteType]
+        } else if c.is_x5_usb()
+            && self
+                .info
+                .id
+                .as_ref()
+                .is_some_and(|id| id.model == "Insta360 X4" && id.firmware == "v1.9.21")
+        {
+            &[
+                Battery,
+                Storage,
+                Wifi,
+                Clock,
+                RemoteVersion,
+                RemoteType,
+                X4Status103,
+                X4Status150,
+            ]
         } else {
             &[Battery, Storage, Wifi, Clock]
         };
@@ -895,6 +923,7 @@ impl W {
                 }
                 i.storage = o.storage;
                 i.storages = o.storages;
+                i.x4_status = [o.x4_status_103, o.x4_status_150];
                 i.remote_type = o.remote_type;
                 i.remote_version = o.remote_version.filter(|v| !v.trim().is_empty());
                 i.wifi = o.wifi.map(|w| (w.ssid, w.password));

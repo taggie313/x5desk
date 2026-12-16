@@ -1534,7 +1534,7 @@ fn modes_marked() {
     assert_eq!(
         got,
         [
-            ("Photo", vec![("Photo", true), ("PHOTO_HDR", false)]),
+            ("Photo", vec![("Photo", true), ("HDR Photo", false)]),
             (
                 "Video",
                 vec![("Video", true), ("PureVideo", true), ("Timelapse", true)]

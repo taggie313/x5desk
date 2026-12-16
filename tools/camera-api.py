@@ -137,7 +137,7 @@ def packet(code, body, seq=1):
     return (data + struct.pack("<I", crc)).hex()
 
 
-GUIDES = {"camera-api.md": "guide", "preview-telemetry.md": "preview", "paired-usb.md": "paired"}
+GUIDES = {"camera-api.md": "guide", "x4-usb.md": "x4", "preview-telemetry.md": "preview", "paired-usb.md": "paired"}
 
 
 def article(filename, section):
@@ -265,7 +265,7 @@ article h2{margin-top:2rem}article li{margin:.35em 0}article ul,article ol{paddi
 }
 </style><main><h1>Camera USB reference</h1><p>X6 v1.4.165 · X5 v1.14.21 · X5Desk · 13 Dec 2026</p>
 <nav><a href="#guide">Implementation guide</a><a href="#preview">Preview telemetry</a>
-<a href="#paired">Paired cameras</a><a href="camera-api.json">JSON</a><a href="camera.pb">Descriptors</a></nav>
+<a href="#x4">X4 USB</a><a href="#paired">Paired cameras</a><a href="camera-api.json">JSON</a><a href="camera.pb">Descriptors</a></nav>
 <p>Excluded commands are outside X6 support. Schema entries alone do not establish hardware behavior.
 Enter a number for exact method, notification and field IDs. Use Param.35 for a specific field.</p>
 <section id="lookup" aria-label="Reference lookup">

@@ -5,8 +5,9 @@ title Insta360 X4 compatibility check
 echo.
 echo   X4  /  USB compatibility check for Tom
 echo.
-echo   Close camera apps. Connect ONE idle X4 with a data cable.
-echo   Choose Control with Android if offered. Wait for Windows to detect it.
+echo   Advanced tests. Close camera apps. Turn on ONE idle X4.
+echo   For the first check use Start X4 Check.exe in the parent folder.
+echo   For these advanced tests connect USB and select Control with Android.
 echo.
 echo   Before you start
 echo   Local reports include USB identifiers that may contain a serial number,

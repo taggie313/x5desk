@@ -9,6 +9,7 @@
 mod preset;
 mod timed;
 mod video_photo;
+mod x4;
 use crate::{
     camera,
     conf::{self, Conf, Shot, Write},
@@ -107,6 +108,7 @@ pub struct St {
     pub x6: bool,
     /// Confirmed X5 USB session with the tested firmware and configuration.
     pub x5_usb: bool,
+    pub x4_usb: bool,
     pub conf: Option<Arc<Conf>>,
     /// 360 (`Sphere06C`), else a single lens
     pub both: bool,
@@ -122,6 +124,8 @@ pub struct St {
     pub since: Option<Instant>,
     /// Give a FreeFrame still time to finish before another shutter or lens change.
     pub freeframe_still: Option<Instant>,
+    /// X4 video profile, sensor and resolution observed with format 5 before an in-video still.
+    pub x4_still_restore: Option<(pb::Profile, i32, i32)>,
     pub stop_timer: Option<StopTimer>,
     pub temp: Option<pb::TempNote>,
     /// calibration string and the option it came from
@@ -290,12 +294,12 @@ impl VideoOption {
 }
 
 impl St {
-    /// X6 Single Photo starts its own countdown on TAKE_PHOTO. The X5
+    /// X4 photos and X6 Single Photo start its own countdown on TAKE_PHOTO. The X5
     /// needs the host to wait. Ignore values from a previous profile.
     pub fn photo_delays(&self, mode: &str) -> (u32, u32) {
         if !conf::photo(mode) || self.vals.as_deref() != Some(mode) {
             (0, 0)
-        } else if self.x6 && mode == "PHOTO_SINGLE" {
+        } else if self.x4_usb || self.x6 && mode == "PHOTO_SINGLE" {
             (0, self.po.timer)
         } else {
             (self.po.timer, 0)
@@ -365,6 +369,13 @@ impl St {
     }
 
     pub fn photo_capacity(&self) -> u32 {
+        if self.x4_usb
+            && self.mode == self.vals
+            && self.mode.as_deref() == Some("PHOTO_SINGLE")
+            && self.param_keys.contains(&(pb::Param::TimeLeft as i32))
+        {
+            return self.po.time_left;
+        }
         self.o
             .storage
             .as_ref()
@@ -389,6 +400,9 @@ impl St {
     /// Spacing is independent of the photography profile. Do not replace
     /// a preset that also changes duration, speed or output type.
     pub fn spacing(&self) -> Vec<u32> {
+        if self.is_x4() && !self.x4_usb {
+            return vec![];
+        }
         let Some(o) = self.lapse else { return vec![] };
         if !self.sensor_controls()
             || !self.both
@@ -407,6 +421,13 @@ impl St {
             return vec![];
         }
         let choices: &[u32] = match m {
+            "VIDEO_TIMELAPSE"
+                if self.x4_usb
+                    && self.po.resolution == 306
+                    && self.param_keys.contains(&(pb::Param::Resolution as i32)) =>
+            {
+                &[2000, 5000, 10000]
+            }
             "VIDEO_TIMELAPSE"
                 if self.x5_usb
                     && self.po.resolution == 167
@@ -835,7 +856,7 @@ impl St {
     /// Only the tested USB paths can select sensors. Other X5 transports
     /// retain their existing controls.
     pub fn sensor_controls(&self) -> bool {
-        self.x6 || self.x5_usb
+        self.x6 || self.x5_usb || self.x4_usb
     }
 
     pub fn can_select_sensor(&self) -> bool {
@@ -853,7 +874,8 @@ impl St {
             Lens::{Front, Rear},
         };
         let m = self.mode.as_deref()?;
-        if self.saving_freeframe_still()
+        if self.x4_usb
+            || self.saving_freeframe_still()
             || !self.sensor_controls()
             || self.both
             || self.vals != self.mode
@@ -993,14 +1015,21 @@ impl St {
     pub fn loop_duration_available(&self) -> bool {
         use pb::{Lens::*, Param as P};
         self.sensor_controls()
+            && (!self.is_x4() || self.x4_usb)
             && self.cap == 0
             && self.mode.as_deref() == Some("VIDEO_LOOPRECORDING")
             && self.mode == self.vals
             && conf::active(&self.o, "VIDEO_LOOPRECORDING", self.x6)
-            && self
-                .conf
-                .as_ref()
-                .is_some_and(|c| c.version == if self.x6 { 37 } else { 71 })
+            && self.conf.as_ref().is_some_and(|c| {
+                c.version
+                    == if self.x4_usb {
+                        46
+                    } else if self.x6 {
+                        37
+                    } else {
+                        71
+                    }
+            })
             && match (self.o.lens(), self.both) {
                 (Both, true) => self.po.resolution == if self.x6 { 167 } else { 10 },
                 (Front | Rear, false) => self.po.resolution == 24,
@@ -1044,6 +1073,56 @@ impl St {
             }
         }
         let mut values = key.allowed(&|d| self.cur(md, d)).to_vec();
+        if self.is_x4() {
+            // Spacing uses the separate lapse options RPC, never SetParams.
+            if key.name == "lapse_time"
+                && self.both
+                && self.x4_active(&self.o, &md.name)
+                && matches!(md.name.as_str(), "PHOTO_INTERVAL" | "VIDEO_TIMELAPSE")
+            {
+                return values;
+            }
+            if !self.x4_control(&md.name, &key.name) {
+                return vec![];
+            }
+            values.retain(|value| match key.name.as_str() {
+                "fov_type" => matches!(value.as_str(), "ULTRAWIDE" | "DEWARP"),
+                "color_mode" => matches!(value.as_str(), "STANDARD" | "VIVID"),
+                "raw_capture_type" => matches!(value.as_str(), "PURESHOT" | "PURESHOT_RAW"),
+                "record_duration" => matches!(value.as_str(), "60" | "180"),
+                "burst_capture_params" => matches!(value.as_str(), "5/1" | "15/1"),
+                "accelerate_frequency" => matches!(value.as_str(), "0" | "10"),
+                "video_iso_top_limit" => matches!(value.as_str(), "800" | "1600" | "3200"),
+                "exposure_program" => {
+                    matches!(value.as_str(), "FULL_AUTO" | "MANUAL")
+                        || (md.name == "VIDEO_NORMAL" && value == "SHUTTER_PRIORITY")
+                }
+                "record_resolution" => {
+                    let fps = if md.name == "VIDEO_SUPER" {
+                        x4::freeframe_rate(value)
+                    } else {
+                        x4::rate(self.both, value)
+                    };
+                    fps.is_some_and(|fps| {
+                        self.po.video_exposure.is_none_or(|e| {
+                            !matches!(e.program, 2 | 3) || e.shutter * fps <= 1.000001
+                        })
+                    })
+                }
+                "exposure_shutter_speed" => {
+                    conf::val(conf::Slot::Shutter, value).is_some_and(|time| {
+                        time > 0.
+                            && (conf::photo(&md.name)
+                                || self
+                                    .cur(md, "record_resolution")
+                                    .and_then(|r| x4::rate(self.both, &r))
+                                    .is_some_and(|fps| time * fps <= 1.000001))
+                    })
+                }
+                _ => true,
+            });
+            return values;
+        }
         if self.sensor_controls() && md.name == "PHOTO_INTERVAL" && key.name == "photo_resolution" {
             use pb::Param as P;
             let sizes = if self.x6 {
@@ -1714,6 +1793,14 @@ impl W {
             return Ok(no);
         }
         let both = self.st.both;
+        let x4 = self.st.is_x4();
+        if x4
+            && (!self.st.x4_mode(m)
+                || c.settings(&[pb::Setting::Lens]).wait()?.lens != self.st.o.lens
+                || c.active_sensor().wait()?.device != self.st.o.lens)
+        {
+            return Ok(Out::No("Check X4 firmware, mode and lens".into()));
+        }
         let single_x5 = self.st.x5_usb && !both;
         let lens = self.st.o.lens;
         if c.is_x6() || single_x5 {
@@ -1738,7 +1825,7 @@ impl W {
         c.set_mode(s).wait()?;
         let sent = Instant::now();
         self.load();
-        if c.is_x6() || single_x5 {
+        if c.is_x6() || single_x5 || x4 {
             for attempt in 0..2 {
                 if attempt != 0 {
                     std::thread::sleep(Duration::from_millis(500));
@@ -1747,7 +1834,13 @@ impl W {
                 if self.st.mode.as_deref() == Some(m)
                     && self.st.cap_at.is_some_and(|t| t >= sent)
                     && self.st.both == both
-                    && conf::active(&self.st.o, m, self.st.x6)
+                    && (if x4 {
+                        self.st.x4_active(&self.st.o, m)
+                            && self.st.o.lens == lens
+                            && c.active_sensor().wait()?.device == lens
+                    } else {
+                        conf::active(&self.st.o, m, self.st.x6)
+                    })
                     && (!single_x5
                         || self.st.x5_usb
                             && self.st.o.lens == lens
@@ -1771,6 +1864,7 @@ impl W {
     fn load(&mut self) {
         let Some(c) = self.cam.clone() else { return };
         self.st.x5_usb = false;
+        self.st.x4_usb = false;
         self.st.vals = None;
         self.st.lapse = None;
         self.st.video_times.clear();
@@ -1802,6 +1896,7 @@ impl W {
             let same_run = previous_mode == s.mode && s.cap == x.state;
             if !same_run {
                 s.freeframe_still = None;
+                s.x4_still_restore = None;
                 s.stop_timer = None;
             }
             // Interval field 2 cycles between shots. Preserve the desktop clock
@@ -1852,6 +1947,13 @@ impl W {
         let (Some(m), Some(cf)) = (&s.mode, &s.conf) else {
             return Ok(());
         };
+        s.x4_usb = c.is_x5_usb()
+            && s.o.model == "Insta360 X4"
+            && s.o.firmware == "v1.9.21"
+            && !s.o.stitching
+            && cf.version == 46
+            && cf.block(true).is_some_and(|b| b.name == "Sphere586")
+            && cf.block(false).is_some_and(|b| b.name == "Fisheyes586");
         let Some(fm) = conf::func(m) else {
             return Ok(());
         };
@@ -1870,6 +1972,17 @@ impl W {
                     }
                 }
             }
+        }
+        if s.x4_usb
+            && (p
+                || !s.both
+                    && matches!(
+                        m.as_str(),
+                        "VIDEO_NORMAL" | "VIDEO_LOOPRECORDING" | "VIDEO_SUPER"
+                    ))
+            && !ts.contains(&pb::Param::Format)
+        {
+            ts.push(pb::Param::Format);
         }
         if s.x5_usb && !s.both && m == "VIDEO_NORMAL" && !ts.contains(&pb::Param::Horizon) {
             ts.push(pb::Param::Horizon);
@@ -2235,7 +2348,8 @@ impl W {
                 || m == "VIDEO_NORMAL" && matches!(sl, conf::Slot::Res | conf::Slot::Hdr)
                 || m == "PHOTO_SINGLE"
                     && matches!(sl, conf::Slot::Raw | conf::Slot::PhotoHdr | conf::Slot::Aeb));
-        if s.x6 || verify_x5 || s.vals.as_ref() != Some(&m) {
+        let x4 = s.is_x4();
+        if x4 || s.x6 || verify_x5 || s.vals.as_ref() != Some(&m) {
             self.load();
         }
         let s = &self.st;
@@ -2250,6 +2364,13 @@ impl W {
                 || !conf::x6_control(s.both, &m, k))
         {
             return Ok(Out::No(format!("{m}: unsupported X6 setting {k}")));
+        }
+        if x4
+            && (!s.x4_control(&m, k)
+                || s.o.lens != lens
+                || c.active_sensor().wait()?.device != lens)
+        {
+            return Ok(Out::No("Unsupported X4 setting or lens change".into()));
         }
         if verify_x5
             && (!s.x5_usb
@@ -2379,7 +2500,7 @@ impl W {
                 .wait()
                 .map(drop),
         };
-        if !c.is_x6() && !verify_x5 {
+        if !c.is_x6() && !verify_x5 && !x4 {
             sent?;
             self.load();
             return Ok(Out::Sent(None));
@@ -2396,6 +2517,7 @@ impl W {
             let s = &self.st;
             if s.o.lens == lens
                 && (!verify_x5 || s.x5_usb && c.active_sensor().wait()?.device == lens)
+                && (!x4 || s.x4_control(&m, k) && c.active_sensor().wait()?.device == lens)
                 && (!interval_size
                     || (s.allowed(k).iter().any(|x| x == v)
                         && c.active_sensor().wait()?.device == lens))
@@ -2457,6 +2579,20 @@ impl W {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
+        if self.st.is_x4() {
+            let lens = self.st.o.lens;
+            self.load();
+            if !self.st.x4_shutter(&m)
+                || self.st.o.lens != lens
+                || c.active_sensor().wait()?.device != lens
+                || self.st.o.battery.as_ref().is_none_or(camera::empty)
+                || !self.st.param_keys.contains(&(pb::Param::Format as i32))
+                || !(matches!(self.st.po.format, 0 | 3)
+                    || self.st.po.format == 4 && m == "PHOTO_SINGLE")
+            {
+                return Ok(Out::No("Check X4 photo mode, format and battery".into()));
+            }
+        }
         if c.is_x6() || self.st.x5_usb && (!self.st.both || m == "PHOTO_SINGLE") {
             use pb::Setting::*;
             let o = c.settings(&[PhotoMode, VideoMode, Lens, Battery]).wait()?;
@@ -2542,6 +2678,17 @@ impl W {
         let Some(m) = self.st.mode.clone() else {
             return Ok(Out::No("the camera's mode is not known".into()));
         };
+        if self.st.is_x4() && on {
+            let lens = self.st.o.lens;
+            self.load();
+            if !self.st.x4_shutter(&m)
+                || self.st.o.lens != lens
+                || c.active_sensor().wait()?.device != lens
+                || self.st.o.battery.is_none()
+            {
+                return Ok(Out::No("Check X4 recording mode, battery and lens".into()));
+            }
+        }
         if c.is_x6()
             || timer.is_some()
             || self.st.timed_mode().is_some()
@@ -2595,7 +2742,7 @@ impl W {
             return Ok(Out::No("Camera capture changed".into()));
         }
         let no = match (running(x.state), on) {
-            _ if (c.is_x6() || self.st.x5_usb)
+            _ if (c.is_x6() || self.st.x5_usb || self.st.x4_usb)
                 && on
                 && x.state != pb::CaptureState::Idle as i32 =>
             {
@@ -2662,6 +2809,11 @@ impl W {
             ),
             false => self.note(format!("recorded {uri}", uri = v.uri), false),
         }
+        if let Some(original) = self.st.x4_still_restore.take()
+            && !self.restore_x4_still(c, &m, original).unwrap_or(false)
+        {
+            self.note("Recording stopped. Check the X4 video photo format. Restoration was not confirmed.", true);
+        }
         Ok(Out::Sent(Some(v.uri).filter(|u| !u.is_empty())))
     }
 
@@ -2671,12 +2823,13 @@ impl W {
         let (was, now) = (running(s.cap), running(state));
         if was && s.cap != state {
             s.freeframe_still = None;
+            s.x4_still_restore = None;
             s.stop_timer = None;
         }
         (s.cap, s.cap_at) = (state, Some(Instant::now()));
         if now && !was {
             // Interval photo field 2 can cycle between shots.
-            let elapsed = if (s.x6 || s.x5_usb) && state == pb::CaptureState::IntervalPhotos as i32
+            let elapsed = if s.sensor_controls() && state == pb::CaptureState::IntervalPhotos as i32
             {
                 0
             } else {

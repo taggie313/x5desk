@@ -31,6 +31,22 @@ fn wire(code: u16, id: u32, body: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn x4_read_only_status_preserves_absent_and_zero() {
+    for (wire, expected) in [
+        ("08 67 12 03 b8 06 06", (Some(6), None)),
+        ("08 96 01 12 03 b0 09 04", (None, Some(4))),
+        ("08 67 12 03 b8 06 00", (Some(0), None)),
+        ("12 00", (None, None)),
+    ] {
+        let v = pb::ReadSettingsReply::decode(hex(wire).as_slice())
+            .unwrap()
+            .settings
+            .unwrap();
+        assert_eq!((v.x4_status_103, v.x4_status_150), expected);
+        assert_eq!((v.remote_type, v.remote_version), (None, None));
+    }
+}
+#[test]
 fn encodings() {
     let (c, rx) = fake();
     let _p = c.settings(&[

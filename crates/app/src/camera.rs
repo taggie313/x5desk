@@ -1343,12 +1343,22 @@ impl Cam {
                     TEXT,
                 );
             }
-            if id.model == "Insta360 X6" {
+            if matches!(id.model.as_str(), "Insta360 X4" | "Insta360 X6") {
                 kv(ui, "Bluetooth remote", &remote_label(i.remote_type), TEXT);
                 if let Some(version) = &i.remote_version {
                     kv(ui, "Remote firmware", version, TEXT);
                 }
-                return;
+                if id.model == "Insta360 X6" {
+                    return;
+                }
+                for (key, value) in ["X4 status 103", "X4 status 150"]
+                    .into_iter()
+                    .zip(i.x4_status)
+                {
+                    if let Some(code) = value {
+                        kv(ui, key, &code.to_string(), TEXT);
+                    }
+                }
             }
             // the X5 leaves the clock out of its answer (fw v1.13.21)
             let c = i.skew.map_or(t("not reported by the camera").into(), skew);

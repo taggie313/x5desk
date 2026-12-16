@@ -994,10 +994,12 @@ impl Capture {
         let room = ui.clip_rect().bottom() - ui.cursor().top() - MODES - self.below;
         viewer::section(ui, false, |ui| {
             let mut groups = cards(b);
-            if s.x6 || s.x5_usb && !s.both {
+            if s.is_x4() || s.x6 || s.x5_usb && !s.both {
                 for (_, cards) in &mut groups {
                     cards.retain(|c| {
-                        if s.x6 {
+                        if s.is_x4() {
+                            s.x4_mode(&c.0)
+                        } else if s.x6 {
                             conf::x6_lens(s.both, &c.0).is_some()
                         } else {
                             conf::X5_SINGLE.contains(&c.0.as_str())
@@ -1114,6 +1116,20 @@ impl Capture {
                 viewer::text(
                     ui,
                     "Use PureShot or PureShot RAW with HDR and the camera timer off.",
+                    13.,
+                    SECOND,
+                );
+            } else if s.is_x4() && !running(s.cap) && !s.x4_shutter(&m) {
+                viewer::text(
+                    ui,
+                    "X4 preview only. Recording has not been verified for this mode.",
+                    13.,
+                    SECOND,
+                );
+            } else if s.x4_usb && matches!(m.as_str(), "VIDEO_LOOPRECORDING" | "VIDEO_DASHCAM") {
+                viewer::text(
+                    ui,
+                    "This mode can overwrite older footage on the card.",
                     13.,
                     SECOND,
                 );
@@ -1564,7 +1580,9 @@ impl Capture {
         let shot = conf::shot(m);
         let run = running(s.cap);
         let ok = shot == Shot::None
-            || if s.x6 || s.x5_usb && !s.both {
+            || if s.is_x4() {
+                s.x4_shutter(m) || run
+            } else if s.x6 || s.x5_usb && !s.both {
                 conf::active(&s.o, m, s.x6)
             } else {
                 s.both && conf::known(&s.o) && conf::SHOT.contains(&m)
@@ -2183,7 +2201,9 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             [v] => Some(v.clone()),
             _ => cur(k),
         };
-        let ok = if s.x6 {
+        let ok = if s.is_x4() {
+            s.x4_control(m, k)
+        } else if s.x6 {
             conf::x6_control(s.both, m, k)
         } else if s.x5_usb && m == "PHOTO_SINGLE" {
             if s.both {
@@ -2229,7 +2249,7 @@ fn rows(s: &St, md: &conf::Mode, m: &str) -> Rows {
             al,
             cur: c,
             wired: (conf::wired(sl) || sl == Slot::Dur && s.loop_duration_available())
-                && (!s.x6 || ok && s.vals.as_deref() == Some(m)),
+                && (!(s.x6 || s.is_x4()) || ok && s.vals.as_deref() == Some(m)),
             ok,
         };
         match sl {

@@ -322,6 +322,23 @@ pub fn imu(b: &[u8], m: &Meta) -> Vec<Imu> {
 }
 
 impl Meta {
+    /// Keep the raw stream field. These X4 dual-track originals omit the
+    /// order flag. Both rendered in reverse order match the embedded panorama.
+    pub fn reversed_tracks(&self) -> bool {
+        self.stream == 4
+            || (self.stream == 0
+                && self.camera == "Insta360 X4"
+                && self.firmware == "v1.9.21_build5"
+                && self.category == 0
+                && self.stitch == 0
+                && self.duration_ms > 0
+                && matches!(
+                    (self.dimension, self.crop),
+                    ([3840, 3840], 5632.) | ([2880, 2880], 5760.)
+                )
+                && self.calib.split('_').nth(19) == Some("71"))
+    }
+
     /// Parses the metadata protobuf; unknown or malformed trailing fields are ignored.
     pub fn parse(md: &[u8]) -> Meta {
         let mut m = Meta {

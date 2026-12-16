@@ -382,7 +382,7 @@ impl Src {
             ([(0, r[0]), (0, r[1])], fr)
         } else {
             // reversed dual track (#131 = 4): track 0 holds lens 1
-            let r = (m.stream == 4) as usize;
+            let r = m.reversed_tracks() as usize;
             let fr = Frame {
                 w,
                 h,
@@ -1144,7 +1144,7 @@ impl Player {
             s.v.times.clone(),
             s.ff,
             // the X5 frames its videos on lens 1, which reversed tracks put first
-            if meta.stream == 4 { 180.0 } else { 0.0 },
+            if meta.reversed_tracks() { 180.0 } else { 0.0 },
             t.and_then(|t| t.stab).unwrap_or(Some(stab::Lock::Horizon)),
             t.and_then(|t| t.smooth).unwrap_or(gyro::SMOOTH),
             Some((g.clone(), cx.clone())),
@@ -3015,7 +3015,7 @@ mod tests {
             assert!(t0.elapsed().as_secs() < 10, "no frame");
             thread::sleep(Duration::from_millis(1));
         };
-        let o = Pose::euler(0.0, 0.0, if m.stream == 4 { 180.0 } else { 0.0 });
+        let o = Pose::euler(0.0, 0.0, if m.reversed_tracks() { 180.0 } else { 0.0 });
         let src = s.src(&p);
         // fresh: a stitcher of its own, one colour fit and one run
         let raft = Raft::new(&g.instance, &g.adapter, &g.device, &g.queue).unwrap();

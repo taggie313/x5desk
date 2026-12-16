@@ -45,7 +45,7 @@ impl StopTimer {
 impl St {
     pub fn timed_mode(&self) -> Option<pb::LapseMode> {
         let m = self.mode.as_deref()?;
-        if !(self.x6 || self.x5_usb)
+        if !self.sensor_controls()
             || !self.both
             || self.o.lens() != pb::Lens::Both
             || !conf::active(&self.o, m, self.x6)
@@ -71,7 +71,7 @@ impl W {
         if self.sid != sid
             || self.st.timed_mode() != Some(mode)
             || self.st.cap != 0
-            || !(c.is_x6() || c.is_x5_usb() && self.st.x5_usb)
+            || !(c.is_x6() || c.is_x5_usb() && (self.st.x5_usb || self.st.x4_usb))
             || seconds == 0
             || !StopTimer::CHOICES.iter().any(|&(n, _)| n == seconds)
         {

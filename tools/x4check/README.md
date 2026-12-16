@@ -1,30 +1,58 @@
-# Tom’s Insta360 X4 compatibility check
+Insta360 X4  /  Windows guide v4  /  Intel or AMD x64, Windows 10 or 11
 
-The first run tests whether X5Desk can talk to your camera over USB. The X4 has
-not yet been verified on hardware. A report from a failed connection is useful.
+Tom, you picked the right mode. Windows reported Code 28 on the control
+device. This check listens for two minutes and starts reading automatically
+when it recognizes an X4 with WinUSB and the right control interface.
 
-## Windows 10/11 on Intel or AMD x64
+BEFORE YOU CONNECT
 
-1. Use Extract All to unpack the whole ZIP into a writable folder.
-   Close camera apps. Connect one idle X4 with a USB data cable.
-   Choose Control with Android if available. Wait for Windows to detect it.
-2. Double-click Run X4 Check.cmd. Read the sharing notice. Press R for
-   the read-only run. Allow up to a few minutes. Keep the camera connected.
-3. Review the new USB-*.json and X4-report-*.jsonl files in Reports in
-   Notepad. Send both to Josh privately along with the camera firmware
-   and exact USB menu wording. A partial report or just one file helps.
-   If nothing appears, tell Josh the error and what the camera displayed.
-4. Optional after a successful read, run again with P for preview or F
-   followed by Y for a single photo as described below. To share a sample,
-   copy just the new original from the card separately after the run.
-   A 360 photo may show everyone around you and embed device, time or GPS data.
+1. Extract All from X4-v4-Windows.zip. Keep Support next to Start X4 Check.exe.
+   Close camera apps and disconnect all Insta360 cameras. Turn the X4 on.
+   Leave its USB cable unplugged. Avoid connecting other USB devices.
+2. Open Start X4 Check.exe. The guide needs no admin rights and never installs
+   a driver. If Windows blocks the guide, stop and tell Josh.
+3. Optional preparation for Code 28: use the Official Zadig website button
+   (https://zadig.akeo.ie/). Download Zadig from there and verify its digital
+   signature is valid and from Akeo Consulting. If you want to install WinUSB,
+   open Zadig before the test and leave it ready. It needs administrator
+   approval. Do not install anything yet. You can also run the test without it.
 
-The Windows launcher adds a separate USB report using Windows PowerShell.
-It includes matching devices' names, driver service, status and instance IDs
-which may include serial numbers. D collects just that report. No automatic
-uploads. If the app cannot open the camera, its control interface may lack
-WinUSB. No driver changes or administrator access are requested. This is an
-unsigned test build. If Windows blocks it, stop and tell Josh the message.
+CONNECT ONCE
+
+4. Click Start read-only check. Wait for "Connect the X4 now". Connect the X4
+   directly with a USB data cable. Tap Control with Android on the camera.
+   Keep it connected. If the guide shows WinUSB or starts reading, skip to 7.
+
+ONLY IF THE GUIDE CURRENTLY SHOWS "Missing driver (Code 28)"
+
+5. Installing a Windows driver is optional and persists after the test. Other
+   cameras may share the control ID, so this may affect their control software.
+   In Zadig, select the newly appeared X4. If hidden, use Options > List All
+   Devices. Check ALL of the following before proceeding.
+
+   - Device name identifies the X4. USB ID reads 2E1A 0002.
+   - Current driver is NONE. The guide still shows Code 28.
+   - Target driver is WinUSB. The button says Install Driver.
+
+   NEVER change 070A 4026, USBSTOR, mass storage, a hub or a composite device.
+   Never click Replace Driver. If the name, ID or existing driver is unclear,
+   the selection changes, or the X4 disappears, stop and send the report.
+6. If all checks match and you agree, click Install Driver once. Let it finish
+   even if the guide times out. Keep USB connected during installation.
+   If the X4 returns to its USB menu after setup, tap Control with Android once.
+   If the timer has finished, unplug after setup and start again from step 4.
+
+FINISH
+
+7. Wait for step 3 of 3 and any installation to finish. Click Review report,
+   then Open folder. Reply privately to Josh with X4-v4.txt and your firmware
+   version. A partial result helps. If the combined report failed, include
+   USB-timeline.txt and the JSONL instead. No photos or video needed.
+
+The guide makes no camera setting changes and uploads nothing. It records
+USB IDs, timing, driver services and errors for devices changing during the
+test, plus camera settings and file counts if available. Review before sharing.
+If the installer reports a problem, stop and include the exact message.
 
 ## Apple silicon Mac
 
@@ -75,5 +103,14 @@ Use --scan-only for an immediate USB inventory without opening a camera.
 The command-line version writes reports in its working directory. Dependencies
 may need an internet connection during compilation. Other platforms and drivers
 are unverified. The tool uses the existing X5 USB framing as a compatibility test.
+
+For the Windows GUI, install MinGW-w64 with x86_64-w64-mingw32-gcc and
+x86_64-w64-mingw32-windres. Add the Rust x86_64-pc-windows-gnu target. From
+tools/x4check in the full repository run python3 package.py OUTPUT --windows.
+To build just the guide in an extracted source kit, run the following and put
+the Rust Windows release binary in Support next to the guide.
+
+    x86_64-w64-mingw32-windres -O coff guide.rc guide.o
+    x86_64-w64-mingw32-gcc -std=c11 -mwindows -municode -Os -s guide.c guide.o -o guide.exe -lsetupapi -lcfgmgr32 -lshell32
 
 Required Notice: Copyright 2026 Andreas Monitzer (https://github.com/anlumo/x5desk)

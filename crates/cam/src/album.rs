@@ -22,6 +22,7 @@ pub enum Kind {
 /// Recorded field 68. The camera model determines which codes have known labels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordedGuard {
+    X4(u32),
     X5(u32),
     X6(u32),
 }
@@ -29,6 +30,7 @@ pub enum RecordedGuard {
 impl RecordedGuard {
     pub fn from_metadata(model: &str, code: Option<u32>) -> Option<Self> {
         match model {
+            "Insta360 X4" => code.map(Self::X4),
             "Insta360 X5" => code.map(Self::X5),
             "Insta360 X6" => code.map(Self::X6),
             _ => None,
@@ -51,11 +53,20 @@ pub struct Item {
     /// of the first file per its metadata, 0 if unknown: exact for a video's media data, approximate for a photo
     pub size: u64,
     pub recorded_guard: Option<RecordedGuard>,
+    pub freeframe_crop: Option<[u32; 2]>,
     pub fav: bool,
     /// an AEB shot's brackets listed, 0 for anything else (also for a bracket listed alone)
     pub brackets: u32,
     /// Sequence kind, index and camera identifier. Keep each frame selectable.
     pub series: Option<(u32, u32, String)>,
+}
+
+/// X4 FreeFrame stores a square original even for portrait and landscape crops.
+pub fn x4_crop(model: &str, dim: [u32; 2], crop: [u32; 2]) -> Option<[u32; 2]> {
+    (model == "Insta360 X4"
+        && matches!(dim, [4608, 4608] | [2880, 2880])
+        && crop.iter().all(|&n| n > 0 && n <= dim[0]))
+    .then_some(crop)
 }
 
 impl Item {
@@ -219,6 +230,11 @@ pub fn group(
             };
             it.dim = m.dims.map_or([0; 2], |d| [d.x as u32, d.y as u32]);
             it.size = m.size;
+            if ext(u) == "mp4"
+                && let Some(d) = m.resolution
+            {
+                it.freeframe_crop = x4_crop(&m.camera_type, it.dim, [d.x as u32, d.y as u32]);
+            }
             it.recorded_guard = RecordedGuard::from_metadata(&m.camera_type, m.guard_code);
         }
         if it.date == 0 {
@@ -512,9 +528,28 @@ mod tests {
     }
 
     #[test]
+    fn x4_crop_is_distinct_from_encoded_dimensions() {
+        assert_eq!(
+            x4_crop("Insta360 X4", [4608, 4608], [2160, 3840]),
+            Some([2160, 3840])
+        );
+        assert_eq!(
+            x4_crop("Insta360 X4", [2880, 2880], [2720, 1530]),
+            Some([2720, 1530])
+        );
+        assert_eq!(x4_crop("Insta360 X4", [2880, 2880], [0, 0]), None);
+        assert_eq!(x4_crop("Insta360 X4", [3840, 2160], [3840, 2160]), None);
+        assert_eq!(x4_crop("Insta360 X5", [4608, 4608], [2160, 3840]), None);
+    }
+
+    #[test]
     fn guard_codes_belong_to_the_recording_camera() {
         let path = "/DCIM/Camera01/VID_20261213_055343_00_391.insv".to_string();
         for (model, code, expected) in [
+            ("Insta360 X4", Some(6), Some(RecordedGuard::X4(6))),
+            ("Insta360 X4", Some(5), Some(RecordedGuard::X4(5))),
+            ("Insta360 X4", Some(0), Some(RecordedGuard::X4(0))),
+            ("Insta360 X4", None, None),
             ("Insta360 X6", Some(5), Some(RecordedGuard::X6(5))),
             ("Insta360 X6", Some(0), Some(RecordedGuard::X6(0))),
             ("Insta360 X6", Some(9), Some(RecordedGuard::X6(9))),

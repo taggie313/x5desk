@@ -46,6 +46,11 @@ fn window(m: &Meta) -> Option<usize> {
         {
             Some(m.frames as usize)
         }
+        "Insta360 X4"
+            if m.reversed_tracks() && m.duration_ms >= 1000 && (m.fps - 30.).abs() < 0.1 =>
+        {
+            Some(30)
+        }
         // X5 field 40 is unset. Both records can extend beyond the video.
         "Insta360 X5"
             if m.stream == 4 && m.duration_ms >= 1000 && (1.0..=120.0).contains(&m.fps) =>
@@ -109,7 +114,10 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<Reading> {
         }
         &[Volume::Camera, Volume::Internal, Volume::Sd]
     } else {
-        if before.model != "Insta360 X5" || before.firmware != "v1.14.21" {
+        if !matches!(
+            (before.model.as_str(), before.firmware.as_str()),
+            ("Insta360 X5", "v1.14.21") | ("Insta360 X4", "v1.9.21")
+        ) {
             return Err(Error::Changed);
         }
         &[Volume::Camera]
@@ -139,7 +147,7 @@ pub fn camera(c: &Camera, uri: &str) -> link::Result<Reading> {
         Ok(insv::exposure(&b))
     };
     let a = read(EXPOSURE)?;
-    let b = if single {
+    let b = if single || m.camera == "Insta360 X4" {
         None
     } else {
         match read(EXPOSURE1) {
@@ -166,7 +174,7 @@ fn aligned<'a>(m: &Meta, data: &'a mut [Exposure]) -> Option<&'a mut [Exposure]>
     for w in samples.windows(2) {
         let dt = w[1].t.checked_sub(w[0].t)?;
         if dt == 0
-            || ((m.camera == "Insta360 X5" || freeframe(m))
+            || ((matches!(m.camera.as_str(), "Insta360 X5" | "Insta360 X4") || freeframe(m))
                 && (dt as f64 * m.fps - 1_000_000.).abs() > 100_000.)
         {
             return None;
@@ -193,14 +201,16 @@ fn summarize(m: &Meta, mut a: Vec<Exposure>, mut b: Option<Vec<Exposure>>) -> Op
         None
     };
     let primary_ms = median_shutter_ms(a)?;
-    Some(if m.camera == "Insta360 X5" {
-        Reading::FirstSecond {
-            primary_ms,
-            secondary_ms,
-        }
-    } else {
-        Reading::Clip([primary_ms, secondary_ms?])
-    })
+    Some(
+        if matches!(m.camera.as_str(), "Insta360 X5" | "Insta360 X4") {
+            Reading::FirstSecond {
+                primary_ms,
+                secondary_ms,
+            }
+        } else {
+            Reading::Clip([primary_ms, secondary_ms?])
+        },
+    )
 }
 
 fn median_shutter_ms(samples: &mut [media::insv::Exposure]) -> Option<f64> {

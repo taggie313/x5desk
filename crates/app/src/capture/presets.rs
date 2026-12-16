@@ -12,7 +12,13 @@ pub(super) struct Slots {
 }
 
 fn key(now: &Preset) -> String {
-    let model = if now.x6 { "X6" } else { "X5" };
+    let model = if now.x4 {
+        "X4"
+    } else if now.x6 {
+        "X6"
+    } else {
+        "X5"
+    };
     match now.lens {
         pb::Lens::Both => format!("{model}-{}", now.mode),
         lens => format!("{model}-{lens:?}-{}", now.mode),
@@ -132,6 +138,7 @@ fn local_slots() {
     let mut slots = open();
     let mut p = Preset {
         x6: false,
+        x4: false,
         lens: pb::Lens::Both,
         mode: "PHOTO_SINGLE".into(),
         values: Values::from([("white_balance".into(), "4000".into())]),
@@ -156,9 +163,14 @@ fn local_slots() {
         p.values.insert("white_balance".into(), wb.into());
         slots.save(&p).unwrap();
     }
+    p.x6 = false;
+    p.x4 = true;
+    p.values.insert("white_balance".into(), "4800".into());
+    slots.save(&p).unwrap();
     let saved = open().saved;
-    assert_eq!(saved.len(), 7);
+    assert_eq!(saved.len(), 8);
     for (slot, wb) in [
+        ("X4-Rear-VIDEO_NORMAL", "4800"),
         ("X6-Front-VIDEO_NORMAL", "4000"),
         ("X6-Rear-VIDEO_NORMAL", "4400"),
         ("X5-VIDEO_NORMAL", "5000"),

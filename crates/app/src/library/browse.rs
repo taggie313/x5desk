@@ -98,6 +98,7 @@ pub struct Tr {
     /// #132 1 H.264, 2 H.265, 3 MJPEG
     codec: u32,
     recorded_guard: Option<cam::album::RecordedGuard>,
+    freeframe_crop: Option<[u32; 2]>,
     video_mbps: Option<f64>,
     sensor_shutter_ms: Option<cam::shutter::Reading>,
 }
@@ -116,7 +117,7 @@ fn trailer(p: &Path) -> Option<Tr> {
     let video = matches!(ext(p).as_str(), "insv" | "lrv" | "mp4");
     Some(Tr {
         sphere: (!video
-            && matches!(m.category, 2 | 6)
+            && (m.category == 6 || crate::photo::dual_photo(m))
             && m.resolution[1] > 0
             && m.resolution[1].checked_mul(2) == Some(m.resolution[0]))
         .then_some(m.resolution),
@@ -125,7 +126,7 @@ fn trailer(p: &Path) -> Option<Tr> {
         dim: m.dimension,
         fps: m.fps,
         frames: m.frames,
-        stream: m.stream,
+        stream: if m.reversed_tracks() { 4 } else { m.stream },
         group: (m.group.kind, m.group.index, m.group.identify.clone()),
         marks: video.then(|| t.marks().ok()).flatten(),
         codec: m.codec,
@@ -134,9 +135,17 @@ fn trailer(p: &Path) -> Option<Tr> {
         } else {
             None
         },
+        freeframe_crop: if ext(p) == "mp4" {
+            cam::album::x4_crop(&m.camera, m.dimension, m.resolution)
+        } else {
+            None
+        },
         recorded_guard: cam::album::RecordedGuard::from_metadata(&m.camera, m.guard_code),
         video_mbps: if video
-            && matches!(m.camera.as_str(), "Insta360 X5" | "Insta360 X6")
+            && matches!(
+                m.camera.as_str(),
+                "Insta360 X4" | "Insta360 X5" | "Insta360 X6"
+            )
             && ext(p) != "lrv"
         {
             media::mp4::Mp4::open(p).ok().and_then(|m| m.video_mbps())
@@ -2374,6 +2383,13 @@ impl Library {
                 rows
             }
         };
+        if let Some([w, h]) = tr
+            .as_ref()
+            .and_then(|t| t.freeframe_crop)
+            .or(it.freeframe_crop)
+        {
+            rows.push(("FreeFrame crop", format!("{w} × {h}")));
+        }
         if let Some(rate) = tr.as_ref().and_then(|t| t.video_mbps) {
             rows.push(("Average video bitrate", format!("{rate:.2} Mbps")));
         }
@@ -2421,11 +2437,11 @@ impl Library {
             .and_then(|t| t.recorded_guard)
             .or(it.recorded_guard)
         {
-            use cam::album::RecordedGuard::{X5, X6};
+            use cam::album::RecordedGuard::{X4, X5, X6};
             let label = match guard {
                 X5(0) | X6(0) => t("Off (0)").to_owned(),
                 X6(5) => t("Premium (5)").to_owned(),
-                X5(code) | X6(code) => tr!("Unknown ({code})", code = code),
+                X4(code) | X5(code) | X6(code) => tr!("Unknown ({code})", code = code),
             };
             rows.push(("Recorded lens guard setting", label));
         }

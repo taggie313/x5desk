@@ -49,6 +49,7 @@ message Metadata {
   uint32 secs       = 10;
   Pair dims         = 19;
   Group group       = 26;
+  Pair resolution   = 44; // Nominal crop, separate from the coded dimensions.
   string calib_v3   = 54;
   optional uint32 guard_code = 68;
   uint32 ms         = 93;

@@ -25,6 +25,9 @@ message Settings {
   string calib_v3        = 81;
   Lens lens              = 82;
   BleWake ble_wake       = 97;
+  // Read-only X4 observations. Unverified semantics, preserve absence vs zero.
+  optional int32 x4_status_103 = 103;
+  optional int32 x4_status_150 = 150;
   string ota_version     = 110;
   string box_ota_version = 114;
   bool stitching         = 135;
@@ -77,6 +80,8 @@ enum Setting {
   SETTING_LENS        = 82;
   SETTING_STITCHING   = 135;
   SETTING_CALIB_V6    = 170;
+  SETTING_X4_STATUS_103 = 103;
+  SETTING_X4_STATUS_150 = 150;
   SETTING_ZONE        = 175;
   SETTING_STORAGES    = 176;
   SETTING_LINKS       = 198;

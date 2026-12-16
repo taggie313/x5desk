@@ -1,0 +1,19 @@
+#include <windows.h>
+1 DIALOGEX 0,0,332,265
+STYLE DS_CENTER | DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "Insta360 X4    /    WinUSB check v4"
+FONT 10,"Segoe UI"
+BEGIN
+    LTEXT "",104,14,12,302,16
+    CONTROL "",-1,"Static",SS_ETCHEDHORZ,14,31,304,1
+    LTEXT "",105,14,40,304,68
+    LTEXT "",106,14,117,304,20
+    PUSHBUTTON "WinUSB instructions",107,14,139,142,23
+    PUSHBUTTON "Official Zadig website",108,165,139,153,23
+    GROUPBOX "Before you share",-1,14,169,304,52
+    LTEXT "Reports include USB hardware IDs and drivers for devices connected during this check, plus camera settings and file counts. Connect only the X4. No photos or uploads.",-1,23,182,285,35
+    DEFPUSHBUTTON "Start read-only check",101,14,229,110,24
+    PUSHBUTTON "Review report",103,131,229,85,24,WS_DISABLED
+    PUSHBUTTON "Open folder",102,223,229,95,24,WS_DISABLED
+END
+

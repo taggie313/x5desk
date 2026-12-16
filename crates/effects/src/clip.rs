@@ -48,7 +48,11 @@ impl Clip {
             ));
         };
         // reversed dual track (#131 = 4): the first track holds lens 1
-        let lens = if meta.stream == 4 { [b, a] } else { [a, b] };
+        let lens = if meta.reversed_tracks() {
+            [b, a]
+        } else {
+            [a, b]
+        };
         let t0 = &mp4.tracks[lens[0]];
         let n = t0.samples.len().min(mp4.tracks[lens[1]].samples.len());
         let d = t0.shift(mp4.timescale);
@@ -118,7 +122,15 @@ impl Clip {
     /// The stitch pose of frame `k`: `p` (stabilisation; None: the camera's own orientation), then the exporter's
     /// framing (the X5 frames on lens 1).
     pub fn pose(&self, k: usize, p: Option<&[stab::Pose]>) -> Pose {
-        let f = Pose::euler(0.0, 0.0, if self.meta.stream == 4 { 180.0 } else { 0.0 });
+        let f = Pose::euler(
+            0.0,
+            0.0,
+            if self.meta.reversed_tracks() {
+                180.0
+            } else {
+                0.0
+            },
+        );
         match p {
             Some(p) => {
                 let p = p[k.min(p.len() - 1)];

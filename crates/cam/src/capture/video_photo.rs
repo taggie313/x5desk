@@ -1,9 +1,9 @@
-//! X5 single-lens still capture without stopping an active video.
+//! X4 and X5 single-lens still capture without stopping an active video.
 use super::*;
 
 impl St {
     pub(super) fn saving_freeframe_still(&self) -> bool {
-        self.x5_usb
+        (self.x5_usb || self.x4_usb)
             && self.cap == pb::CaptureState::SuperRecording as i32
             && self
                 .freeframe_still
@@ -11,6 +11,15 @@ impl St {
     }
 
     pub(super) fn still_rate(&self, mode: &str, rate: &str) -> bool {
+        if self.is_x4() {
+            return self.x4_usb
+                && !self.both
+                && matches!(
+                    (mode, rate),
+                    ("VIDEO_NORMAL" | "VIDEO_LOOPRECORDING", "3840_2160_30")
+                        | ("VIDEO_SUPER", "1920_1080_30")
+                );
+        }
         if !self.x5_usb || !self.single_rate(mode, rate, false) {
             return false;
         }
@@ -35,7 +44,7 @@ impl St {
             "VIDEO_SUPER" => pb::CaptureState::SuperRecording,
             _ => return None,
         };
-        if !self.x5_usb
+        if !(self.x5_usb || self.x4_usb && self.x4_active(&self.o, m))
             || self.saving_freeframe_still()
             || self.both
             || self.vals != self.mode
@@ -98,6 +107,13 @@ impl W {
         let before = c.capture_status().wait()?;
         if before.state != cap || before.elapsed < 3 {
             return Ok(refuse());
+        }
+        if self.st.x4_usb
+            && self.st.po.format == 5
+            && self.st.param_keys.contains(&(pb::Param::Format as i32))
+            && let Some(profile) = self.st.mode.as_deref().and_then(conf::func)
+        {
+            self.st.x4_still_restore = Some((profile, lens as i32, self.st.po.resolution));
         }
         // X5 can return an empty URI even when it saves a still. Never
         // repeat the shutter. Avoid listing the whole card on the Stop path.

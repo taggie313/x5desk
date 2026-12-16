@@ -32,6 +32,42 @@ fn error(e: link::Error) -> String {
         _ => "transport error".into(),
     }
 }
+#[cfg(any(target_os = "windows", test))]
+fn windows_ready(
+    vid: u16,
+    pid: u16,
+    driver: Option<&str>,
+    x4: bool,
+    interfaces: &[[u8; 3]],
+) -> bool {
+    x4 && (vid, pid) == (0x2e1a, 0x0002)
+        && driver.is_some_and(|s| s.eq_ignore_ascii_case("WinUSB"))
+        && interfaces.iter().any(|i| i[0] == 0 && i[1] == 255)
+}
+
+// Driver assignment can precede the Windows device actually starting.
+#[cfg(windows)]
+fn windows_started(d: &DeviceInfo) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "cfgmgr32")]
+    unsafe extern "system" {
+        fn CM_Locate_DevNodeW(node: *mut u32, id: *mut u16, flags: u32) -> u32;
+        fn CM_Get_DevNode_Status(status: *mut u32, problem: *mut u32, node: u32, flags: u32)
+        -> u32;
+    }
+    let mut id: Vec<_> = d.instance_id().encode_wide().chain([0]).collect();
+    let (mut node, mut status, mut problem) = (0, 0, 0);
+    const DN_STARTED: u32 = 0x8;
+    // SAFETY: owned, terminated UTF-16 buffer and local output fields live for
+    // both synchronous calls. The node is used only after successful lookup.
+    unsafe {
+        CM_Locate_DevNodeW(&mut node, id.as_mut_ptr(), 0) == 0
+            && CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) == 0
+            && problem == 0
+            && status & DN_STARTED != 0
+    }
+}
+
 fn detect(wait: Duration, report: &mut dyn FnMut(Value)) -> Result<DeviceInfo> {
     let start = Instant::now();
     let mut last = Value::Null;
@@ -54,7 +90,13 @@ fn detect(wait: Duration, report: &mut dyn FnMut(Value)) -> Result<DeviceInfo> {
                 .interfaces()
                 .map(|i| [i.interface_number(), i.class(), i.subclass()])
                 .collect();
-            let app = matches!(d.vendor_id(), 0x2e1a | 0x4255)
+            #[cfg(target_os = "windows")]
+            let ready = windows_ready(d.vendor_id(), d.product_id(), d.driver(), x4, &interfaces)
+                && windows_started(&d);
+            #[cfg(not(target_os = "windows"))]
+            let ready = true;
+            let app = ready
+                && matches!(d.vendor_id(), 0x2e1a | 0x4255)
                 && d.product_id() != 0x100a
                 && (interfaces.iter().any(|i| i[0] == 0 && i[1] == 255)
                     || (cfg!(target_os = "macos") && interfaces.is_empty()));
@@ -77,7 +119,7 @@ fn detect(wait: Duration, report: &mut dyn FnMut(Value)) -> Result<DeviceInfo> {
         if start.elapsed() >= wait {
             return Err("no matching X4 in USB control mode".into());
         }
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(100));
     }
 }
 // Export only shooting-mode identifiers and numeric choices. Never export raw config.
@@ -338,7 +380,7 @@ fn check(c: &Camera, rx: &Receiver<Event>, run: Run, report: &mut dyn FnMut(Valu
 }
 fn main() -> io::Result<()> {
     let (run, wait) = match std::env::args().nth(1).as_deref() {
-        None | Some("--read") => (Run::Read, 45),
+        None | Some("--read") => (Run::Read, if cfg!(windows) { 120 } else { 45 }),
         Some("--preview") => (Run::Preview, 45),
         Some("--photo") => (Run::Photo, 45),
         Some("--scan-only") => (Run::Read, 0),
@@ -359,12 +401,14 @@ fn main() -> io::Result<()> {
         .write(true)
         .open(&name)?;
     println!("Saving {name}. Connect the X4 and select USB control mode.");
-    let mut report = |v: Value| {
+    let clock = Instant::now();
+    let mut report = |mut v: Value| {
+        v["elapsed_ms"] = json!(clock.elapsed().as_millis());
         println!("{v}");
         writeln!(f, "{v}").expect("report write failed");
     };
     report(
-        json!({"suite":1,"system":std::env::consts::OS,"arch":std::env::consts::ARCH,"run":format!("{run:?}")}),
+        json!({"suite":4,"system":std::env::consts::OS,"arch":std::env::consts::ARCH,"run":format!("{run:?}")}),
     );
     let result = (|| -> Result<()> {
         let d = detect(Duration::from_secs(wait), &mut report)?;
@@ -527,4 +571,29 @@ mod tests {
         assert!(capabilities(b"{}").is_err());
         assert!(capabilities(b"bad data").is_err());
     }
+}
+
+#[test]
+fn winusb_only_after_x4_identity_and_control_interface() {
+    let vendor = [[0, 255, 0]];
+    assert!(windows_ready(0x2e1a, 2, Some("winusb"), true, &vendor));
+    for driver in [None, Some("USBSTOR"), Some("usbccgp"), Some("")] {
+        assert!(!windows_ready(0x2e1a, 2, driver, true, &vendor));
+    }
+    assert!(!windows_ready(0x2e1a, 2, Some("WinUSB"), false, &vendor));
+    assert!(!windows_ready(
+        0x070a,
+        0x4026,
+        Some("WinUSB"),
+        true,
+        &vendor
+    ));
+    assert!(!windows_ready(
+        0x2e1a,
+        2,
+        Some("WinUSB"),
+        true,
+        &[[0, 8, 6]]
+    ));
+    assert!(!windows_ready(0x2e1a, 2, Some("WinUSB"), true, &[]));
 }

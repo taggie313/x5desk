@@ -134,6 +134,22 @@ impl Drop for Pic {
 /// Shared by the asynchronous viewer and JPEG export.
 type Loaded = Result<(wgpu::Texture, Option<String>), String>;
 
+// The X4 single-photo original omits category and stream. Do not
+// classify arbitrary 2:1 images without the matching layout and optics.
+pub(crate) fn dual_photo(m: &media::insv::Meta) -> bool {
+    m.category == 2
+        || (m.camera == "Insta360 X4"
+            && m.category == 0
+            && m.stream == 0
+            && m.stitch == 1
+            && m.resolution == m.dimension
+            && matches!(
+                (m.dimension, m.crop),
+                ([5888, 2944], 5888.) | ([11904, 5952], 5952.)
+            )
+            && stitch::Calib::parse(&m.calib).is_ok_and(|c| c.lens_type == 71))
+}
+
 pub fn texture(g: &Gpu, cx: &Ctx, p: &Path) -> Loaded {
     let (px, w, h) = load(p)?;
     let _gate = crate::GATE.read();
@@ -143,7 +159,8 @@ pub fn texture(g: &Gpu, cx: &Ctx, p: &Path) -> Loaded {
         && h.is_multiple_of(4)
         && h >= 8
         && let Ok(t) = media::insv::Trailer::open(p)
-        && t.meta.category == 2
+        && dual_photo(&t.meta)
+        && (t.meta.category == 2 || t.meta.dimension == [w, h])
         && let Ok(cal) = export::recorded_calibration(&t.meta)
     {
         let out = stitch_photo(g, cx, &src, &t, &cal)?;

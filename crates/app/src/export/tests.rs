@@ -3017,7 +3017,7 @@ fn real_insp() {
         return;
     };
     let t = media::insv::Trailer::open(&p).unwrap();
-    assert!(matches!(t.meta.category, 2 | 6));
+    assert!(photo::dual_photo(&t.meta) || t.meta.category == 6);
     let mut b = vec![];
     t.get(media::insv::THUMBNAIL, &mut b).unwrap();
     let (tw, th, thumb) = link::nv12(&b).unwrap();
@@ -3046,7 +3046,11 @@ fn real_insp() {
             preset: None,
             ..Set::default()
         };
-        let job = task(spec.clone(), set, dir.0.join(name), [0.0; 2], false);
+        let mut source = spec.clone();
+        if !pano && t.meta.camera == "Insta360 X4" {
+            source.view.yaw = 180.;
+        }
+        let job = task(source, set, dir.0.join(name), [0.0; 2], false);
         k.photo(&g, &cx, &job).unwrap();
         let bytes = std::fs::read(&job.it.path).unwrap();
         assert_eq!(bytes.windows(5).any(|x| x == b"GPano"), pano);
@@ -3079,7 +3083,7 @@ fn real_insp() {
         "camera comparison: yaw offset {:.2} degrees, mean absolute luma error {mae:.2}/255",
         shift as f32 * 360. / 2048.
     );
-    if t.meta.category == 2 {
+    if photo::dual_photo(&t.meta) {
         assert!(mae < 20. && mae < 0.6 * err(shift + 1024));
     } else {
         // Already stitched. Compare at the original heading, including low-contrast night frames.
@@ -3129,4 +3133,72 @@ fn real_panorama_batch() {
         let (_, w, h) = photo::load(&item.path).unwrap();
         assert_eq!((w, h), size);
     }
+}
+
+/// Short, marked, dual-track 8K30 or 5.7K30 original. No sample placed in the source tree.
+#[test]
+fn real_x4_video() {
+    let Some(p) = std::env::var_os("X4_INSV").map(PathBuf::from) else {
+        return;
+    };
+    let t = media::insv::Trailer::open(&p).unwrap();
+    assert_eq!(t.meta.camera, "Insta360 X4");
+    assert!(t.meta.reversed_tracks());
+    assert!(
+        matches!(cam::shutter::local(&t),Some(cam::shutter::Reading::FirstSecond {primary_ms, secondary_ms:None}) if primary_ms > 0.)
+    );
+    assert!(t.imu().unwrap().len() > 100);
+    assert!(
+        t.marks()
+            .unwrap()
+            .iter()
+            .any(|&v| v > 0. && v < t.meta.duration_ms as f64 / 1000.)
+    );
+    let mut thumb = vec![];
+    t.get(media::insv::THUMBNAIL, &mut thumb).unwrap();
+    let (w, h, y) = link::nv12(&thumb).unwrap();
+    let (_l, g, cx) = gpu();
+    let dir = crate::clip::tests::Tmp::new("x4video");
+    let spec = Spec::of(&p).unwrap();
+    let set = Set {
+        preset: None,
+        pano: true,
+        w,
+        h,
+        codec: Codec::H264,
+        deep: false,
+        qp: Some(18),
+        raft: false,
+        ..Default::default()
+    };
+    let job = task(spec, set, dir.0.join("clip.mp4"), [0., 0.6], false);
+    Keep::default()
+        .video(&g, &cx, &job, &egui::Context::default())
+        .unwrap();
+    let px = ff_frame(&job.it.path, 2);
+    let (w, h) = (w as usize, h as usize);
+    assert_eq!(px.len(), 3 * w * h);
+    let error = |shift: usize| {
+        let mut total = 0.;
+        for j in (0..h).step_by(8) {
+            for i in (0..w).step_by(8) {
+                let k = 3 * (j * w + (i + shift) % w);
+                let l =
+                    0.2126 * px[k] as f32 + 0.7152 * px[k + 1] as f32 + 0.0722 * px[k + 2] as f32;
+                total += (l - y[j * w + i] as f32).abs();
+            }
+        }
+        total * 64. / (w * h) as f32
+    };
+    let (shift, mae) = (0..w)
+        .step_by(4)
+        .map(|s| (s, error(s)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    eprintln!(
+        "X4 clip luma MAE {mae:.2}, shift {shift}/{w}, opposite {:.2}",
+        error(shift + w / 2)
+    );
+    assert!(mae < 20. && mae < 0.6 * error(shift + w / 2));
+    assert!(shift.min(w - shift) < w / 16);
 }

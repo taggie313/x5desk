@@ -23,17 +23,31 @@ def pack(folder):
                 z.write(p,p.relative_to(folder.parent))
 
 with TemporaryDirectory() as tmp:
-    kit=Path(tmp)/("X4-Check-Windows" if windows else "X4-Check-Mac")
-    src=Path(tmp)/"X4-Check-Source"
+    kit=Path(tmp)/("X4-v4-Windows" if windows else "X4-Check-Mac")
+    src=Path(tmp)/("X4-v4-Source" if windows else "X4-Check-Source")
     for folder in [kit,src]:
         folder.mkdir()
         copy2(root/'LICENSE',folder/'LICENSE.txt')
         copy2('README.md',folder/'Read Me.txt')
     if windows:
-        copy2('target/x86_64-pc-windows-gnu/release/x4check.exe',kit)
-        launcher = 'Run X4 Check.cmd'
-        (kit/launcher).write_bytes(Path(launcher).read_text().replace('\n','\r\n').encode('ascii'))
-        copy2(launcher,src/launcher)
+        guide=Path('README.md').read_text().split('## Apple silicon Mac')[0].rstrip()
+        (kit/'Read Me.txt').write_bytes((guide+'\n').replace('\n','\r\n').encode('utf-8'))
+        support=kit/'Support'
+        support.mkdir()
+        copy2('target/x86_64-pc-windows-gnu/release/x4check.exe',support)
+        gcc='x86_64-w64-mingw32-gcc'
+        obj=Path(tmp)/'guide.o'
+        rc=['x86_64-w64-mingw32-windres','-J','rc','-O','coff']
+        if sys.platform=='darwin':
+            # macOS can strip loader paths when windres invokes a shell.
+            pre=Path(tmp)/'guide.i'
+            check_call([gcc,'-E','-DRC_INVOKED','-x','c','guide.rc','-o',pre])
+            check_call([*rc,'--preprocessor=cat',pre,obj])
+        else:
+            check_call([*rc,'guide.rc',obj])
+        check_call([gcc,'-std=c11','-Wall','-Wextra','-Werror','-mwindows','-municode',
+                    '-Os','-s','guide.c',obj,'-o',kit/'Start X4 Check.exe',
+                    '-lsetupapi','-lcfgmgr32','-lshell32'])
     else:
         binary=kit/'x4check'
         copy2('target/release/x4check',binary)
@@ -54,7 +68,7 @@ with TemporaryDirectory() as tmp:
         for p in licenses:
             copy2(p,dest)
     files=check_output(['git','ls-files','crates/link','crates/proto'],cwd=root,text=True)
-    for path in files.splitlines()+['Cargo.toml','tools/x4check/Cargo.toml','tools/x4check/Cargo.lock','tools/x4check/src/main.rs']:
+    for path in files.splitlines()+['Cargo.toml','tools/x4check/Cargo.toml','tools/x4check/Cargo.lock','tools/x4check/src/main.rs','tools/x4check/guide.c','tools/x4check/usbwatch.h','tools/x4check/usbids.h','tools/x4check/driver_state.h','tools/x4check/driver_test.c','tools/x4check/replay.py','tools/x4check/guide.rc','tools/x4check/Run X4 Check.cmd','tools/x4check/README.md','tools/x4check/package.py']:
         dst=src/path
         dst.parent.mkdir(parents=True,exist_ok=True)
         copy2(root/path,dst)

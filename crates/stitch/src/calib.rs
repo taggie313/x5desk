@@ -21,7 +21,7 @@ pub enum Model {
 
 #[derive(Clone, Debug)]
 pub struct Lens {
-    /// Principal point, lens-local calibration pixels (lens `i` has `i·side` subtracted from x).
+    /// Principal point, lens-local calibration pixels (relative to the centered square).
     pub cx: f64,
     pub cy: f64,
     /// World -> camera rotation, row-major, including lens 1's fixed 180° about Z.
@@ -43,6 +43,7 @@ pub struct Calib {
 
 /// Lens type 113 (X5, "A3"): FOV and the v1 polynomial normalised to radians.
 const X5_TYPE: u32 = 113;
+const X4_TYPE: u32 = 71;
 /// Lens type 193 (X6). Its v6 string is the same with the premium lens guards on and off (the trailer flags the
 /// guard elsewhere: #68, 5 with them, 0 without), and the 7680 crop window of its video holds 200° of each lens, as
 /// the X5's (firmware v1.3.59). Only v6 strings have been seen; v1 would need its own polynomial.
@@ -80,6 +81,14 @@ impl Calib {
             (num(per - 2)?, num(per - 1)?, num(per)? as u32)
         };
         match ty {
+            X4_TYPE
+                if version == 3
+                    && t.len() == 40
+                    && w == 16000.
+                    && h == 6000.
+                    && num(36)? == w
+                    && num(37)? == h
+                    && num(38)? == X4_TYPE as f64 => {}
             X5_TYPE => {}
             X6_TYPE if version != 1 => {}
             X6_TYPE => return Err("X6 (lens type 193) with a v1 calibration is unsupported".into()),
@@ -89,7 +98,10 @@ impl Calib {
                 ));
             }
         }
-        let side = w / 2.0;
+        // X4 v3 calibrates each eye in an 8000 × 6000 rectangle. The
+        // square source crop is centered in that rectangle.
+        let stride = w / 2.0;
+        let side = if ty == X4_TYPE { h } else { stride };
         if side != h {
             return Err(format!("unexpected calibration frame {w}x{h}"));
         }
@@ -129,7 +141,7 @@ impl Calib {
                 }
             }
             Ok(Lens {
-                cx: v(c)? - i as f64 * side,
+                cx: v(c)? - i as f64 * stride - (stride - side) / 2.,
                 cy: v(c + 1)?,
                 rot,
                 model,
@@ -309,6 +321,19 @@ mod tests {
         assert!(Calib::parse(&v1).unwrap_err().contains("v1"));
     }
 
+    #[test]
+    fn x4_centered_rectangles() {
+        let s = V3.replace("_10752_5376_113_", "_16000_6000_71_");
+        let c = Calib::parse(&s).unwrap();
+        assert_eq!(c.side, 6000.);
+        assert_eq!(c.lens[0].cx, 2690. - 1000.);
+        assert_eq!(c.lens[1].cx, 8070. - 9000.);
+        assert!(Calib::parse(&s.replacen("_71_", "_72_", 1)).is_err());
+        assert!(Calib::parse(&s.replacen("_6000_", "_5999_", 1)).is_err());
+        let mut parts = s.split('_').collect::<Vec<_>>();
+        parts[38] = "72";
+        assert!(Calib::parse(&parts.join("_")).is_err());
+    }
     #[test]
     fn v3_lens0() {
         let c = Calib::parse(V3).unwrap();

@@ -1,6 +1,6 @@
 # Camera USB API • implementation guide
 
-Scope as of 2026-12-13. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. The X4 and phone transports remain unverified. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
+Scope as of 2026-12-14. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. See [X4 USB](x4-usb.md) for Windows v1.9.21 configuration 46. Phone transports remain unverified here. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
 
 ## Offline checks
 
@@ -19,8 +19,8 @@ command sequence.
 
 ## From cable to a read-only session
 
-1. Select Control with Android. X5 and X6 can both use 2e1a:0002. Check product name, vendor interface 0, bulk OUT 01 and IN 81. Queue reads before sending. Keep one owner for USB, heartbeat, reassembly and pending calls.
-2. Send empty type 5 immediately and every second. On X5 wait for the V1 sync marker. X6 uses UCD2 immediately. Treat 30 seconds without sync or traffic as a failed session. Never infer readiness from a successful USB write.
+1. Select Control with Android. X4, X5 and X6 can all use 2e1a:0002. Check product name, vendor interface 0, bulk OUT 01 and IN 81. Queue reads before sending. Keep one owner for USB, heartbeat, reassembly and pending calls.
+2. Send empty type 5 immediately and every second. On X4 and X5 wait for the V1 sync marker. X6 uses UCD2 immediately. Treat 30 seconds without sync or traffic as a failed session. Never infer readiness from a successful USB write.
 3. Send method 8 with unpacked keys 48 and 30. Require status 200, the matching transaction and expected model. Check firmware. Then read method 15 and require a present status. Only state 0 is idle. Read 8 for keys 40, 41 and 82 and compare with 66.
 4. Locate configuration with 83 kind 3 and fetch /CONF. Choose Sphere01F or Fisheyes01F on this X6. Resolve support_attrs and dependencies against the active mode. Empty overrides win over defaults. Disable unknown combinations. Read the current profile with 10 before enabling edits.
 5. On disconnect abandon pending calls and timers. Start with a fresh transaction ID and repeat discovery. A timeout after a shutter or lens command has an uncertain outcome. Reconcile with status, settings and file inventory before deciding what to do next.
@@ -29,7 +29,7 @@ command sequence.
 
 Integers below are little-endian. Accumulate partial USB transfers and split concatenated packets. Bound lengths before allocation. Reject malformed headers and bad checks. Keep transaction IDs independent of packet counters.
 
-- X5 V1 has u32 total bytes including padding, u8 type and u16 padding length. Append one pad byte if unpadded length is a multiple of 512. Sync hex 1100000006000073794e63654e64696e53. Busy hex 08000000b0000001.
+- X4 and X5 use V1 with u32 total bytes including padding, u8 type and u16 padding length. Append one pad byte if unpadded length is a multiple of 512. Sync hex 1100000006000073794e63654e64696e53. Busy hex 08000000b0000001.
 - X6 uses ASCII UCD2, version 1, header size 12, type and rolling counter (one byte each), u32 payload size, payload and u32 check. No V1 padding or sync. Cap payload at 16 MiB as in this implementation. Start at 0xffffffff. XOR each header and payload byte into the low byte, then perform 32 MSB-first shifts, XORing 0x04c11db7 on each outgoing one bit. Keep 32 bits and append directly.
 - For outgoing X6 USB packets on v1.4.165, start at 1, advance once per packet including heartbeats and tunnel traffic, and follow 255 with **1**. Never emit counter 0. Method 15 calls with zero timed out in live tests. The next transaction ID still increments normally. Keep the receiver independent of this sending rule.
 - Type 4 payload starts with u16 method (reply uses status), u8 content (2 protobuf or 1 raw), u32 flags and two reserved zero bytes. Bit 31 marks the end, bit 30 identifies notifications, low 30 bits identify the transaction. Reassemble by direction and ID and use the final code. Handle notices asynchronously. Ignore stale replies. On non-200 preserve status and decode Error if possible.

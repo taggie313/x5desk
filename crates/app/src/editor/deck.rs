@@ -49,7 +49,7 @@ impl Info {
             return Err(crate::l10n::t("no lens calibration in the trailer").into());
         }
         Ok(Info {
-            frame: Pose::euler(0.0, 0.0, if meta.stream == 4 { 180.0 } else { 0.0 }),
+            frame: Pose::euler(0.0, 0.0, if meta.reversed_tracks() { 180.0 } else { 0.0 }),
             files: w.main,
             meta,
             poses: None,

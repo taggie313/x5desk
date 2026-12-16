@@ -8,6 +8,7 @@ pub type Values = BTreeMap<String, String>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
     pub x6: bool,
+    pub x4: bool,
     pub lens: pb::Lens,
     pub mode: String,
     pub values: Values,
@@ -33,6 +34,22 @@ fn checked(x6: bool, lens: pb::Lens, mode: &str, key: &str) -> bool {
 }
 
 impl St {
+    fn preset_key(&self, lens: pb::Lens, m: &str, k: &str) -> bool {
+        if self.is_x4() {
+            // Avoid restoring hidden manual axes or changing the capture size.
+            matches!(
+                k,
+                "white_balance"
+                    | "exposure_bias"
+                    | "photography_self_timer"
+                    | "fov_type"
+                    | "color_mode"
+            ) && self.x4_control(m, k)
+        } else {
+            checked(self.x6, lens, m, k)
+        }
+    }
+
     pub fn preset(&self) -> Option<Preset> {
         let m = self.mode.as_deref()?;
         let lens = pb::Lens::try_from(self.o.lens).ok()?;
@@ -48,7 +65,7 @@ impl St {
                 .all(|&p| self.param_keys.contains(&(p as i32)));
         if self.both != (lens == pb::Lens::Both)
             || !self.both
-                && !((self.x5_usb || x6_pro)
+                && !((self.x4_usb || self.x5_usb || x6_pro)
                     && m == "VIDEO_NORMAL"
                     && self.po.resolution == 24
                     && self.param_keys.contains(&(pb::Param::Resolution as i32))
@@ -62,7 +79,7 @@ impl St {
         let md = self.conf.as_ref()?.block(self.both)?.mode(m)?;
         let mut values = Values::new();
         for (key, slot, _) in conf::KEYS {
-            if checked(self.x6, lens, m, key)
+            if self.preset_key(lens, m, key)
                 && let Some(v) = self.cur(md, key)
                 && self.allowed(key).contains(&v)
                 && conf::write(slot, &v, &self.po, conf::func(m)?, conf::photo(m)).is_some()
@@ -72,6 +89,7 @@ impl St {
         }
         (!values.is_empty()).then(|| Preset {
             x6: self.x6,
+            x4: self.x4_usb,
             lens,
             mode: m.into(),
             values,
@@ -93,7 +111,7 @@ impl W {
                 return Err("camera changed".into());
             }
             self.load();
-            if before.x6
+            if (before.x6 || before.x4)
                 && before.lens != pb::Lens::Both
                 && c.active_sensor().wait().map_err(|e| e.to_string())?.device != before.lens as i32
             {
@@ -116,7 +134,7 @@ impl W {
             // may only become selectable after a preceding write (e.g. ISO after Manual).
             if values.is_empty()
                 || values.iter().any(|(k, v)| {
-                    !checked(before.x6, before.lens, m, k)
+                    !self.st.preset_key(before.lens, m, k)
                         || !(before.x6 && k == "video_iso_top_limit" && v == "0")
                             && !md
                                 .keys

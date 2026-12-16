@@ -82,8 +82,8 @@ impl Sequence {
                             .suffix(" s"),
                     );
                 });
-                ui.label(t(if s.x6 {
-                    "Keep the app open and camera connected. The X6 applies the timer to every shot."
+                ui.label(t(if s.x6 || s.x4_usb {
+                    "Keep the app open and camera connected. The camera applies the timer to every shot."
                 } else {
                     "Keep the app open and camera connected. Self-timer applies to the first shot."
                 }));

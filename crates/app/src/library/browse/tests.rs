@@ -589,6 +589,18 @@ fn series_by_directory_kind_and_id() {
 }
 
 #[test]
+fn x4_freeframe_original_metadata() {
+    let Some(path) = std::env::var_os("X4_FREEFRAME_MP4") else {
+        return;
+    };
+    let tr = trailer(Path::new(&path)).expect("original X4 4K30 FreeFrame clip");
+    assert_eq!(tr.dim, [4608, 4608]);
+    assert_eq!(tr.freeframe_crop, Some([3840, 2160]));
+    assert_eq!(tr.recorded_guard, Some(cam::album::RecordedGuard::X4(6)));
+    assert!(tr.video_mbps.is_some_and(|rate| rate > 0.));
+}
+
+#[test]
 fn x6_original_metadata() {
     let Some(path) = std::env::var_os("X6_PREMIUM_CLIP") else {
         return;

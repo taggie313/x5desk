@@ -277,12 +277,12 @@ impl Conf {
         Ok(Conf { version, blocks })
     }
 
-    /// Sphere (both lenses) or Fisheyes (one), X5 06C or X6 01F.
+    /// Sphere (both lenses) or Fisheyes (one), X4 586, X5 06C or X6 01F.
     pub fn block(&self, both: bool) -> Option<&Block> {
         let names = if both {
-            ["Sphere06C", "Sphere01F"]
+            ["Sphere06C", "Sphere01F", "Sphere586"]
         } else {
-            ["Fisheyes06C", "Fisheyes01F"]
+            ["Fisheyes06C", "Fisheyes01F", "Fisheyes586"]
         };
         self.blocks
             .iter()
@@ -944,6 +944,8 @@ pub fn marks(mode: &str) -> bool {
 pub fn label(mode: &str) -> &str {
     match mode {
         "PHOTO_SINGLE" => "Photo",
+        "PHOTO_HDR" => "HDR Photo",
+        "VIDEO_HDR" => "HDR Video",
         "PHOTO_BURST" => "Burst",
         "PHOTO_INTERVAL" => "Interval",
         "PHOTO_STARLAPSE" => "Starlapse",

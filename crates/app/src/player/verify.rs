@@ -62,7 +62,7 @@ impl Rig {
 
     /// The stabilisation of `file` (`s` plays it) once its poses are in.
     fn stab(&self, file: &Path, s: &Src, m: &Meta, mode: gyro::Mode) -> Stab {
-        let yaw = if m.stream == 4 { 180.0 } else { 0.0 };
+        let yaw = if m.reversed_tracks() { 180.0 } else { 0.0 };
         let mut st = Stab::new(
             &self.gyro,
             file.into(),
@@ -464,7 +464,7 @@ fn stab_forward() {
     let (r, f) = (Rig::new(), d.join("v606.insv"));
     let m = Trailer::open(&f).unwrap().meta;
     let s = r.src(std::slice::from_ref(&f), &m, 3840.0, 0);
-    let yaw = if m.stream == 4 { 180.0 } else { 0.0 };
+    let yaw = if m.reversed_tracks() { 180.0 } else { 0.0 };
     let gpu = Some((r.g.clone(), r.cx.clone()));
     let mut st = Stab::new(
         &r.gyro,
@@ -686,7 +686,7 @@ fn seam_cost() {
             .map(|n| n.parse().unwrap())
         {
             let s = r.src(std::slice::from_ref(&f), &m, 3840.0, 0);
-            let o = Pose::euler(0.0, 0.0, if m.stream == 4 { 180.0 } else { 0.0 });
+            let o = Pose::euler(0.0, 0.0, if m.reversed_tracks() { 180.0 } else { 0.0 });
             let mut seam = (n > 0).then(|| Seam::new(&r.g, &r.cx, &s).unwrap());
             let t0 = Instant::now();
             while seam.as_ref().is_some_and(|f| f.raft.is_none()) || !s.v.queued() {
