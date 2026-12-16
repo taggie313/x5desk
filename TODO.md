@@ -1805,8 +1805,11 @@ format the SD card.
   fake's run is stopped; it failed before the fix.
 - [x] **Activity listed jobs of one ms in record order** (M4 stage 4b's fix round 2; fixed in stage 5b):
   `activity::host::read` sorts by `(at, job::seq)` as `job_list` does (`activity::tests::read_order`).
-- [ ] **Link idle timeout 30 s against the app's 10 s USB watchdog:** a camera that takes data but sends nothing is
-  given up after 30 s (`IDLE`).
+- [x] **Link idle timeout 30 s against the app's 10 s USB watchdog:** a camera that takes data but sends nothing was
+  given up after 30 s (`IDLE`). 10 s since 2026-12-16 (the user's choice), for the link (no inbound byte; the camera
+  heartbeats about once a second) and for a transfer that gets nothing (`link::io`). The simulated camera
+  (`link::sim`) now answers each of the link's heartbeats with one, as the X5 heartbeats too: without it cam's
+  `silent_time`, whose muted clock write leaves the link with nothing inbound, lost its link at 10 s.
 - [x] **The header said Wi-Fi** between the bus reporting the camera gone and its session's end (2026-12-06). The
   header's line, the rail's chip and Activity's download rows took the link from the bus (app mode: USB, else Wi-Fi);
   the camera worker now keeps the session's own link (`Info::net`, set when a connection starts) and the three read it
@@ -1896,8 +1899,17 @@ format the SD card.
   policy. Since 2026-12-06 a child that ends with a non-zero code and no answer after naming an adapter (a driver's
   `exit()`, an abort turned into a code) counts as a crash on it (hook `gpu-check-exit`, `target/small-scratch`; on
   the Radeon alone and with both GPUs listed, the 4090 never opened); one that exits 0 that way still counts as an
-  error. Not covered: the window runs no self-test, so a 4090 that opens but decodes wrongly is still taken (the host's
-  child at every start would find it, +0.15–1.2 s a start). On macOS (2026-12-04) wgpu's Metal backend reports vendor 0,
+  error. Since 2026-12-16 the window runs the same check at every start (the user: "Do the test on every
+  start."), in a child before its device opens (`export::agent::Check`, awaited at `gpu::open`'s first `take`, the
+  window's adapter listing hidden behind it): on Automatic's adapter; or the Settings pick alone, then Automatic's order
+  without it; or `--gpu`'s alone. The GPU lost last time is `--skip`ped. An adapter that fails is passed over for the
+  process as on the host (Settings' Passed over, stderr). With none passing (one adapter alone too), the window starts
+  anyway on what it would have taken, less adapters a child crashed or hung on while another is left, and Graphics
+  says "GPU check failed" (`gpu::CHECK`). `--gpu`'s failure is said, never switched. No marker: the next start's check
+  finds it again. Hooks `gpu-check-*` drive it (`agent::tests::window_check`, fake children; `target/startcheck-scratch`).
+  On the Radeon +57 ms a start (median; check 67 ms, about 10 ms hidden; the child's 50 ms poll made it 101 ms, now
+  5 ms). A child that hangs holds the window's start up to `CHILD` (20 s) before the next adapter is tried. Not run: a
+  window (no display), the 4090, macOS. On macOS (2026-12-04) wgpu's Metal backend reports vendor 0,
   device 0 and no driver for every adapter, so one skipped adapter skipped them all and the host could open one its
   child passed over: the host now tells adapters apart by name too, and burn's cache dir adds the name where both ids
   are 0 (`0000-0000-Apple-M4`); a start whose every adapter crashed, hung or ended without an answer (one alone: every
