@@ -525,7 +525,9 @@ mod tests {
             ];
             a.extend_from_slice(args);
             a.push(o.to_str().unwrap());
-            tool("ffmpeg", &a);
+            // On Windows the DASH muxer can resolve single_file_name relative
+            // to the working directory instead of the manifest directory.
+            crate::tests::tool_in("ffmpeg", &a, Some(&d));
             let y = load(&f).unwrap();
             let len = y.len() / 2;
             // offset against the exact signal (search ±3000 frames), then SNR over the middle

@@ -28,7 +28,15 @@ pub fn fixtures() -> PathBuf {
 
 /// Runs a test tool (ffprobe / ffmpeg) and returns stdout; panics with stderr on failure.
 pub fn tool(cmd: &str, args: &[&str]) -> String {
-    let o = Command::new(cmd)
+    tool_in(cmd, args, None)
+}
+
+pub(crate) fn tool_in(cmd: &str, args: &[&str], dir: Option<&std::path::Path>) -> String {
+    let mut command = Command::new(cmd);
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    let o = command
         .args(args)
         .output()
         .unwrap_or_else(|e| panic!("{cmd}: {e}"));
