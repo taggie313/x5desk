@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>X5Desk • USB protocol explorer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#172c39;font:15px/1.48 system-ui}
+header{background:#122b38;color:white;padding:20px 4%}header,nav,.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header b{font-size:21px;margin-right:auto}header small{color:#87ddca}nav{padding:14px 4%;background:white;border-bottom:1px solid #d7dfe4}
+main{max-width:1480px;margin:0 auto;padding:24px 4%}
+button,input,select{font:inherit;padding:8px 12px;border:1px solid #cad6de;border-radius:7px;background:white;color:inherit;max-width:100%}
+button{cursor:pointer;text-align:left}button:hover{border-color:#008577}button.active{background:#086a65;color:white;border-color:#086a65}
+input[type=search]{flex:1;min-width:180px}h2{font-size:21px;overflow-wrap:anywhere;margin:0 0 8px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#456172;margin:22px 0 8px}
+small{font-size:13px}article,aside{background:white;border-radius:10px;padding:20px;border:1px solid #dbe4ea;min-width:0}
+.grid{display:grid;grid-template-columns:minmax(240px,30%) minmax(0,1fr);gap:18px;margin-top:16px}
+aside{padding:6px;max-height:75vh;overflow:auto}aside button{display:block;width:100%;font:13px/1.65 ui-monospace,monospace;border:0;overflow-wrap:anywhere}
+code,pre{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+pre{background:#f1f5f7;padding:12px;border-radius:6px}p{margin:6px 0 14px}details{border-top:1px solid #e0e7ea;padding:10px 0}summary{cursor:pointer}
+.row{display:grid;grid-template-columns:45px 85px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid #e1e8ec}
+.row b{color:#086a65}a{color:#056d7c}.muted{color:#536675}.flag{background:#fff0d6;color:#7e4810;padding:10px;border-radius:6px}
+@media(max-width:720px){.grid{display:block}aside{max-height:190px;margin-bottom:12px}article{padding:14px}nav{gap:5px}button{font-size:14px}}
+</style>
+<header><b>X5Desk &nbsp; / &nbsp; USB protocol explorer</b><small>OFFLINE &nbsp; · &nbsp; X4 &nbsp; X5 &nbsp; X6</small></header>
+<nav id="tabs"></nav><main>
+<div class="toolbar"><input id="search" type="search" placeholder="Find a name, number, field or example" aria-label="Search">
+<select id="model" aria-label="Camera"><option>All models</option><option>X4</option><option>X5</option><option>X6</option></select>
+<select id="type" aria-label="Filter"><option>All methods</option><option>Reads</option><option>Writes</option><option>Capture</option><option>Observed</option><option>Unmarked</option></select>
+<label id="fault"><input type="checkbox" id="ignore"> Ignore lens changes</label>
+<small id="count"></small></div><div class="grid"><aside id="list"></aside><article id="detail"></article></div>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), safe=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const tabs=['Methods','Fields & enums','Notifications','Simulator','Bench notes'];
+const methodList=Object.entries(data.methods).sort((a,b)=>a[1].id-b[1].id);
+const examples=name=>Object.entries(data.examples).filter(([,e])=>e.method===name);
+const link=type=>Object.hasOwn(data.schema,type)?'<a href="#1/'+encodeURIComponent(type)+'">'+safe(type)+'</a>':safe(type);
+const block=t=>'<pre>'+safe(t)+'</pre>';
+const fields=t=>Object.entries(data.schema[t]||{}).map(([n,vals])=>vals.map(([name,type])=>'<div><code>'+n+' &nbsp; '+safe(name)+'</code> '+link(type)+'</div>').join('')).join('');
+let tab=0,selected='';
+function entries(){
+ const model=$('model').value, filter=$('type').value, models=data.models[model]?[model]:Object.keys(data.models);
+ const cam=models[0];
+ if(tab===0)return methodList.flatMap(([name,m])=>{
+ const observed=models.some(k=>data.evidence[k][m.id]);
+ if(filter==='Observed'&&!observed||filter==='Unmarked'&&observed||filter==='Reads'&&!/^(READ|GET|LIST|LOCATE|CAPTURE_STATUS)/.test(name)||filter==='Writes'&&!/^(SET|WRITE)/.test(name)||filter==='Capture'&&m.scope!=='capture')return [];
+ const ex=examples(name);
+ return [{id:m.id,key:name,title:m.id+'  '+name,text:[m.request,m.response,m.check,m.scope,...ex.map(([n,e])=>n+' '+e.text)].join(' '),body:()=>{
+ const evidence=models.map(k=>{const [label,note]=data.evidence[k][m.id]||['Unmarked','No method-level finding indexed.'];
+ return '<div class="row"><a href="#4/'+k+'">'+k+'</a><b>'+safe(label)+'</b><span>'+safe(note)+'</span></div>'}).join('');
+ return '<h2>'+safe(name)+'</h2><code>'+m.id+' · 0x'+m.id.toString(16)+' · '+link(m.request)+' → '+link(m.response)+'</code><h3>X6 client · '+safe(m.scope)+'</h3><p>'+safe(m.check)+'</p><h3>Hardware evidence</h3>'+evidence+
+ '<p class="muted">Findings apply to tested profiles only. Unmarked means unknown. Select a model name for the original bench notes.</p>'+
+ '<h3>Request and response fields</h3>'+[m.request,m.response].map(t=>'<details><summary>'+link(t)+'</summary>'+fields(t)+'</details>').join('')+
+ '<h3>X6 examples · '+ex.length+'</h3>'+ex.map(([n,e])=>'<details><summary>'+safe(n)+'</summary>'+block(e.text||'Empty request')+'<small>UCD2 request · hex</small>'+block(e.ucd2_hex)+'</details>').join('')}}]});
+ if(tab===1)return Object.entries(data.schema).map(([name,s])=>({key:name,title:name,text:JSON.stringify(s),numbers:Object.keys(s),body:()=>'<h2>'+safe(name)+'</h2>'+fields(name)}));
+ if(tab===2)return Object.entries(data.notifications).map(([n,e])=>({key:e.name,id:+n,title:n+'  '+e.name,text:e.body,body:()=>'<h2>'+safe(e.name)+'</h2>'+n+' · '+link(e.body)+fields(e.body)}));
+ if(tab===3)return data.traces[cam][+$('ignore').checked].map((r,i)=>({key:String(i),title:(i+1)+'  '+r.step,text:r.decoded,body:()=>'<h2>'+cam+' · '+safe(r.step)+'</h2><p class="flag">Simulated exchange '+(i+1)+' of 9. No USB access. The sequence starts with front selection and attempts a cut to rear while recording.</p><a href="#0/'+data.examples[r.step].method+'">Method reference</a><h3>Decoded response</h3>'+block(r.decoded)+'<h3>'+(cam==='X6'?'UCD2':'V1')+' request</h3>'+block(r.request)+'<h3>Response</h3>'+block(r.reply)+'<p>Select step 7 to verify the active lens after the acknowledgement. The X4 keeps Front in this scenario. Ignoring both selections leaves Both.</p>'}));
+ return models.map(k=>({key:k,title:k+' · '+data.models[k],text:data.notes[k],body:()=>'<h2>'+k+' · '+data.models[k]+'</h2>'+block(data.notes[k])}));
+}
+function show(){
+ $('tabs').innerHTML=tabs.map((name,i)=>'<button class="'+(i===tab?'active':'')+'" data-tab="'+i+'">'+name+'</button>').join('');
+ $('type').hidden=tab!==0;$('fault').hidden=tab!==3;$('model').hidden=tab===1||tab===2;
+ $('model').options[0].disabled=tab===3;
+ if(tab===3&&$('model').selectedIndex===0)$('model').value='X6';
+ const q=$('search').value.trim().toLowerCase(),number=/^(0x[\da-f]+|\d+)$/.test(q);
+ const rows=entries().filter(r=>number?(r.id===Number(q)||r.numbers?.includes(String(Number(q)))):(r.title+' '+r.text).toLowerCase().includes(q));
+ const current=rows.find(r=>r.key===selected)||rows[0];
+ $('count').textContent=rows.length+' results';
+ $('list').innerHTML=rows.map(r=>'<button class="'+(r===current?'active':'')+'" data-key="'+safe(r.key)+'">'+safe(r.title)+'</button>').join('');
+ $('detail').innerHTML=current?current.body():'No matching entries. Clear the search or change filters.';
+}
+function route(){
+ const [n,key]=location.hash.slice(1).split('/');
+ tab=tabs[+n]?+n:0;selected=key||'';$('search').value='';$('type').selectedIndex=0;
+ if(tab===4&&Object.hasOwn(data.models,key))$('model').value=key;
+ show();$('list').querySelector('.active')?.scrollIntoView({block:'nearest'});
+}
+$('tabs').onclick=e=>{if(e.target.dataset.tab)location.hash=e.target.dataset.tab};
+$('list').onclick=e=>{const k=e.target.dataset.key;if(k){selected=k;history.replaceState(null,'','#'+tab+'/'+k);show()}};
+$('model').onchange=$('type').onchange=$('ignore').onchange=$('search').oninput=show;
+window.onhashchange=route;route();
+</script></html>
