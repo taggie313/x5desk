@@ -30,7 +30,8 @@ comparison page <https://claude.ai/artifact/WzKEEXqGvqmLj1ojXMq9p8>). Their figu
   camera's own panorama from 0.94–1.10° to 0.29–0.30° on four guarded clips (4K30, 8K30, 8K50), and forced on a bare
   clip made it worse (0.28° → 1.00°). Asked for (2026-12-17): field 68 read as metadata first, with tests on
   synthetic trailers; then the correction from a table by model and guard state, checked on a second body or scene.
-  Unknown: whether the X5 writes field 68.
+  Unknown: whether the X5 writes field 68. The user has X5 lens guards, stored away (2026-12-17): a pair of X5 clips
+  with and without them comes later.
 - [ ] **Score colour matching against the Insta360 app's export.** golblick found lens balancing worse than none against
   the vendor player (error 4.0 with, 2.4 without; near content moved 10–13 levels). Ours (`Opts::colour`, on by default:
   `app/src/export.rs` `colour: true`) was never scored that way. Error against an Insta360 app export of the same clip,
@@ -946,8 +947,19 @@ ride; held out of the flag training: 2026-04-16 and the sample clips v606 / v627
   camera (its frames cross into the Frame Server's LocalService account) and the MCP server's tests. Type-checked here
   2026-12-14 (`cargo check --target x86_64-pc-windows-msvc`; turso_sdk_kit's build script, under burn, wants `rc.exe`:
   a symlink named so to `llvm-rc` on PATH serves): the libraries and the app check, with 14 warnings, mostly dead code
-  where the window's hosting of agents is Unix only; the tests don't (`--all-targets`: the app's unit tests and `mcp`,
-  export's `export`, live's `rtmp`, stitch's unit tests use `std::os::unix`, `libc` or `mcp::remote`).
+  where the window's hosting of agents is Unix only. The test targets build too (`--all-targets`), the tests that need
+  symlinks, FIFOs, signals, `mcp::remote` or `libc::mktime` gated with `cfg(unix)`. Run on Windows 2026-12-14
+  (`cargo test --release --workspace --no-fail-fast`, RTX 3080, no samples): 877 passed, 2 failed, 6 ignored. Fails:
+  `export`'s `jpeg_synthetic` (the `djpeg` there wants an output file, it doesn't write to stdout; MSYS2's
+  libjpeg-turbo 3.2.1 `djpeg` writes to stdout and passes, PR #3's comments) and `media`'s `music::formats` (ffmpeg's
+  DASH muxer wrote `-single_file_name` into its working directory; since 2026-12-17 it runs in the test's dir, the fix
+  that passed on Windows 11 with a Radeon 780M in a comment on PR #3; not run on Windows here). Gated with `cfg(unix)` because Windows has no IANA time
+  zone, so the camera's clock is never set (`cam::camera::clock`; a Windows to IANA zone mapping would lift it):
+  `camera::tests`' clock tests, `mcp`'s `attached::{release,sessions,connect_race}`, `app`'s `clock_row`; and
+  `live::tests::obs_card`, as OBS has no source here. Open: four of cam's gated tests read no clock note, so something
+  else fails for them on Windows: `unsafe_names` (connects with `clock: false`, waits for the album's note only; it is
+  the test of camera names that would leave the download folder, `..\..\AppData…`, `C:\…`, `CON.lrv`, which matters
+  most there), `delete_unnoted`, `deferred`, `claim_quiet`. Run them on Windows and fix what fails.
 
 ## AI features
 
@@ -1348,8 +1360,8 @@ format the SD card.
 
 - [ ] **Insta360 X6** (the user, 2026-12-17: "yes to taking on x6 support"). An X6 owner offered the work in issue #1
   (calibration, USB, live preview, camera control, in small PRs, tested on an X5 and an X6); nobody here has an X6, so
-  hardware checks come from them. Reviewed 2026-12-17: #4 (lens type 193 in v6 calibration; asked to mark the 200°
-  field of view as the X5's or check the seams), #5 (an empty volume not opened by itself; on the review's
+  hardware checks come from them. Reviewed 2026-12-17: #4 (lens type 193 in v6 calibration, the X5's 200° mask
+  borrowed until measured: squash-merged 2026-12-17 as e24da3f), #5 (an empty volume not opened by itself; on the review's
   suggestion for every model, squash-merged 2026-12-17 as 086f294), #6 (a test-only UCD2 framing codec on captured packets: asked to bring it with the X6 USB transport
   that uses it, with fixtures the tests build). Captured X6 data stays out of the repository as the X5's does.
 - [x] **Live preview and downloads at once.** On 2026-12-04 the user's X5 left Android App mode "due to an error"
