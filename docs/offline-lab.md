@@ -59,3 +59,23 @@ The separately built X6 Status launcher uses the read-only USB submission
 branch, not the simulator. Start it before selecting Control with Android.
 It retries missing devices and transient disconnects. Close other USB camera
 clients first. Ctrl-C stops it. The live X6 check still requires hardware.
+
+## View-following stereo
+
+Open tools/spatial.html locally and play the 12-second orbit. At three seconds
+the view points right and the forward pulse should favor the left ear. Compare
+with the W-only mode at the same time. Fixed view rerenders on slider release.
+Import a Director v1 JSON camera path to follow pan, tilt and roll. A short
+path holds its last pose. Zoom leaves the stereo angle fixed.
+
+The monitor accepts an explicit ACN/SN3D source with forward X, left Y, up Z
+in interleaved W Y Z X order. It reads up to 12 seconds of ordinary RIFF PCM16
+at 48 kHz. It does not infer axes from channel count, read camera AAC or change
+desktop playback. Verify direction, gain and polarity before using camera audio.
+For full-scale material the stereo WAV clamps peaks exceeding full scale.
+The output is a pair of coincident cardioids angled ±45° from forward, each
+half W plus half the dipole dot product with its direction. Coefficients ramp
+between 5 ms samples of the view. This is stereo monitoring, without an HRTF.
+
+Run `node tools/test_spatial.js` for offline checks. Optional arguments are
+an existing output folder for the three generated test WAVs and a Director path.

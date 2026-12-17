@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>Spatial monitor · X5Desk lab</title>
+<style>
+body{background:#101922;color:#ebf4fa;font:16px/1.6 system-ui;margin:6vh auto;padding:0 5%;max-width:760px}
+h1{font-size:2.3rem;line-height:1.1;margin:10px 0}header,output,a{color:#68e1c3}
+section{padding:20px;margin:18px 0;background:#1c2936;border-radius:14px}
+label{display:block;margin:.6em 0}select,input,button{font:inherit;max-width:100%;accent-color:#68e1c3}
+button,select{background:#68e1c3;color:#101922;border:0;border-radius:6px;padding:5px 12px}
+audio{display:block;width:100%;margin:16px 0}a{margin-right:18px}small{color:#c3d1df}
+</style>
+<header>X5DESK &nbsp; / &nbsp; OFFLINE AUDIO LAB</header>
+<h1>Listen from the camera</h1>
+<p>Use headphones at low volume. A low pulse sits ahead, a higher pluck to the left and a bell overhead. Turn the virtual camera and listen for each sound crossing the stereo field.</p>
+<section>
+<label>Source &nbsp; <select id="input"><option>Generated reference</option><option disabled>Imported W Y Z X</option></select></label>
+<label>Known AmbiX WAV &nbsp; <input id="wav" type="file" accept=".wav"></label>
+<small>Use only confirmed ACN/SN3D, 48 kHz four-channel PCM16. Plays the first 12 seconds or less. A WAV header alone cannot verify channel directions.</small>
+<label>Listen with &nbsp; <select id="mode"><option value="tour">Camera orbit</option><option value="fixed">Fixed view</option><option value="mono">Omni reference</option><option value="path" disabled>Imported path</option></select></label>
+<div id="controls" hidden></div>
+<label>Director path &nbsp; <input type="file" id="file" accept=".json"></label>
+<small>Imports local v1 motion keys. Reference playback lasts 12 seconds and holds the last pose for shorter paths.</small>
+</section>
+<section>
+<output id="pose"></output>
+<audio id="player" controls loop></audio>
+<a id="stereo" download="monitor.wav">Save stereo mix</a><a id="source" download="reference-acn-sn3d.wav">Save four-channel source</a>
+</section>
+<small>Generated AmbiX · W Y Z X · 48 kHz PCM · coincident cardioid stereo. Raw camera channel directions are unconfirmed. No recording or network access.</small>
+<script>
+const $=id=>document.getElementById(id), rate=48000, duration=12, rad=Math.PI/180
+const axes=['yaw','pitch','roll']
+const tour={ease:false,keys:[0,90,180,-90,0].map((yaw,i)=>({t:i*3,yaw,pitch:0,roll:0}))}
+function validate(p){
+  if(p.version!==1||typeof p.ease!=='boolean'||!Array.isArray(p.keys)||!p.keys.length||
+    p.keys.some((k,i)=>!Number.isFinite(k.t)||k.t<0||(i&&k.t<=p.keys[i-1].t)||
+    axes.some(a=>!Number.isFinite(k[a])||Math.abs(k[a])>(a==='pitch'?90:180))))
+    throw Error('Choose a Director v1 path with increasing times and valid angles.')
+  return p
+}
+function view(path,t){
+  let l=0,h=path.keys.length
+  while(l<h){const m=(l+h)>>1;if(path.keys[m].t<t) l=m+1;else h=m}
+  const a=path.keys[Math.max(l-1,0)],b=path.keys[Math.min(l,path.keys.length-1)]
+  let u=a===b?0:(t-a.t)/(b.t-a.t)
+  if(path.ease) u=u*u*(3-2*u)
+  return axes.map(k=>{
+    const d=b[k]-a[k],v=a[k]+u*(k==='pitch'?d:(d+540)%360-180)
+    return (v+540)%360-180
+  })
+}
+// In ACN order the spatial components point left, up, forward.
+// Two cardioids at +/-45 degrees around the rolled viewing direction.
+function matrix([yaw,pitch,roll],omni=false){
+  const [y,p,r]=[yaw,pitch,roll].map(a=>a*rad)
+  const s=Math.sin,c=Math.cos
+  const front=[-s(y)*c(p),s(p),c(y)*c(p)]
+  const right=[-c(y)*c(r)+s(y)*s(p)*s(r),c(p)*s(r),-s(y)*c(r)-c(y)*s(p)*s(r)]
+  return [-1,1].map(sign=>[.5,...front.map((v,i)=>omni?0:(v+sign*right[i])*Math.SQRT1_2*.5)])
+}
+function reference(){
+  const f=new Float32Array(rate*duration*4)
+  for(let i=0;i<f.length;i+=4){
+    const t=i/(4*rate)
+    const tone=(hz,offset,fall)=>{const u=(t+1-offset)%1;return .19*Math.sin(2*Math.PI*hz*u)*Math.min(1,u*100)*Math.exp(-fall*u)*Math.min(1,(1-u)*100)}
+    const x=tone(220,0,6),y=tone(554,.33,9),z=tone(880,.66,12)
+    f.set([x+y+z,y,z,x],i)
+  }
+  return f
+}
+function mix(f,path,omni){
+  const out=new Float32Array(f.length/2)
+  // Interpolate the decode coefficients over 5 ms to avoid stepped motion.
+  let prev=matrix(view(path,0),omni)
+  for(let i=0;i<f.length/4;i+=240){
+    const next=matrix(view(path,(i+240)/rate),omni)
+    for(let j=0;j<240&&i+j<f.length/4;j++)for(let ch=0;ch<2;ch++){
+      let v=0
+      for(let k=0;k<4;k++)v+=f[(i+j)*4+k]*(prev[ch][k]+(next[ch][k]-prev[ch][k])*j/240)
+      out[(i+j)*2+ch]=v
+    }
+    prev=next
+  }
+  return out
+}
+function wave(f,n){
+  const d=new DataView(new ArrayBuffer(44+2*f.length))
+  const tag=(i,t)=>[...t].forEach((v,j)=>d.setUint8(i+j,v.charCodeAt(0)))
+  const u=(i,v)=>d.setUint32(i,v,true)
+  tag(0,'RIFF');u(4,d.byteLength-8);tag(8,'WAVEfmt ');u(16,16);u(20,1+n*65536)
+  u(24,rate);u(28,rate*2*n);u(32,2*n+16*65536);tag(36,'data');u(40,2*f.length)
+  f.forEach((x,i)=>d.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,x))*32767),true))
+  return new Blob([d],{type:'audio/wav'})
+}
+// Read interleaved channels directly. Browser speaker-layout conversion can
+// reorder or mix the four components before the directional decode.
+function pcm(bytes){
+  const d=new DataView(bytes)
+  const tag=i=>String.fromCharCode(...new Uint8Array(bytes,i,4))
+  if(d.byteLength<44||tag(0)!=='RIFF'||tag(8)!=='WAVE')throw Error('Expected RIFF WAV')
+  let valid=false
+  for(let i=12;i+8<=d.byteLength;){
+    const size=d.getUint32(i+4,true),j=i+8
+    if(tag(i)==='fmt '&&size>=16&&j+16<=d.byteLength)
+      valid=d.getUint16(j,true)===1&&d.getUint16(j+2,true)===4&&
+        d.getUint32(j+4,true)===rate&&d.getUint16(j+12,true)===8&&d.getUint16(j+14,true)===16
+    if(tag(i)==='data'&&valid&&size>0&&size%8===0){
+      const length=Math.min(size,rate*duration*8)
+      if(j+length>d.byteLength)throw Error('Audio truncated or header exceeds 1 MB')
+      return Float32Array.from({length:length/2},(_,k)=>d.getInt16(j+2*k,true)/32768)
+    }
+    i=j+size+(size%2)
+  }
+  throw Error('Expected standard PCM16 WAV with 4 channels at 48 kHz')
+}
+function start(){
+  let imported,path,url,custom,sourceURL
+  const f=reference(),audio=$('player')
+  function selectSource(){
+    if(sourceURL)URL.revokeObjectURL(sourceURL)
+    const data=$('input').selectedIndex?custom:f
+    $('source').href=sourceURL=URL.createObjectURL(wave(data,4))
+    audio.currentTime=0
+    render()
+  }
+  $('input').onchange=selectSource
+  $('wav').onchange=async()=>{
+    const file=$('wav').files[0]
+    if(!file)return
+    try{
+      custom=pcm(await file.slice(0,rate*duration*8+1048576).arrayBuffer())
+      $('input').lastElementChild.disabled=false
+      $('input').selectedIndex=1
+      selectSource()
+    }catch(e){$('pose').textContent=e.message}
+  }
+  axes.forEach(a=>{
+    const max=a==='pitch'?90:180
+    $('controls').insertAdjacentHTML('beforeend','<label>'+a+' <input type="range" id="'+a+'" min="-'+max+'" max="'+max+'" value="0"></label>')
+  })
+  function display(){
+    $('pose').textContent=$('mode').value==='mono'?'W only · both ears':view(path,audio.currentTime).map((v,i)=>axes[i]+' '+Math.round(v)+'°').join('   ·   ')
+  }
+  function render(){
+    const mode=$('mode').value,playing=!audio.paused,t=audio.currentTime
+    $('controls').hidden=mode!=='fixed'
+    path=mode==='path'?imported:mode==='fixed'?{keys:[{t:0,...Object.fromEntries(axes.map(a=>[a,+$(a).value]))}]}:tour
+    if(url)URL.revokeObjectURL(url)
+    url=URL.createObjectURL(wave(mix($('input').selectedIndex?custom:f,path,mode==='mono'),2))
+    audio.src=$('stereo').href=url
+    audio.currentTime=t
+    if(playing)audio.play().catch(()=>{})
+    display()
+  }
+  $('file').onchange=async()=>{
+    const file=$('file').files[0]
+    if(!file)return
+    try{
+      if(file.size>5000000)throw Error('Path exceeds 5 MB')
+      imported=validate(JSON.parse(await file.text()))
+      $('mode').lastElementChild.disabled=false
+      $('mode').value='path';render()
+    }catch(e){$('pose').textContent=e.message}
+  }
+  $('controls').onchange=$('mode').onchange=render
+  audio.ontimeupdate=display
+  selectSource()
+}
+start()
+</script></html>
