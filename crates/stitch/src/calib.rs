@@ -32,6 +32,7 @@ pub struct Lens {
 #[derive(Clone, Debug)]
 pub struct Calib {
     pub version: u32,
+    pub lens_type: u32,
     /// Per-lens square side of the calibration frame (X5: 5376).
     pub side: f64,
     /// Lens mask field of view in degrees. The X6 currently uses the X5 value.
@@ -138,6 +139,7 @@ impl Calib {
         };
         Ok(Self {
             version,
+            lens_type: ty,
             side,
             fov: X5_FOV,
             lens: [lens(0)?, lens(1)?],
