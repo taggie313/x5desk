@@ -1,0 +1,178 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Multicam · X5Desk lab</title>
+<style>
+*{box-sizing:border-box}body{background:#10151c;color:#ebeff2;font:14px/1.5 system-ui;margin:0 auto;padding:20px;max-width:1440px}
+header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between}h1{font-size:20px;letter-spacing:-.5px}
+main{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:12px 0}section,aside,footer{background:#1a222e;padding:14px;border-radius:10px}
+#angles{max-height:60vh;overflow:auto}button,label.file,input{font:inherit;background:#283547;color:inherit;border:1px solid #415168;border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover,label.file:hover{border-color:#7be8cf}.on,#play{background:#78e5c6;color:#08171e}canvas{display:block;width:100%;aspect-ratio:16/9;background:#080b0f;cursor:grab;touch-action:none;margin:8px 0}
+small,output{color:#94e7d2;font:13px ui-monospace,monospace}input[type=range]{accent-color:#78e5c6;padding:0;width:100%}input[type=number]{width:110px}
+#rail{height:27px;position:relative;overflow:hidden;margin-top:12px}#rail button{position:absolute;top:0;height:100%;padding:0;overflow:hidden;background:#376494}#rail .b{background:#734f8d}
+#status{color:#ffd88e}footer{margin-top:12px}#keys{margin-top:6px}#angles article{padding:8px;border:1px solid transparent}#angles article.live{border-color:#78e5c6;border-radius:8px}
+@media(max-width:800px){main{display:block}#angles{display:flex}#angles article{min-width:250px}body{padding:8px}}
+</style>
+<header><h1>Multicam &nbsp; / &nbsp; Local edit</h1><nav><button id="save">Save edit</button><label class="file">Load edit<input hidden id="load" type="file" accept=".json"></label></nav></header>
+<div id="status">Opening local proxies…</div>
+<main><section><div class="row"><small id="program">PROGRAM</small><output id="time"></output></div>
+<canvas id="view" width="960" height="540"></canvas>
+<nav><button id="play">Play</button><button id="prev">−1 frame</button><button id="next">+1 frame</button><button id="undo">Undo</button><button id="remove">Remove cut</button></nav>
+<div id="rail"></div><input id="seek" aria-label="Shared timeline" type="range" min="0" max="1" step="0.001" value="0">
+<small>Audio stays on camera 1 · Space to play · Number keys cut to camera</small></section>
+<aside id="angles"></aside></main>
+<footer><div class="row"><b id="reframe">Reframe</b><button id="add">Set keyframe</button><button id="drop">Remove keyframe</button><button id="reset">Center</button></div>
+<div class="row" id="sliders"></div><div id="keys"></div>
+<p>Drag the program to reframe. Changes set a keyframe at the playhead. Click a camera to cut. For manual sync, enter the time of a shared cue in that file minus its time in camera 1, in milliseconds. Changing alignment resets the timeline edits.</p>
+</footer>
+<script>
+const sources=/*SOURCES*/[]
+const $=id=>document.getElementById(id),axes=['yaw','pitch','roll','fov'],clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+const vids=[],draw=[],cards=[],edits=[],canvas=$('view'),ctx=canvas.getContext('2d')
+let now=0,end=0,active=0,playing=false,ready=false,drag=null,state
+const home=i=>[0,0,0,sources[i].pano?90:70]
+function viewer(c){
+ const gl=c.getContext('webgl2',{preserveDrawingBuffer:true})
+ if(!gl)throw Error('WebGL 2 required')
+ const prog=gl.createProgram()
+ function shader(kind,code){
+ const sh=gl.createShader(kind);gl.shaderSource(sh,'#version 300 es\n'+code);gl.compileShader(sh)
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh))
+ gl.attachShader(prog,sh)}
+ shader(gl.VERTEX_SHADER,`out vec2 p;void main(){p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}`)
+ shader(gl.FRAGMENT_SHADER,`precision highp float;in vec2 p;out vec4 rgb;uniform vec4 pose;uniform sampler2D src;uniform bool pano;uniform float aspect;
+ void main(){vec4 a=radians(pose);float s=sin(a.x),c=cos(a.x),h=sin(a.y),k=cos(a.y);
+ vec2 uv=mat2(cos(a.z),sin(a.z),-sin(a.z),cos(a.z))*vec2(p.x,p.y*0.5625)*tan(a.w/2.);
+ vec3 d=vec3(s*k,h,c*k)+vec3(c,0,-s)*uv.x+vec3(-s*h,k,-c*h)*uv.y;
+ vec2 t=pano?vec2(atan(d.x,d.z)/6.2831853,-asin(normalize(d).y)/3.14159265):vec2(uv.x+a.x,(-uv.y-a.y)*aspect)*0.5;
+ t+=0.5;rgb=(!pano&&any(greaterThan(abs(t-.5),vec2(.5))))?vec4(0,0,0,1):texture(src,t);}`)
+ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error('Shader link failed')
+ gl.useProgram(prog);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+ const loc=n=>gl.getUniformLocation(prog,n),pose=loc('pose'),pano=loc('pano'),aspect=loc('aspect')
+ return (v,p,is360)=>{
+ gl.uniform4fv(pose,p);gl.uniform1i(pano,+is360);gl.uniform1f(aspect,v.videoWidth/v.videoHeight)
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.drawArrays(gl.TRIANGLES,0,3)}
+}
+function at(i,t){
+ const keys=state.keys[i]
+ if(!keys.length)return home(i)
+ const b=keys.find(k=>k.t>=t),a=keys.filter(k=>k.t<=t).at(-1)
+ if(!a||!b||a===b)return (a||b).pose.slice()
+ return a.pose.map((x,j)=>{let d=b.pose[j]-x
+ if((j===0&&sources[i].pano)||j===2)d=(d+540)%360-180
+ const v=x+d*(t-a.t)/(b.t-a.t)
+ return j===0||j===2?(v+540)%360-180:v})
+}
+function paint(){
+ if(!ready)return
+ active=state.cuts.filter(c=>c.t<=now+.00001).at(-1).i
+ vids.forEach((v,i)=>{
+ if(v.readyState>=2)draw[i](v,at(i,now),sources[i].pano)
+ cards[i].classList.toggle('live',i===active)})
+ ctx.drawImage(cards[active].querySelector('canvas'),0,0)
+ $('time').textContent=now.toFixed(3)+' / '+end.toFixed(3)+' s'
+ $('program').textContent='PROGRAM · '+(active+1)
+ $('seek').value=now
+ $('reframe').textContent='Camera '+(active+1)
+ at(active,now).forEach((v,i)=>{$(axes[i]).value=v;$(axes[i]+'N').textContent=Math.round(v)+'°'})
+ const keys=state.keys[active]
+ $('keys').replaceChildren(...keys.map(k=>button(k.t.toFixed(2)+' s',()=>seek(k.t))))
+}
+function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+function rail(){
+ $('rail').replaceChildren(...state.cuts.map((c,n)=>{
+ const b=button('C'+(c.i+1),()=>seek(c.t));b.style.left=100*c.t/end+'%'
+ b.style.width=100*((state.cuts[n+1]?.t??end)-c.t)/end+'%';b.className=c.i%2?'b':'';return b}))
+}
+function pause(){playing=false;vids.forEach(v=>v.pause());$('play').textContent='Play'}
+function seek(t){
+ if(!ready)return
+ pause();now=clamp(t,0,end)
+ vids.forEach((v,i)=>v.currentTime=now+state.trims[i]);paint()
+}
+function tick(){
+ if(!playing)return
+ now=clamp(vids[0].currentTime-state.trims[0],0,end)
+ if(now>=end-.002||vids[0].ended){seek(end);return}
+ vids.slice(1).forEach((v,j)=>{const t=now+state.trims[j+1];if(!v.seeking&&Math.abs(v.currentTime-t)>.055)v.currentTime=t})
+ paint();requestAnimationFrame(tick)
+}
+$('play').onclick=async()=>{
+ if(!ready)return
+ if(playing)return pause()
+ if(now>=end-.01)seek(0)
+ try{await Promise.all(vids.map(v=>v.play()));playing=true;$('play').textContent='Pause';tick()}
+ catch(e){pause();$('status').textContent=e.message}
+}
+function remember(){edits.push(JSON.stringify(state));if(edits.length>80)edits.shift()}
+function change(list,item){const i=list.findIndex(k=>Math.abs(k.t-now)<.001)
+ if(i>=0)list.splice(i,1);if(item)list.push(item);list.sort((a,b)=>a.t-b.t);rail();paint()}
+function cut(i){if(!ready||now>=end)return;remember();change(state.cuts,{t:now<.001?0:now,i})}
+function key(p){if(!ready)return;change(state.keys[active],{t:now,pose:p})}
+$('undo').onclick=()=>{if(edits.length){state=JSON.parse(edits.pop());rail();paint()}}
+$('remove').onclick=()=>{if(ready&&now>=.001){remember();change(state.cuts)}}
+$('add').onclick=()=>{pause();remember();key(at(active,now))}
+$('drop').onclick=()=>{pause();remember();change(state.keys[active])}
+$('reset').onclick=()=>{pause();remember();key(home(active))}
+$('prev').onclick=()=>seek(now-1/30);$('next').onclick=()=>seek(now+1/30)
+$('seek').oninput=e=>seek(+e.target.value)
+document.onkeydown=e=>{if(!ready||e.target.tagName==='INPUT')return
+ if(e.code==='Space'){e.preventDefault();$('play').click()}
+ if(+e.key>=1&&+e.key<=vids.length)cut(+e.key-1)}
+axes.forEach((a,j)=>{
+ const label=document.createElement('label'),limit=[180,90,180,145][j]
+ label.innerHTML=a+' <output id="'+a+'N"></output><input type="range" id="'+a+'" min="'+(j===3?20:-limit)+'" max="'+limit+'">'
+ $('sliders').append(label)
+ $(a).onpointerdown=()=>{pause();remember()}
+ $(a).oninput=e=>{pause();let p=at(active,now);p[j]=+e.target.value;key(p)}
+})
+canvas.onpointerdown=e=>{if(!ready)return;pause();remember();drag=[e.clientX,e.clientY,at(active,now)];canvas.setPointerCapture(e.pointerId)}
+canvas.onpointermove=e=>{if(!drag)return;const [x,y,p]=drag,q=p.slice(),s=p[3]/canvas.clientWidth
+ q[0]=clamp(p[0]+(x-e.clientX)*s,-180,180);q[1]=clamp(p[1]+(e.clientY-y)*s,-90,90);key(q)}
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null
+function align(lags,loaded){
+ const low=Math.min(...lags),trims=lags.map(v=>(v-low)/1000)
+ const duration=Math.min(...vids.map((v,i)=>v.duration-trims[i]))-.034
+ if(!Number.isFinite(duration)||duration<=0)throw Error('No shared timeline')
+ if(!lags.every(Number.isFinite)||lags[0]!==0)throw Error('Invalid offsets')
+ if(loaded){
+ const valid=(k,i,arr)=>Number.isFinite(k.t)&&k.t>=0&&k.t<=duration&&(!i||arr[i-1].t<k.t)
+ if(loaded.version!==1||loaded.cuts[0].t!==0||!loaded.cuts.every((k,i,a)=>valid(k,i,a)&&Number.isInteger(k.i)&&vids[k.i])||
+ loaded.keys.length!==vids.length||!loaded.keys.every(ks=>ks.every((k,i,a)=>valid(k,i,a)&&k.pose.length===4&&k.pose.every(Number.isFinite)&&k.pose[3]>=20&&k.pose[3]<=145)))throw Error('Invalid edit')
+ }
+ state={version:1,lags,trims,cuts:loaded?.cuts||[{t:0,i:0}],keys:loaded?.keys||vids.map(()=>[])}
+ end=duration;edits.length=0;ready=true;$('seek').max=end
+ lags.forEach((v,i)=>{
+ $('lag'+i).value=v
+ cards[i].querySelector('small').textContent=v===sources[i].lag?sources[i].method:'Manual'
+ })
+ rail();seek(0)
+}
+$('save').onclick=()=>{
+ if(!ready)return
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));a.download='multicam.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+$('load').onchange=async e=>{try{const s=JSON.parse(await e.target.files[0].text());if(s.lags.length!==vids.length)throw Error('Camera count differs');align(s.lags,s)}catch(err){$('status').textContent=err.message}}
+async function init(){
+ if(!sources.length)throw Error('Prepare a project using multicam.py first.')
+ await Promise.all(sources.map((s,i)=>{
+ const v=document.createElement('video');v.playsInline=true;v.preload='auto';v.muted=i!==0;vids.push(v)
+ const card=document.createElement('article');cards.push(card)
+ card.innerHTML='<div class="row"><b>C'+(i+1)+' · '+(s.pano?'360°':'Flat')+'</b><small></small></div><canvas width="960" height="540"></canvas><label>Offset ms <input type="number" id="lag'+i+'" step=".001" '+(i?'':'disabled')+'></label> '
+ card.querySelector('small').textContent=s.method
+ const c=card.querySelector('canvas');draw.push(viewer(c));card.append(button('Cut to '+(i+1),()=>cut(i)))
+ c.onclick=()=>cut(i);$('angles').append(card)
+ $('lag'+i).onchange=()=>{try{
+ if((state.cuts.length>1||state.keys.some(k=>k.length))&&!confirm('Reset cuts and keyframes for the new alignment?')){$('lag'+i).value=state.lags[i];return}
+ align(vids.map((_,n)=>$('lag'+n).valueAsNumber));card.querySelector('small').textContent='Manual'
+ }catch(e){$('status').textContent=e.message;$('lag'+i).value=state.lags[i]}}
+ v.onseeked=paint
+ return new Promise((ok,fail)=>{v.onloadeddata=ok;v.onerror=()=>fail(Error('Unable to open proxy '+(i+1)))
+ v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(s.data),c=>c.charCodeAt(0))],{type:'video/mp4'}));delete s.data})
+ }))
+ align(sources.map(s=>s.lag))
+ $('status').textContent=sources.some(s=>s.method==='Unaligned')?'Unaligned sources start together for inspection only. Set their offsets manually.':'Local review proxies · independently keyframed views'
+}
+init().catch(e=>$('status').textContent=e.message)
+</script></html>
