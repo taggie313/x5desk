@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out,
         enc: Enc::Video {
             codec: Codec::H265,
-            deep: false,
+            deep: w != 0,
             rate: Rate::Cbr(if w == 0 { 16000000 } else { 110000000 }),
             gop: 30,
         },

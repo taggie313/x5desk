@@ -42,6 +42,7 @@ function match(gray,ref,previous){
    for(let j=0;j<p.length;j++)dot+=p[j]*ref[j]
    if(dot/p.length>m.confidence){m.x=x;m.y=y;m.confidence=dot/p.length}
  }
+ m.confidence=Math.min(1,m.confidence)
  return m.confidence>=(global?.85:.69)?m:null
 }
 function recenter(base,m,pano,aspect){
@@ -144,6 +145,28 @@ function summary(){
  $('follow').disabled=!vids.some((_,i)=>rows.filter(r=>r.angles[i].pose).length>=3)
  $('takeCuts').disabled=!cuts.length
 }
+// Overlapping rectilinear tiles include both poles and cross the yaw wrap.
+function searchSphere(i,ref,base){
+ const options=[]
+ for(const pitch of [-60,0,60])for(const yaw of [-180,-90,0,90]){
+   const tile=[yaw,pitch,0,110]
+   draw[i](vids[i],tile,true)
+   const gray=readGray(i),m=match(gray,ref,null)
+   if(!m)continue
+   const pose=recenter(tile,m,true,2)
+   pose[2]=base[2];pose[3]=base[3]
+   options.push({m,pose,gray})
+ }
+ options.sort((a,b)=>b.m.confidence-a.m.confidence)
+ const top=options[0]
+ if(!top)return null
+ for(const other of options.slice(1)){
+   const dyaw=(other.pose[0]-top.pose[0]+540)%360-180
+   if(Math.hypot(dyaw*Math.cos(top.pose[1]*Math.PI/180),other.pose[1]-top.pose[1])>10&&
+      top.m.confidence-other.m.confidence<.06)return null
+ }
+ return top
+}
 async function analyze(){
  if(!anchors.length||busy)return
  pause();analysis=null;busy=true;abort=false;picking=false
@@ -158,7 +181,7 @@ async function analyze(){
  try{
    for(let j=0;t0+j/5<=limit&&!abort;j++){
      const t=t0+j/5
-     await Promise.all(vids.map((v,i)=>decodeAt(v,t+state.trims[i])))
+     await Promise.all(vids.map((v,i)=>decodeAt(v,t*state.rates[i]+state.trims[i])))
      const gray=vids.map((v,i)=>{draw[i](v,bases[i],sources[i].pano);return readGray(i)})
      if(!j){
        for(const a of anchors){
@@ -169,12 +192,29 @@ async function analyze(){
      const angles=tracks.map((tr,i)=>{
        const old=tr.point
        if(!old&&j%5)return quality(null,null)
-       const m=!j&&old?old:match(gray[i],tr.ref||tracks[anchors[0].i].ref,old)
+       const ref=tr.ref||tracks[anchors[0].i].ref
+       const full=sources[i].pano&&$('sphere').checked
+       let m=!j&&old?old:match(gray[i],ref,old)
+       let found=null
+       if(!m&&full&&j%5===0){
+         found=searchSphere(i,ref,bases[i])
+         if(found){m=found.m;gray[i]=found.gray}
+       }
        tr.point=m
        const q=quality(gray[i],m,old)
        if(m){
-         if(!tr.ref)tr.ref=patch(gray[i],m.x,m.y,m.r)
-         q.pose=recenter(bases[i],m,sources[i].pano,vids[i].videoWidth/vids[i].videoHeight)
+         const fresh=patch(gray[i],m.x,m.y,m.r)
+         if(!tr.ref)tr.ref=fresh
+         if(old&&m.confidence>.9&&j){
+           // Keep most of the original appearance to limit drift.
+           if(!tr.seed)tr.seed=tr.ref
+           tr.ref=fresh.map((v,k)=>.75*tr.seed[k]+.25*v)
+         }
+         q.pose=found?.pose||recenter(bases[i],m,sources[i].pano,vids[i].videoWidth/vids[i].videoHeight)
+         if(full&&(found||Math.abs(m.x-W/2)>W*.26||Math.abs(m.y-H/2)>H*.26)){
+           bases[i]=q.pose.slice()
+           tr.point={x:W/2,y:H/2,r:R,confidence:m.confidence}
+         }
        }
        return q
      })

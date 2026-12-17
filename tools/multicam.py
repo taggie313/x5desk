@@ -1,5 +1,6 @@
 """Build a self-contained local multicamera editing page with 30 fps review proxies."""
 import argparse
+import multicam_fx as fx
 import tempfile
 import base64
 import json
@@ -75,7 +76,7 @@ def from_log(paths, log):
     return [report['estimate']['x5_minus_x6_us']/1000], label
 
 
-def prepare(paths, offsets, folder, label='Manual', master=False):
+def prepare(paths, offsets, folder, label='Manual', master=False, rectify=()):
     if not 2 <= len(paths) <= 8:
         raise ValueError('Choose 2–8 videos')
     if offsets is not None and (len(offsets) != len(paths)-1 or not np.isfinite(offsets).all()):
@@ -95,23 +96,31 @@ def prepare(paths, offsets, folder, label='Manual', master=False):
                 except (ValueError, sp.CalledProcessError):
                     method = 'Unaligned'
         path = folder/f'camera-{i+1}.mp4'
-        pano = proxy(src,path,master)
+        lens = None
+        if i+1 in rectify:
+            lens = fx.geometry(ROOT/'target/debug/examples/x6_freeframe',src)
+            fx.rectify(src,path,lens)
+            pano = False
+        else:
+            pano = proxy(src,path,master)
         print(path.name, method, lag, flush=True)
-        items.append(dict(file=path.name, pano=pano, lag=lag, method=method))
+        items.append(dict(file=path.name, pano=pano, lens=lens, lag=lag, method=method))
     if master:
         # Original paths stay separate from the portable HTML.
         originals = [dict(path=str(p.resolve()), size=p.stat().st_size,
                           modified=p.stat().st_mtime_ns) for p in paths]
         (folder/'originals.json').write_text(json.dumps(originals,indent=2))
     (folder/'sources.json').write_text(json.dumps(items,indent=2))
-    page(folder)
 
 
-def page(folder):
-    for name in ('render-multicam.py', 'export-multicam.command'):
+def page(folder,disk=False):
+    for name in ('multicam_fx.py','render-multicam.py', 'export-multicam.command'):
         shutil.copy2(HERE/name,folder/name)
     items = json.loads((folder/'sources.json').read_text())
     for i,item in enumerate(items,1):
+        if disk:
+            item['bytes'] = (folder/f'camera-{i}.mp4').stat().st_size
+            continue
         item['data'] = base64.b64encode((folder/f'camera-{i}.mp4').read_bytes()).decode()
     if (folder/'originals.json').exists():
         shutil.copy2(ROOT/'target/debug/examples/multicam_view',folder/'multicam_view')
@@ -126,12 +135,16 @@ if __name__ == '__main__':
     parser.add_argument('folder', type=Path)
     parser.add_argument('videos', type=Path, nargs='*')
     parser.add_argument('--master', action='store_true', help='Stabilize dual-lens proxies and enable original export')
+    parser.add_argument('--rectify',type=int,action='append',default=[],help='X6 FreeFrame camera number')
+    for flag in ('disk','drift','color'):
+        parser.add_argument('--'+flag,action='store_true')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--log', type=Path)
     group.add_argument('--offset-ms', nargs='+', type=float)
     args = parser.parse_args()
     if args.videos:
         offsets, label = from_log(args.videos, args.log) if args.log else (args.offset_ms, 'Manual')
-        prepare(args.videos, offsets, args.folder, label, args.master)
-    else:
-        page(args.folder)
+        prepare(args.videos, offsets, args.folder, label, args.master, args.rectify)
+    if args.drift or args.color:
+        fx.analyze(args.folder,args.drift,args.color)
+    page(args.folder,args.disk)

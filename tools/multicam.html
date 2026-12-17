@@ -14,8 +14,8 @@ small,output{color:#94e7d2;font:13px ui-monospace,monospace}input[type=range]{ac
 .frame{position:relative}.marker{position:absolute;border:2px solid #70ffb2;width:7%;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
 #trackInfo{margin:8px 0;color:#b8e6ea}button:disabled{opacity:.5;cursor:default}#keys{max-height:92px;overflow:auto}
 </style>
-<header><h1>Multicam &nbsp; / &nbsp; Local edit</h1><nav><button id="save">Save edit</button><label class="file">Load edit<input hidden id="load" type="file" accept=".json"></label></nav></header>
-<div id="status">Opening local proxies…</div>
+<header><h1>Multicam &nbsp; / &nbsp; Local edit</h1><nav><button id="restore" hidden>Restore autosave</button><button id="save">Save edit</button><label class="file">Load edit<input hidden id="load" type="file" accept=".json"></label></nav></header>
+<label class="file" id="disk" hidden>Choose all camera MP4 proxies<input hidden id="files" multiple type="file" accept=".mp4"></label><div id="status">Opening local proxies…</div>
 <main><section><div class="row"><small id="program">PROGRAM</small><output id="time"></output></div>
 <canvas id="view" width="960" height="540"></canvas>
 <nav><button id="play">Play</button><button id="prev">−1 frame</button><button id="next">+1 frame</button><button id="undo">Undo</button><button id="remove">Remove cut</button></nav>
@@ -24,9 +24,10 @@ small,output{color:#94e7d2;font:13px ui-monospace,monospace}input[type=range]{ac
 <aside id="angles"></aside></main>
 <section><nav id="trackControls"><b>Subject</b><button id="pick">Select on cameras</button>
 <select id="length" aria-label="Track duration"><option value="5">5 s</option><option value="15" selected>15 s</option><option value="60">60 s</option></select>
-<button id="analyze" disabled>Track forward</button><button id="follow" disabled>Apply keyframes</button><button id="takeCuts" disabled>Apply suggested cuts</button></nav>
+<label><input type="checkbox" id="sphere" checked> Search full sphere</label><button id="analyze" disabled>Track forward</button><button id="follow" disabled>Apply keyframes</button><button id="takeCuts" disabled>Apply suggested cuts</button></nav>
 <div id="trackInfo" role="status">Select a textured feature on a camera view.</div><button hidden id="cancelTrack">Cancel tracking</button><nav id="suggestions"></nav></section>
 <footer><div class="row"><b id="reframe">Reframe</b><button id="add">Set keyframe</button><button id="drop">Remove keyframe</button><button id="reset">Center</button></div>
+<nav id="lenses" aria-label="Virtual lenses"></nav>
 <div class="row" id="sliders"></div><div id="keys"></div>
 <p>Drag the program to reframe. Changes set a keyframe at the playhead. Click a camera to cut. For manual sync, enter the time of a shared cue in that file minus its time in camera 1, in milliseconds. Changing alignment resets the timeline edits.</p>
 </footer>
@@ -36,7 +37,7 @@ const $=id=>document.getElementById(id),axes=['yaw','pitch','roll','fov'],clamp=
 const vids=[],draw=[],cards=[],edits=[],canvas=$('view'),ctx=canvas.getContext('2d')
 let now=0,end=0,active=0,playing=false,ready=false,drag=null,state
 const home=i=>[0,0,0,sources[i].pano?90:70]
-function viewer(c){
+function viewer(c,rgb){
  const gl=c.getContext('webgl2',{preserveDrawingBuffer:true})
  if(!gl)throw Error('WebGL 2 required')
  const prog=gl.createProgram()
@@ -45,19 +46,19 @@ function viewer(c){
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh))
  gl.attachShader(prog,sh)}
  shader(gl.VERTEX_SHADER,`out vec2 p;void main(){p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}`)
- shader(gl.FRAGMENT_SHADER,`precision highp float;in vec2 p;out vec4 rgb;uniform vec4 pose;uniform sampler2D src;uniform bool pano;uniform float aspect;
+ shader(gl.FRAGMENT_SHADER,`precision highp float;in vec2 p;out vec4 rgb;uniform vec3 gain;uniform vec4 pose;uniform sampler2D src;uniform bool pano;uniform float aspect;
  void main(){vec4 a=radians(pose);float s=sin(a.x),c=cos(a.x),h=sin(a.y),k=cos(a.y);
  vec2 uv=mat2(cos(a.z),sin(a.z),-sin(a.z),cos(a.z))*vec2(p.x,p.y*0.5625)*tan(a.w/2.);
  vec3 d=vec3(s*k,h,c*k)+vec3(c,0,-s)*uv.x+vec3(-s*h,k,-c*h)*uv.y;
  vec2 t=pano?vec2(atan(d.x,d.z)/6.2831853,-asin(normalize(d).y)/3.14159265):vec2(uv.x+a.x,(-uv.y-a.y)*aspect)*0.5;
- t+=0.5;rgb=(!pano&&any(greaterThan(abs(t-.5),vec2(.5))))?vec4(0,0,0,1):texture(src,t);}`)
+ t+=0.5;rgb=(!pano&&any(greaterThan(abs(t-.5),vec2(.5))))?vec4(0,0,0,1):texture(src,t)*vec4(gain,1.);}`)
  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error('Shader link failed')
  gl.useProgram(prog);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
  const loc=n=>gl.getUniformLocation(prog,n),pose=loc('pose'),pano=loc('pano'),aspect=loc('aspect')
  return (v,p,is360)=>{
- gl.uniform4fv(pose,p);gl.uniform1i(pano,+is360);gl.uniform1f(aspect,v.videoWidth/v.videoHeight)
+ gl.uniform3fv(loc("gain"),rgb||[1,1,1]);gl.uniform4fv(pose,p);gl.uniform1i(pano,+is360);gl.uniform1f(aspect,v.videoWidth/v.videoHeight)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,v);gl.drawArrays(gl.TRIANGLES,0,3)}
 }
 function at(i,t){
@@ -95,13 +96,13 @@ function pause(){playing=false;vids.forEach(v=>v.pause());$('play').textContent=
 function seek(t){
  if(!ready)return
  pause();now=clamp(t,0,end)
- vids.forEach((v,i)=>v.currentTime=now+state.trims[i]);paint()
+ vids.forEach((v,i)=>v.currentTime=now*state.rates[i]+state.trims[i]);paint()
 }
 function tick(){
  if(!playing)return
  now=clamp(vids[0].currentTime-state.trims[0],0,end)
  if(now>=end-.002||vids[0].ended){seek(end);return}
- vids.slice(1).forEach((v,j)=>{const t=now+state.trims[j+1];if(!v.seeking&&Math.abs(v.currentTime-t)>.055)v.currentTime=t})
+ vids.slice(1).forEach((v,j)=>{const t=now*state.rates[j+1]+state.trims[j+1];if(!v.seeking&&Math.abs(v.currentTime-t)>.055)v.currentTime=t})
  paint();requestAnimationFrame(tick)
 }
 $('play').onclick=async()=>{
@@ -126,6 +127,15 @@ $('seek').oninput=e=>seek(+e.target.value)
 document.onkeydown=e=>{if(busy||!ready||['INPUT','SELECT'].includes(e.target.tagName))return
  if(e.code==='Space'){e.preventDefault();$('play').click()}
  if(+e.key>=1&&+e.key<=vids.length)cut(+e.key-1)}
+for(const [label,fov] of [['Wide',90],['Standard',70],['Close',45]]){
+ $('lenses').append(button(label+' · '+fov+'°',()=>{
+   if(!ready)return
+   pause();remember()
+   const p=at(active,now);p[3]=fov
+   if(!sources[active].pano)p[0]=p[1]=p[2]=0
+   key(p)
+ }))
+}
 axes.forEach((a,j)=>{
  const label=document.createElement('label'),limit=[180,90,180,145][j]
  label.innerHTML=a+' <output id="'+a+'N"></output><input type="range" id="'+a+'" min="'+(j===3?20:-limit)+'" max="'+limit+'">'
@@ -138,8 +148,11 @@ canvas.onpointermove=e=>{if(!drag)return;const [x,y,p]=drag,q=p.slice(),s=p[3]/c
  q[0]=clamp(p[0]+(x-e.clientX)*s,-180,180);q[1]=clamp(p[1]+(e.clientY-y)*s,-90,90);key(q)}
 canvas.onpointerup=canvas.onpointercancel=()=>drag=null
 function align(lags,loaded){
- const low=Math.min(...lags),trims=lags.map(v=>(v-low)/1000)
- const duration=Math.min(...vids.map((v,i)=>v.duration-trims[i]))-.034
+ const rates=loaded?.rates||sources.map(s=>s.rate??1)
+ if(rates.length!==vids.length||rates[0]!==1||!rates.every(r=>Number.isFinite(r)&&r>=.998&&r<=1.002))throw Error('Invalid rates')
+ const start=Math.max(...lags.map((v,i)=>-v/1000/rates[i]))
+ const trims=lags.map((v,i)=>Math.max(0,v/1000+start*rates[i]))
+ const duration=Math.min(...vids.map((v,i)=>(v.duration-trims[i])/rates[i]))-.034
  if(!Number.isFinite(duration)||duration<=0)throw Error('No shared timeline')
  if(!lags.every(Number.isFinite)||lags[0]!==0)throw Error('Invalid offsets')
  if(loaded){
@@ -148,10 +161,10 @@ function align(lags,loaded){
  loaded.keys.length!==vids.length||!loaded.keys.every(ks=>ks.every((k,i,a)=>valid(k,i,a)&&k.pose.length===4&&k.pose.every(Number.isFinite)&&k.pose[3]>=20&&k.pose[3]<=145)))throw Error('Invalid edit')
  }
  clearTrack()
- state={version:1,lags,trims,cuts:loaded?.cuts||[{t:0,i:0}],keys:loaded?.keys||vids.map(()=>[])}
+ state={version:1,lags,trims,rates,cuts:loaded?.cuts||[{t:0,i:0}],keys:loaded?.keys||vids.map(()=>[])}
  end=duration;edits.length=0;ready=true;$('seek').max=end
  lags.forEach((v,i)=>{
- $('lag'+i).value=v
+ vids[i].playbackRate=rates[i];$('lag'+i).value=v
  cards[i].querySelector('small').textContent=v===sources[i].lag?sources[i].method:'Manual'
  })
  rail();seek(0)
@@ -161,14 +174,38 @@ $('save').onclick=()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));a.download='multicam.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
 $('load').onchange=async e=>{try{const s=JSON.parse(await e.target.files[0].text());if(s.lags.length!==vids.length)throw Error('Camera count differs');align(s.lags,s)}catch(err){$('status').textContent=err.message}}
+const backup='multicam:'+location.pathname
+let lastEdit
+function autosave(){
+ if(!ready||busy)return
+ const data=JSON.stringify(state)
+ if(data===lastEdit)return
+ try{localStorage.setItem(backup,data);lastEdit=data;$('restore').hidden=false}
+ catch{$('status').textContent='Autosave unavailable. Save edit JSON before closing.'}
+}
+$('restore').onclick=()=>{
+ try{const saved=JSON.parse(localStorage.getItem(backup));align(saved.lags,saved)}
+ catch(e){$('status').textContent=e.message}
+}
 async function init(){
+ if(sources.some(s=>!s.data)){
+   $('disk').hidden=false
+   $('status').textContent='Select camera-1.mp4 through camera-'+sources.length+'.mp4 in this project.'
+   await new Promise(resolve=>$('files').onchange=e=>{
+     const files=Array.from(e.target.files)
+     const selected=sources.map(s=>files.find(f=>f.name===s.file&&f.size===s.bytes))
+     if(!selected.every(Boolean)){$('status').textContent='Select all matching camera proxies.';return}
+     selected.forEach((f,i)=>sources[i].url=URL.createObjectURL(f))
+     $('disk').hidden=true;resolve()
+   })
+ }
  if(!sources.length)throw Error('Prepare a project using multicam.py first.')
  await Promise.all(sources.map((s,i)=>{
  const v=document.createElement('video');v.playsInline=true;v.preload='auto';v.muted=i!==0;vids.push(v)
  const card=document.createElement('article');cards.push(card)
- card.innerHTML='<div class="row"><b>C'+(i+1)+' · '+(s.pano?'360°':'Flat')+'</b><small></small></div><div class="frame"><canvas width="960" height="540"></canvas><div class="marker" hidden></div></div><label>Offset ms <input type="number" id="lag'+i+'" step=".001" '+(i?'':'disabled')+'></label> '
+ card.innerHTML='<div class="row"><b>C'+(i+1)+' · '+(s.pano?'360°':s.lens?'Rectified':'Flat')+'</b><small></small></div><div class="frame"><canvas width="960" height="540"></canvas><div class="marker" hidden></div></div><label>Offset ms <input type="number" id="lag'+i+'" step=".001" '+(i?'':'disabled')+'></label> '
  card.querySelector('small').textContent=s.method
- const c=card.querySelector('canvas');draw.push(viewer(c));card.append(button('Cut to '+(i+1),()=>cut(i)))
+ const c=card.querySelector('canvas');draw.push(viewer(c,s.rgb));card.append(button('Cut to '+(i+1),()=>cut(i)))
  c.onclick=e=>selectPoint(i,e);$('angles').append(card)
  $('lag'+i).onchange=()=>{try{
  if((state.cuts.length>1||state.keys.some(k=>k.length))&&!confirm('Reset cuts and keyframes for the new alignment?')){$('lag'+i).value=state.lags[i];return}
@@ -176,9 +213,12 @@ async function init(){
  }catch(e){$('status').textContent=e.message;$('lag'+i).value=state.lags[i]}}
  v.onseeked=paint
  return new Promise((ok,fail)=>{v.onloadeddata=ok;v.onerror=()=>fail(Error('Unable to open proxy '+(i+1)))
- v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(s.data),c=>c.charCodeAt(0))],{type:'video/mp4'}));delete s.data})
+ v.src=s.url||URL.createObjectURL(new Blob([Uint8Array.from(atob(s.data),c=>c.charCodeAt(0))],{type:'video/mp4'}));delete s.data})
  }))
  align(sources.map(s=>s.lag))
+ lastEdit=JSON.stringify(state)
+ try{$('restore').hidden=!localStorage.getItem(backup)}catch{}
+ setInterval(autosave,2000);window.addEventListener('pagehide',autosave)
  $('status').textContent=sources.some(s=>s.method==='Unaligned')?'Unaligned sources start together for inspection only. Set their offsets manually.':'Local review proxies · independently keyframed views'
 }
 /*TRACKING*/

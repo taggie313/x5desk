@@ -32,6 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .into());
         }
+        if std::env::var_os("X5_FREEFRAME_GEOMETRY").is_some() {
+            println!("{} {} {} {}", m.crop, m.shift[0], m.shift[1], m.calib);
+            continue;
+        }
         println!(
             "clip {} profile {w}_{h}_{fps} encoded {}x{} frames {}",
             index + 1,
