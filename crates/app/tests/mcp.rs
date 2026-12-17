@@ -1306,6 +1306,8 @@ fn gpu_synthetic() {
         assert!(n.iter().all(|n| n["params"]["total"] == 301.0), "{n:?}");
         assert!(x.windows(2).all(|w| w[0] < w[1]), "{x:?}");
         if qp.is_null() {
+            let ten_bit = std::env::var("X5_TEST_H265_8BIT").as_deref() != Ok("1");
+            assert_eq!(s["ten_bit"], json!(ten_bit), "{v}");
             assert!(x.len() >= 2, "{n:?}");
         }
     }
