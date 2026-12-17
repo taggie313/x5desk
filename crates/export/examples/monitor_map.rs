@@ -28,6 +28,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     samples[3 * i + 2] = (p[2] + 0.05236).clamp(0., 0.10472) as f32;
                 }
             }
+            if m.reversed_tracks() {
+                samples.rotate_left(3);
+            }
             for value in samples {
                 out.write_all(&value.to_le_bytes())?;
             }

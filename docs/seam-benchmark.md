@@ -153,3 +153,48 @@ tapering. Neither measures all perceived bending. The report also decodes
 the MP4 to measure temporal brightness changes and centre-line contrast.
 Motion, texture, resampling and compression can affect these metrics.
 First-frame temporal differences are excluded at every window boundary.
+
+## Native 8K gyro comparison
+
+**Correction for stream 4.** The file stores lens 1 first. Use the second
+video track for calibration slot 0, consistent with the exporter's native
+track handling. Discard earlier overlap and experimental movie scores
+computed with the opposite order. Rebuild monitor_map before regenerating
+non-master proxies. Native master preparation already selected the right tracks.
+
+```sh
+cargo build --locked -p export --example seam_maps --example monitor_map
+python3 tools/build_gyro_trial.py
+python3 tools/gyro_trial.py "$guarded" test-8k --start 9
+python3 tools/gyro_compare.py test-8k
+```
+
+Use a new directory for each window. Add --x5-control for bare X5. The
+instrumented build uses a throwaway source copy and its own Cargo target.
+It requires a GPU and hardware capable of 8K Main 10. The test uses
+7680×3840 HEVC at a target 240 Mbps, source frame rate, horizon lock with
+0.35 s smoothing, rolling shutter correction and the native two-band
+template. It does not enable RAFT. Baseline and candidate share the same
+instrumented binary. Only the candidate reads a smoothed per-frame
+displacement for lens 1 in body coordinates before native lens projection.
+The field uses the original square tracks and is indexed by source frame.
+Use constant-rate synchronized recordings starting at zero. The native
+detail ramp is already narrower than the offline trial, so this test
+isolates the displacement and omits the offline detail gain.
+
+The comparison checks matched poses, frame counts and format. It decodes
+10-bit luma and samples three 480-pixel views fixed to the middle frame's
+seam orientation. The seam can move within these views. The silent review
+MP4 is grayscale, baseline above and candidate below, with the nadir in
+the middle. Stats report mean absolute luma differences and relative
+changes in mean frame-to-frame variation in each view. Scene motion and
+HEVC compression affect both measures. They do not establish perceived
+quality. Keep source files, intermediate fields, pose logs and outputs private.
+
+Run `python3 tools/gyro_belt.py test-8k` for a second pass that follows the
+seam using the exact pose at each frame. The output belt.json compares
+the join with ±10° controls and records the brightness step across ±0.05°.
+The active subset requires at least 0.1° displacement. Angle fields are
+stored in tenths of a degree. The previous movie trial mistakenly supplied
+degrees to a filter expecting tenths. Regenerate fields and movies before
+using the results. Discard old motion results along with the old track order.

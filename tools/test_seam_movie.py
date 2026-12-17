@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from seam_movie import detail_gain, smooth, geometry
+from seam_movie import detail_gain, smooth, geometry, field_tenths
 
 
 class Movie(unittest.TestCase):
@@ -13,6 +13,13 @@ class Movie(unittest.TestCase):
         for fps in (30,50):
             step = smooth(field,-np.ones_like(field)*15,fps)-field
             self.assertLessEqual(abs(step).max(),20/fps+1e-6)
+
+    def test_angular_units(self):
+        image = np.random.default_rng(719).normal(120,30,(3600,151)).astype('f')
+        valid = np.ones_like(image,bool)
+        values,_ = field_tenths(image,np.roll(image,4,axis=1),valid)
+        np.testing.assert_allclose(smooth(None,values,50),4,atol=1e-5)
+        np.testing.assert_allclose(smooth(None,values*2,50),6,atol=1e-5)
 
     def test_gate_release(self):
         a = np.zeros((90,90),'f')

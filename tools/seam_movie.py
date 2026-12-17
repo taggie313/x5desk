@@ -27,7 +27,13 @@ def geometry(grid):
     return weight(3+4.5*bottom),weight(3-1.5*bottom),bottom
 
 
+def field_tenths(left,right,valid):
+    degrees,accepted = displacement(left,right,valid)
+    return degrees*10,accepted
+
+
 def smooth(old,target,fps):
+    """Input and output fields are in tenths of a degree."""
     # Bound both time response and spatial slope, in angular units.
     target = np.convolve(np.pad(target,30,mode='wrap'),np.hanning(61)/30,'valid')
     target = np.clip(target,-6,6)
@@ -111,7 +117,7 @@ def run(path,out,control,starts,seconds,motion_gate=False):
             previous = {}
             last_field = {}
             prior_luma = gain = None
-            graph = '[0:v:0][0:v:1]hstack=shortest=1,scale=3840:1920,format=bgr24[v]'
+            graph = '[0:v:1][0:v:0]hstack=shortest=1,scale=3840:1920,format=bgr24[v]'
             dec = commands+['-ss',str(start),'-i',path,'-filter_complex',graph,'-map','[v]',
                             '-frames:v',str(n),'-fps_mode','passthrough','-f','rawvideo','-']
             with sp.Popen(dec,stdout=sp.PIPE) as reader:
@@ -123,7 +129,7 @@ def run(path,out,control,starts,seconds,motion_gate=False):
                             return cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype('f')
                         eyes = [np.ascontiguousarray(e) for e in eyes]
                         samples = [gray(cv2.remap(e,m,None,cv2.INTER_LINEAR)) for e,m in zip(eyes,pair)]
-                        shift,accepted = displacement(*samples,valid)
+                        shift,accepted = field_tenths(*samples,valid)
                         field = smooth(old,shift,fps)
                         step = 0 if old is None else abs(field-old).max()/10
                         old = field

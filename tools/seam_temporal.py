@@ -17,7 +17,7 @@ BENCH = runpy.run_path(str(Path(__file__).with_name('benchmark-seam.py')))
 
 def burst(path, start, steps, width):
     select = '+'.join(f'eq(n,{k})' for k in steps)
-    graph = f"[0:v:0][0:v:1]hstack=shortest=1,select='{select}',format=gray[p]"
+    graph = f"[0:v:1][0:v:0]hstack=shortest=1,select='{select}',format=gray[p]"
     cmd = ['ffmpeg','-nostdin','-v','error','-xerror','-ss',str(start),'-i',path,
            '-filter_complex',graph,'-map','[p]','-frames:v',str(len(steps)),
            '-fps_mode','passthrough','-f','rawvideo','-']

@@ -58,9 +58,10 @@ def masks(grid):
 
 
 def decode(path, time, w):
+    # Stream 4 stores lens 1 first. Match export::Head and Meta::reversed_tracks.
     # hstack synchronizes the two video tracks by presentation timestamp.
     cmd = ["ffmpeg", "-v", "error", "-xerror", "-ss", f"{time:.6f}", "-i", path,
-           "-filter_complex", "[0:v:0][0:v:1]hstack=inputs=2:shortest=1,format=gray[out]",
+           "-filter_complex", "[0:v:1][0:v:0]hstack=inputs=2:shortest=1,format=gray[out]",
            "-map", "[out]", "-frames:v", "1", "-f", "rawvideo", "-"]
     return np.frombuffer(subprocess.check_output(cmd), np.uint8).reshape(w, 2*w)
 
