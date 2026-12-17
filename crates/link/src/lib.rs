@@ -15,6 +15,8 @@ mod tcp;
 pub mod telemetry;
 mod ucd2;
 mod usb;
+#[cfg(feature = "sim")]
+pub mod virtual_camera;
 mod wire;
 pub mod x6;
 

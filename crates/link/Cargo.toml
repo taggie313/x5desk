@@ -20,3 +20,7 @@ futures-core = "0.3"
 [target.'cfg(unix)'.dependencies]
 # fstatfs: whether a download's part file can hold holes
 libc.workspace = true
+
+[[example]]
+name = "virtual_camera"
+required-features = ["sim"]
