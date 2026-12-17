@@ -63,3 +63,26 @@ These measurements isolate static projection before color matching, rolling
 shutter correction, optical flow and final blending. They do not estimate
 angular ground truth or guarantee the appearance of a rendered panorama.
 Use a rendered comparison before changing the production blend.
+
+## Automatic inspection
+
+Add `--diagnostics` to the frame pass, then run
+`python3 tools/seam-report.py frames.csv report.html`. Open the HTML locally.
+On Pinky the packaged inspect-seams.command also accepts files as arguments
+or uses a file chooser. Keep the resulting input-order.txt private alongside
+the measurements. Its binary expects supported X6 dual-track layouts only.
+
+At each degree around the selected projection, compare a 21×21 sample patch
+from the first eye with the second using normalized correlation. Search ±3.5°
+across and ±0.6° along the seam. Reject incomplete masks, texture standard
+deviation below 5, boundary peaks, scores below 0.78 and competing peaks
+within 0.06 outside ±0.4° across. Require 30 matches to estimate a baseline.
+Flag at least three consecutive degrees whose shifts depart from the frame
+median by at least 0.8° in the same direction. Sectors wrap at the zenith.
+
+These are inspection heuristics, uncalibrated against known distances. A
+foreground filling most of the seam can become the baseline. A very close
+object can exceed the search range. Do not exclude frames from calibration
+based only on flags. Check timestamps against the original and compare a
+static scene with distant texture before drawing conclusions.
+Run `python3 tools/test_seam_diagnostics.py` for detector checks.

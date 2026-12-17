@@ -65,7 +65,7 @@ def decode(path, time, w):
     return np.frombuffer(subprocess.check_output(cmd), np.uint8).reshape(w, 2*w)
 
 
-def benchmark(binary, path, count):
+def benchmark(binary, path, count, diagnostics=False):
     (fw, guard, w, fps, selected), grid = maps(binary, path)
     probe = json.loads(subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
@@ -85,6 +85,10 @@ def benchmark(binary, path, count):
         for name, maps_xy in zip(("raw", "fit"), coords):
             eyes = [cv2.remap(eye, xy, None, cv2.INTER_LINEAR).astype(np.float32)
                     for eye, xy in zip(np.hsplit(frame, 2), maps_xy)]
+            if diagnostics and name == ("fit" if guard == 5 else "raw"):
+                from seam_diagnostics import offsets, hotspots
+                valid = (grid[int(guard == 5), ..., 2] >= .999).all(axis=0)
+                row.update(hotspots(offsets(*eyes, valid)))
             delta = eyes[0] - eyes[1]
             # Reduce sensitivity to exposure differences between lenses.
             detail = delta - cv2.GaussianBlur(delta, (0, 0), 3)
@@ -99,6 +103,7 @@ def main():
     parser.add_argument("clips", nargs="+", type=Path)
     parser.add_argument("--binary", default="target/debug/examples/seam_maps")
     parser.add_argument("--blend-only", action="store_true", help="compare mask ramps without decoding")
+    parser.add_argument("--diagnostics", action="store_true", help="estimate local disparity")
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
@@ -111,7 +116,7 @@ def main():
             if args.blend_only:
                 rows = list(blend_rows(maps(args.binary, path)[1]))
             else:
-                rows = list(benchmark(args.binary, path, args.samples))
+                rows = list(benchmark(args.binary, path, args.samples, args.diagnostics))
             if writer is None:
                 writer = csv.DictWriter(f, ["clip", *rows[0]])
                 writer.writeheader()
