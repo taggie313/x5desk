@@ -956,9 +956,10 @@ ride; held out of the flag training: 2026-04-16 and the sample clips v606 / v627
   that passed on Windows 11 with a Radeon 780M in a comment on PR #3; not run on Windows here). Gated with `cfg(unix)` because Windows has no IANA time
   zone, so the camera's clock is never set (`cam::camera::clock`; a Windows to IANA zone mapping would lift it):
   `camera::tests`' clock tests, `mcp`'s `attached::{release,sessions,connect_race}`, `app`'s `clock_row`; and
-  `live::tests::obs_card`, as OBS has no source here.
-  2026-12-17: all 75 camera library tests passed on Windows 11. `unsafe_names` needs no clock. The other five
-  re-enabled tests check the separate no-zone notice and that the simulated clock stays unset on Windows.
+  `live::tests::obs_card`, as OBS has no source here. Open: four of cam's gated tests read no clock note, so something
+  else fails for them on Windows: `unsafe_names` (connects with `clock: false`, waits for the album's note only; it is
+  the test of camera names that would leave the download folder, `..\..\AppData…`, `C:\…`, `CON.lrv`, which matters
+  most there), `delete_unnoted`, `deferred`, `claim_quiet`. Run them on Windows and fix what fails.
 
 ## AI features
 
