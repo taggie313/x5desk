@@ -11,6 +11,8 @@ small,output{color:#94e7d2;font:13px ui-monospace,monospace}input[type=range]{ac
 #rail{height:27px;position:relative;overflow:hidden;margin-top:12px}#rail button{position:absolute;top:0;height:100%;padding:0;overflow:hidden;background:#376494}#rail .b{background:#734f8d}
 #status{color:#ffd88e}footer{margin-top:12px}#keys{margin-top:6px}#angles article{padding:8px;border:1px solid transparent}#angles article.live{border-color:#78e5c6;border-radius:8px}
 @media(max-width:800px){main{display:block}#angles{display:flex}#angles article{min-width:250px}body{padding:8px}}
+.frame{position:relative}.marker{position:absolute;border:2px solid #70ffb2;width:7%;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
+#trackInfo{margin:8px 0;color:#b8e6ea}button:disabled{opacity:.5;cursor:default}#keys{max-height:92px;overflow:auto}
 </style>
 <header><h1>Multicam &nbsp; / &nbsp; Local edit</h1><nav><button id="save">Save edit</button><label class="file">Load edit<input hidden id="load" type="file" accept=".json"></label></nav></header>
 <div id="status">Opening local proxies…</div>
@@ -20,6 +22,10 @@ small,output{color:#94e7d2;font:13px ui-monospace,monospace}input[type=range]{ac
 <div id="rail"></div><input id="seek" aria-label="Shared timeline" type="range" min="0" max="1" step="0.001" value="0">
 <small>Audio stays on camera 1 · Space to play · Number keys cut to camera</small></section>
 <aside id="angles"></aside></main>
+<section><nav id="trackControls"><b>Subject</b><button id="pick">Select on cameras</button>
+<select id="length" aria-label="Track duration"><option value="5">5 s</option><option value="15" selected>15 s</option><option value="60">60 s</option></select>
+<button id="analyze" disabled>Track forward</button><button id="follow" disabled>Apply keyframes</button><button id="takeCuts" disabled>Apply suggested cuts</button></nav>
+<div id="trackInfo" role="status">Select a textured feature on a camera view.</div><button hidden id="cancelTrack">Cancel tracking</button><nav id="suggestions"></nav></section>
 <footer><div class="row"><b id="reframe">Reframe</b><button id="add">Set keyframe</button><button id="drop">Remove keyframe</button><button id="reset">Center</button></div>
 <div class="row" id="sliders"></div><div id="keys"></div>
 <p>Drag the program to reframe. Changes set a keyframe at the playhead. Click a camera to cut. For manual sync, enter the time of a shared cue in that file minus its time in camera 1, in milliseconds. Changing alignment resets the timeline edits.</p>
@@ -117,7 +123,7 @@ $('drop').onclick=()=>{pause();remember();change(state.keys[active])}
 $('reset').onclick=()=>{pause();remember();key(home(active))}
 $('prev').onclick=()=>seek(now-1/30);$('next').onclick=()=>seek(now+1/30)
 $('seek').oninput=e=>seek(+e.target.value)
-document.onkeydown=e=>{if(!ready||e.target.tagName==='INPUT')return
+document.onkeydown=e=>{if(busy||!ready||['INPUT','SELECT'].includes(e.target.tagName))return
  if(e.code==='Space'){e.preventDefault();$('play').click()}
  if(+e.key>=1&&+e.key<=vids.length)cut(+e.key-1)}
 axes.forEach((a,j)=>{
@@ -141,6 +147,7 @@ function align(lags,loaded){
  if(loaded.version!==1||loaded.cuts[0].t!==0||!loaded.cuts.every((k,i,a)=>valid(k,i,a)&&Number.isInteger(k.i)&&vids[k.i])||
  loaded.keys.length!==vids.length||!loaded.keys.every(ks=>ks.every((k,i,a)=>valid(k,i,a)&&k.pose.length===4&&k.pose.every(Number.isFinite)&&k.pose[3]>=20&&k.pose[3]<=145)))throw Error('Invalid edit')
  }
+ clearTrack()
  state={version:1,lags,trims,cuts:loaded?.cuts||[{t:0,i:0}],keys:loaded?.keys||vids.map(()=>[])}
  end=duration;edits.length=0;ready=true;$('seek').max=end
  lags.forEach((v,i)=>{
@@ -159,10 +166,10 @@ async function init(){
  await Promise.all(sources.map((s,i)=>{
  const v=document.createElement('video');v.playsInline=true;v.preload='auto';v.muted=i!==0;vids.push(v)
  const card=document.createElement('article');cards.push(card)
- card.innerHTML='<div class="row"><b>C'+(i+1)+' · '+(s.pano?'360°':'Flat')+'</b><small></small></div><canvas width="960" height="540"></canvas><label>Offset ms <input type="number" id="lag'+i+'" step=".001" '+(i?'':'disabled')+'></label> '
+ card.innerHTML='<div class="row"><b>C'+(i+1)+' · '+(s.pano?'360°':'Flat')+'</b><small></small></div><div class="frame"><canvas width="960" height="540"></canvas><div class="marker" hidden></div></div><label>Offset ms <input type="number" id="lag'+i+'" step=".001" '+(i?'':'disabled')+'></label> '
  card.querySelector('small').textContent=s.method
  const c=card.querySelector('canvas');draw.push(viewer(c));card.append(button('Cut to '+(i+1),()=>cut(i)))
- c.onclick=()=>cut(i);$('angles').append(card)
+ c.onclick=e=>selectPoint(i,e);$('angles').append(card)
  $('lag'+i).onchange=()=>{try{
  if((state.cuts.length>1||state.keys.some(k=>k.length))&&!confirm('Reset cuts and keyframes for the new alignment?')){$('lag'+i).value=state.lags[i];return}
  align(vids.map((_,n)=>$('lag'+n).valueAsNumber));card.querySelector('small').textContent='Manual'
@@ -174,5 +181,6 @@ async function init(){
  align(sources.map(s=>s.lag))
  $('status').textContent=sources.some(s=>s.method==='Unaligned')?'Unaligned sources start together for inspection only. Set their offsets manually.':'Local review proxies · independently keyframed views'
 }
+/*TRACKING*/
 init().catch(e=>$('status').textContent=e.message)
 </script></html>

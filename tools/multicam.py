@@ -1,5 +1,6 @@
 """Build a self-contained local multicamera editing page with 30 fps review proxies."""
 import argparse
+import tempfile
 import base64
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ ENCODE = ['-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-crf', '18',
           '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart']
 
 
-def proxy(src, dst):
+def proxy(src, dst, master=False):
     src = src.resolve(strict=True)
     tracks = json.loads(sp.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v',
         '-show_entries', 'stream=width,height,duration,start_time', '-of', 'json', src]))['streams']
@@ -33,6 +34,12 @@ def proxy(src, dst):
         return pano
     if w != h or tracks[0] != tracks[1]:
         raise ValueError('Dual tracks must be matching square lenses')
+    if master:
+        with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
+            pano = Path(tmp)/'sphere.mp4'
+            sp.run([ROOT/'target/debug/examples/multicam_view', src, pano,
+                    '0', tracks[0]['duration'], '0'], check=True)
+            return proxy(pano, dst)
     raw = sp.check_output([ROOT/'target/debug/examples/monitor_map', src])
     grid = np.frombuffer(raw, '<f4').reshape(512, 1024, 6)
     maps = [np.ascontiguousarray(grid[:, :, i:i+2]) for i in (0, 3)]
@@ -68,7 +75,7 @@ def from_log(paths, log):
     return [report['estimate']['x5_minus_x6_us']/1000], label
 
 
-def prepare(paths, offsets, folder, label='Manual'):
+def prepare(paths, offsets, folder, label='Manual', master=False):
     if not 2 <= len(paths) <= 8:
         raise ValueError('Choose 2–8 videos')
     if offsets is not None and (len(offsets) != len(paths)-1 or not np.isfinite(offsets).all()):
@@ -88,9 +95,14 @@ def prepare(paths, offsets, folder, label='Manual'):
                 except (ValueError, sp.CalledProcessError):
                     method = 'Unaligned'
         path = folder/f'camera-{i+1}.mp4'
-        pano = proxy(src,path)
+        pano = proxy(src,path,master)
         print(path.name, method, lag, flush=True)
         items.append(dict(file=path.name, pano=pano, lag=lag, method=method))
+    if master:
+        # Original paths stay separate from the portable HTML.
+        originals = [dict(path=str(p.resolve()), size=p.stat().st_size,
+                          modified=p.stat().st_mtime_ns) for p in paths]
+        (folder/'originals.json').write_text(json.dumps(originals,indent=2))
     (folder/'sources.json').write_text(json.dumps(items,indent=2))
     page(folder)
 
@@ -101,7 +113,10 @@ def page(folder):
     items = json.loads((folder/'sources.json').read_text())
     for i,item in enumerate(items,1):
         item['data'] = base64.b64encode((folder/f'camera-{i}.mp4').read_bytes()).decode()
-    html = (HERE/'multicam.html').read_text()
+    if (folder/'originals.json').exists():
+        shutil.copy2(ROOT/'target/debug/examples/multicam_view',folder/'multicam_view')
+        shutil.copy2(HERE/'export-master.command',folder/'export-master.command')
+    html = (HERE/'multicam.html').read_text().replace('/*TRACKING*/',(HERE/'multicam-track.js').read_text())
     (folder/'index.html').write_text(html.replace('/*SOURCES*/[]', json.dumps(items).replace('<','\\u003c')))
 
 
@@ -110,12 +125,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('videos', type=Path, nargs='*')
+    parser.add_argument('--master', action='store_true', help='Stabilize dual-lens proxies and enable original export')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--log', type=Path)
     group.add_argument('--offset-ms', nargs='+', type=float)
     args = parser.parse_args()
     if args.videos:
         offsets, label = from_log(args.videos, args.log) if args.log else (args.offset_ms, 'Manual')
-        prepare(args.videos, offsets, args.folder, label)
+        prepare(args.videos, offsets, args.folder, label, args.master)
     else:
         page(args.folder)
