@@ -636,8 +636,6 @@ fn quit_import() {
 
 /// Delete passes: a batch the camera refuses goes again one URI at a time, what a fresh listing still has gets another
 /// pass, a single URI it refuses ends it.
-// they wait on the connect's clock note, and Windows has no IANA zone to set it by (`camera::clock`)
-#[cfg(unix)]
 #[test]
 fn delete_passes() {
     let names: Vec<String> = (0..9)
@@ -651,7 +649,7 @@ fn delete_passes() {
     let (w, _) = spawn(&f, 50_000_000, q, Cache::at(None));
     w.tx.send(Cmd::Connect { clock: true }).unwrap();
     assert_eq!(album(&w).len(), 9);
-    connected(&w);
+    connected_with_clock(&w, &f);
     let run = |v: &[String]| {
         let n0 = f.lock().unwrap().log.len();
         w.tx.send(Cmd::Delete(v.to_vec())).unwrap();
@@ -681,8 +679,6 @@ fn delete_passes() {
 
 /// Delete in batches of 200, 150 ms apart; favourites; format, each followed by a fresh album; time sync (unix: two
 /// WRITE_SETTINGS, then the clock read).
-// they wait on the connect's clock note, and Windows has no IANA zone to set it by (`camera::clock`)
-#[cfg(unix)]
 #[test]
 fn commands() {
     let names: Vec<String> = (0..450)
@@ -693,7 +689,7 @@ fn commands() {
     let (w, _) = spawn(&f, 50_000_000, q, Cache::at(None));
     w.tx.send(Cmd::Connect { clock: true }).unwrap();
     assert_eq!(album(&w).len(), 450);
-    connected(&w);
+    connected_with_clock(&w, &f);
     let after = |w: &Worker| {
         let s = wait(w, 10.0, |u| match u {
             Up::Note(s, e) => Some((s, e)),
