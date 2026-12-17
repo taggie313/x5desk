@@ -282,16 +282,14 @@ fn media(n: &str) -> bool {
         && (4..=6).contains(&n.split('_').count())
 }
 
-/// The X6 can mount empty internal storage before a full SD card. Keep both selectable,
-/// but let only a volume with media take the Library automatically.
 impl Vol {
+    /// Only open volumes containing media automatically. An empty volume
+    /// (e.g. X6 internal storage before an SD card) remains selectable.
     pub(crate) fn auto_show(&self) -> bool {
-        self.cam.as_deref() != Some("Insta360 X6")
-            || media_uris(&self.root, 1).is_ok_and(|u| !u.is_empty())
+        media_uris(&self.root, 1).is_ok_and(|files| !files.is_empty())
     }
 }
 
-/// Stop after the first file for automatic source selection, before reading any trailers.
 fn media_uris(root: &Path, limit: usize) -> io::Result<Vec<String>> {
     let mut uris = vec![];
     let mut st = vec![root.join("DCIM")];

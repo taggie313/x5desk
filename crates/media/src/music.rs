@@ -525,9 +525,18 @@ mod tests {
             ];
             a.extend_from_slice(args);
             a.push(o.to_str().unwrap());
-            // On Windows the DASH muxer can resolve single_file_name relative
-            // to the working directory instead of the manifest directory.
-            crate::tests::tool_in("ffmpeg", &a, Some(&d));
+            // in `d`: the DASH muxer writes `-single_file_name` beside the manifest on Linux and macOS, on Windows
+            // into ffmpeg's working directory
+            let x = std::process::Command::new("ffmpeg")
+                .args(&a)
+                .current_dir(&d)
+                .output()
+                .unwrap();
+            assert!(
+                x.status.success(),
+                "ffmpeg {a:?}: {}",
+                String::from_utf8_lossy(&x.stderr)
+            );
             let y = load(&f).unwrap();
             let len = y.len() / 2;
             // offset against the exact signal (search ±3000 frames), then SNR over the middle
