@@ -28,7 +28,8 @@ comparison page <https://claude.ai/artifact/WzKEEXqGvqmLj1ojXMq9p8>). Their figu
   focal lengths ×1.018, first radial coefficient +0.056 a lens, a 192° mask) brought the angular disagreement with the
   camera's own panorama from 0.94–1.10° to 0.29–0.30° on four guarded clips (4K30, 8K30, 8K50), and forced on a bare
   clip made it worse (0.28° → 1.00°). Field 68 is read as raw metadata and tested on generated trailers.
-  Two unguarded X5 originals had 0 and two unguarded X4 originals had 6. Check a guarded X5 against a bare one.
+  Two unguarded X5 originals had 0 and two unguarded X4 originals had 6.
+  The user has X5 lens guards, stored away (2026-12-17): a pair of X5 clips with and without them comes later.
   Recorded X6 video uses the measured correction for the four verified firmware and mode combinations.
   Other scenes were checked without refitting on one body. Verify a second body and more modes.
 - [ ] **Score colour matching against the Insta360 app's export.** golblick found lens balancing worse than none against
