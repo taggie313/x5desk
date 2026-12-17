@@ -74,98 +74,122 @@ fn guard_projection(m: &media::insv::Meta, mut cal: Calib) -> Calib {
     cal
 }
 
-#[test]
-fn premium_guard_only_affects_qualified_x6_originals() {
-    use stitch::{Calib, Lens, Model};
-    let d = vec![0.; 13];
-    let lens = Lens {
-        cx: 3872.,
-        cy: 3872.,
-        rot: glam::DMat3::IDENTITY.to_cols_array_2d(),
-        model: Model::Omni {
-            xi: 2.5,
-            fx: 7200.,
-            fy: 7200.,
-            d,
-        },
-    };
-    let source = Calib {
-        version: 6,
-        lens_type: 193,
-        side: 7744.,
-        fov: 200.,
-        lens: [lens.clone(), lens],
-    };
-    let m = media::insv::Meta {
-        camera: "Insta360 X6".into(),
-        firmware: "v1.4.165".into(),
-        category: 2,
-        stream: 4,
-        dimension: [3840, 3840],
-        fps: 30.,
-        crop: 7680.,
-        guard_code: Some(5),
-        ..Default::default()
-    };
-    let corrected = guard_projection(&m, source.clone());
-    let at = |c: &Calib, i, deg: f64| {
-        let t = deg.to_radians();
-        c.project(i, [t.sin(), 0., t.cos()])[0]
-    };
-    for i in 0..2 {
-        assert_eq!(at(&corrected, i, 0.), at(&source, i, 0.));
-        assert_eq!(corrected.fov, 192.);
-        let Model::Omni { fx, fy, d, .. } = &corrected.lens[i].model else {
-            panic!()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn guarded_video() -> media::insv::Meta {
+        media::insv::Meta {
+            camera: "Insta360 X6".into(),
+            firmware: "v1.4.165".into(),
+            category: 2,
+            stream: 4,
+            dimension: [3840, 3840],
+            fps: 30.,
+            crop: 7680.,
+            guard_code: Some(5),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn recorded_video_parses_before_correcting() {
+        let mut m = guarded_video();
+        assert!(recorded_calibration(&m).is_err());
+        // Two generated v6 lens records with zero pose, translation and distortion.
+        let lens = |cx| format!("2.5_7200_7200_{cx}_3872{}_15488_7744_193", "_0".repeat(19));
+        m.calib = format!("2_{}_{}_{}", lens(3872), lens(11616), 6 << 16);
+        let corrected = recorded_calibration(&m).unwrap();
+        assert_eq!((corrected.lens_type, corrected.fov), (193, 192.));
+        m.guard_code = Some(0);
+        assert_eq!(recorded_calibration(&m).unwrap().fov, 200.);
+    }
+
+    #[test]
+    fn premium_guard_only_affects_qualified_x6_originals() {
+        use stitch::{Calib, Lens, Model};
+        let d = vec![0.; 13];
+        let lens = Lens {
+            cx: 3872.,
+            cy: 3872.,
+            rot: glam::DMat3::IDENTITY.to_cols_array_2d(),
+            model: Model::Omni {
+                xi: 2.5,
+                fx: 7200.,
+                fy: 7200.,
+                d,
+            },
         };
-        assert_eq!((*fx, *fy, d[0]), (7200. * 1.018, 7200. * 1.018, 0.056));
-        assert!(at(&corrected, i, 75.) > at(&source, i, 75.));
-        assert!((1..=96).all(|x| at(&corrected, i, x as f64) > at(&corrected, i, x as f64 - 1.)));
-    }
-    let unchanged = |edit: &dyn Fn(&mut media::insv::Meta, &mut Calib)| {
-        let (mut meta, mut raw) = (m.clone(), source.clone());
-        edit(&mut meta, &mut raw);
-        let other = guard_projection(&meta, raw.clone());
-        assert_eq!(other.fov, raw.fov);
+        let source = Calib {
+            version: 6,
+            lens_type: 193,
+            side: 7744.,
+            fov: 200.,
+            lens: [lens.clone(), lens],
+        };
+        let m = guarded_video();
+        let corrected = guard_projection(&m, source.clone());
+        let at = |c: &Calib, i, deg: f64| {
+            let t = deg.to_radians();
+            c.project(i, [t.sin(), 0., t.cos()])[0]
+        };
         for i in 0..2 {
-            assert_eq!(at(&other, i, 80.), at(&raw, i, 80.));
+            assert_eq!(at(&corrected, i, 0.), at(&source, i, 0.));
+            assert_eq!(corrected.fov, 192.);
+            let Model::Omni { fx, fy, d, .. } = &corrected.lens[i].model else {
+                panic!()
+            };
+            assert_eq!((*fx, *fy, d[0]), (7200. * 1.018, 7200. * 1.018, 0.056));
+            assert!(at(&corrected, i, 75.) > at(&source, i, 75.));
+            assert!(
+                (1..=96).all(|x| at(&corrected, i, x as f64) > at(&corrected, i, x as f64 - 1.))
+            );
         }
-    };
-    for code in [None, Some(0), Some(1), Some(6)] {
-        unchanged(&|m, _| m.guard_code = code);
-    }
-    unchanged(&|m, _| m.firmware.clear());
-    unchanged(&|m, _| m.camera = "Insta360 X5".into());
-    unchanged(&|m, _| m.category = 6);
-    unchanged(&|m, _| m.stream = 1);
-    unchanged(&|m, _| m.dimension = [2880, 2880]);
-    unchanged(&|m, _| m.firmware = "v1.3.59".into());
-    for (firmware, w, fps) in [
-        ("v1.3.59", 3840, 50.),
-        ("v1.4.165", 3840, 50.),
-        ("v1.4.165", 3840, 30.),
-        ("v1.4.165", 1920, 29.97),
-    ] {
-        let mut video = m.clone();
-        video.firmware = firmware.into();
-        video.fps = fps;
-        video.dimension = [w, w];
-        let cal = guard_projection(&video, source.clone());
-        assert_eq!(at(&cal, 0, 80.), at(&corrected, 0, 80.));
-        video.guard_code = Some(0);
-        let bare = guard_projection(&video, source.clone());
-        assert_eq!(bare.fov, source.fov);
-        for i in 0..2 {
-            assert_eq!(at(&bare, i, 95.), at(&source, i, 95.));
+        let unchanged = |edit: &dyn Fn(&mut media::insv::Meta, &mut Calib)| {
+            let (mut meta, mut raw) = (m.clone(), source.clone());
+            edit(&mut meta, &mut raw);
+            let other = guard_projection(&meta, raw.clone());
+            assert_eq!(other.fov, raw.fov);
+            for i in 0..2 {
+                assert_eq!(at(&other, i, 80.), at(&raw, i, 80.));
+            }
+        };
+        for code in [None, Some(0), Some(1), Some(6)] {
+            unchanged(&|m, _| m.guard_code = code);
         }
-        video.guard_code = Some(5);
-        video.fps = 60.;
-        assert_eq!(guard_projection(&video, source.clone()).fov, source.fov);
-        video.fps = fps;
-        video.crop = 7000.;
-        assert_eq!(guard_projection(&video, source.clone()).fov, source.fov);
+        unchanged(&|m, _| m.firmware.clear());
+        unchanged(&|m, _| m.camera = "Insta360 X5".into());
+        unchanged(&|m, _| m.category = 6);
+        unchanged(&|m, _| m.stream = 1);
+        unchanged(&|m, _| m.dimension = [2880, 2880]);
+        unchanged(&|m, _| m.firmware = "v1.3.59".into());
+        for (firmware, w, fps) in [
+            ("v1.3.59", 3840, 50.),
+            ("v1.4.165", 3840, 50.),
+            ("v1.4.165", 3840, 30.),
+            ("v1.4.165", 1920, 29.97),
+        ] {
+            let mut video = m.clone();
+            video.firmware = firmware.into();
+            video.fps = fps;
+            video.dimension = [w, w];
+            let cal = guard_projection(&video, source.clone());
+            assert_eq!(at(&cal, 0, 80.), at(&corrected, 0, 80.));
+            video.guard_code = Some(0);
+            let bare = guard_projection(&video, source.clone());
+            assert_eq!(bare.fov, source.fov);
+            for i in 0..2 {
+                assert_eq!(at(&bare, i, 95.), at(&source, i, 95.));
+            }
+            video.guard_code = Some(5);
+            video.fps = 60.;
+            assert_eq!(guard_projection(&video, source.clone()).fov, source.fov);
+            video.fps = fps;
+            video.crop = 7000.;
+            assert_eq!(guard_projection(&video, source.clone()).fov, source.fov);
+        }
+        unchanged(&|_, c| c.side = 5376.);
+        unchanged(&|_, c| c.version = 3);
+        unchanged(&|_, c| c.lens_type = 113);
     }
-    unchanged(&|_, c| c.side = 5376.);
-    unchanged(&|_, c| c.version = 3);
-    unchanged(&|_, c| c.lens_type = 113);
 }
