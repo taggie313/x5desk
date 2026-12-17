@@ -29,6 +29,19 @@ class Replay(unittest.TestCase):
         "CADENCE scale=25 ticks=1 count=60 first_us=100\n"
         for model in ("x5", "x6")))
 
+    def test_bad_clock_audio_recovery(self):
+        broken = self.LOG.replace("relative_us=1200000", "relative_us=3244452265")
+        with self.assertRaises(ValueError):
+            tool["replay"](broken)
+        for skew in (-125500, 659500):
+            result = tool["replay"](broken, lambda: {"audio_x5_minus_x6_us": skew})
+            self.assertEqual(result["estimate"]["x5_minus_x6_us"], skew)
+            self.assertEqual(result["estimate"]["overlap_us"], 2400000-abs(skew))
+            self.assertIn("audio_fallback", result)
+        self.assertNotIn("audio_fallback", tool["replay"](self.LOG, self.fail))
+        with self.assertRaises(ValueError):
+            tool["replay"](broken, lambda: {"audio_x5_minus_x6_us": 2500000})
+
     def test_original_check(self):
         from subprocess import CompletedProcess
         check = tool["verify_originals"]

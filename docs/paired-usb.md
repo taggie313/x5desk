@@ -858,3 +858,22 @@ reported shutter throughout. The tests below ran on 2026-12-13.
   at 128 × 128. In the same setup, X6 ISO 200 preview was uniform.
   Raising ISO to 3200 or 6400 restored some variation. Both cameras
   returned to the original settings and the saved clips remain on card.
+
+## Recovering a bad clock estimate from audio
+
+With both originals provided, replay first tries the usual media clock estimate.
+If that cannot yield a frame plan, it verifies both files against the worker log
+before looking for shared sound. Use a measured, complete log from one take.
+
+```sh
+python3 tools/dual-camera.py replay take.log --originals X5.insv X6.insv --frame-map recovered.csv
+```
+
+The optional audio path needs NumPy, FFmpeg and ffprobe. The JSON field
+`audio_fallback` contains the lag and votes from check-pair-audio.py.
+The file lag already includes trigger compensation. Applying the requested
+delay a second time would shift the edit. Silence, ambiguous sound and
+insufficient evidence leave the pair unaligned. A plausible clock estimate
+still takes priority, even if the audio disagrees. Verify critical picture
+timing with a visible cue. The live command never retries a shutter on a
+timing error. See [Multicam](multicam.md) for offline editing.

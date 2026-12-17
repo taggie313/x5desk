@@ -466,7 +466,25 @@ def verified_markers(outputs):
         for text in outputs]
 
 
-def replay(log):
+def audio_estimate(skew, durations):
+    """Audio lag is measured in the files, so do not apply the trigger delay again."""
+    a, b = max(0, -skew), max(0, skew)
+    overlap = min(durations[0] - a, durations[1] - b)
+    if overlap <= 0:
+        raise ValueError("No overlapping video after audio alignment.")
+    return dict(x5_minus_x6_us=skew, x5_trim_us=a, x6_trim_us=b, overlap_us=overlap)
+
+
+def match_audio(paths):
+    import runpy
+    tool = runpy.run_path(str(Path(__file__).with_name("check-pair-audio.py")))
+    match = tool["compare"](*(tool["read"](p) for p in paths))
+    if not match:
+        raise ValueError("No reliable shared sound. Use a visible cue or align manually.")
+    return match
+
+
+def replay(log, audio_fallback=None):
     """Recompute a measured pair from worker lines, ignoring printed edit suggestions."""
     sections = re.split(r"^(x[56]) TIMING ", log, flags=re.M)
     if sections[1::2] != ["x5", "x6"] or " timelapse interval_ms=" in log:
@@ -500,13 +518,25 @@ def replay(log):
             raise ValueError(f"{m} inconsistent video tracks.")
     pair = alignment(outputs, delay)
     plan = frame_plan(outputs, pair)
+    evidence = None
+    if plan is None and audio_fallback is not None:
+        evidence = audio_fallback()
+        durations = []
+        for text in outputs:
+            scale, ticks, count, _ = map(int, re.search(CADENCE, text, re.M).groups())
+            durations.append(count * ticks * 1_000_000 // scale)
+        pair = audio_estimate(evidence["audio_x5_minus_x6_us"], durations)
+        plan = frame_plan(outputs, pair)
     if plan is None:
         raise ValueError("No reliable media clock alignment. Use cue with a shared event.")
     markers = verified_markers(outputs)
     if any(len(values) > 1 for values in markers):
         raise ValueError("More than one requested highlight per worker.")
-    return dict(version=1, x5_delay_us=delay, estimate=pair, frames=plan,
-                bookmarks=bookmark_pairs(plan, pair, markers))
+    report = dict(version=1, x5_delay_us=delay, estimate=pair, frames=plan,
+                  bookmarks=bookmark_pairs(plan, pair, markers))
+    if evidence:
+        report["audio_fallback"] = evidence
+    return report
 
 
 def original_options(parser, argv):
@@ -554,13 +584,17 @@ def replay_main(argv):
     args = original_options(parser, argv)
     try:
         log = args.log.read_text(encoding="utf-8")
-        report = replay(log)
-        if args.originals:
+        def fallback():
             verify_originals(log, args.originals, args.inspector)
+            return match_audio(args.originals)
+        report = replay(log, fallback if args.originals else None)
+        if args.originals:
+            if "audio_fallback" not in report:
+                verify_originals(log, args.originals, args.inspector)
             report["original_metadata_matched"] = True
         if args.frame_map:
             report["pairs"] = write_frame_map(args.frame_map, report["frames"], report["estimate"])
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError, ImportError) as error:
         parser.error(str(error))
     print(json.dumps(report, sort_keys=True))
 
