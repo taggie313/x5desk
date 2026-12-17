@@ -45,15 +45,24 @@ fn main() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     // 10 samples/degree along and across the seam. Mirror stitch.wgsl's static
     // look/project and calib.rs pack, using pixel-centre coordinates for remap.
-    for cal in [bare, fit] {
+    // Optional full-width great-circle map for local video experiments.
+    let globe = std::env::args_os().nth(3).is_some_and(|s| s == "--globe");
+    let extent = if globe { 900 } else { 75 };
+    let stride = if globe { 2 } else { 1 };
+    let calibrations = if globe {
+        vec![selected]
+    } else {
+        vec![bare, fit]
+    };
+    for cal in calibrations {
         let s = width as f64 / m.crop as f64;
         let lim = (cal.fov / 2.).to_radians();
         let offset = m.shift.map(|v| (cal.side - m.crop as f64) / 2. + v as f64);
         for (i, l) in cal.lens.iter().enumerate() {
             let radius = cal.project(i, [lim.sin(), 0., lim.cos()])[0] - l.cx;
-            for row in 0..3600 {
+            for row in (0..3600).step_by(stride) {
                 let (sa, ca) = (row as f64 / 10.).to_radians().sin_cos();
-                for col in -75..=75 {
+                for col in (-extent..=extent).step_by(stride) {
                     let (sb, cb) = (col as f64 / 10.).to_radians().sin_cos();
                     let p = l.rot.map(|[x, y, z]| x * sb + y * sa * cb + z * ca * cb);
                     let [u, v] = cal.project(i, p);

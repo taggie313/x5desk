@@ -117,3 +117,39 @@ Run `python3 tools/summarize_temporal.py premium.csv bare.csv` for per-clip
 medians and counts. The exploratory 1% gate leaves the original projection
 alone unless the direct correction improves anchor detail error by at least
 1%. Skipped bursts count as unchanged. Keep independent takes separate.
+
+## Render a moving seam comparison
+
+Build seam_maps again after updating. Choose nonoverlapping windows within
+one recording. Use a fresh output directory for each run.
+
+```sh
+python3 tools/seam_movie.py "$guarded" strong --start 1 9 18 26
+python3 tools/seam_movie.py "$guarded" gated --motion-gate --start 1 9 18 26
+python3 tools/seam_movie.py "$bare_x5" control --x5-control --motion-gate --start 1 5 9 13
+python3 tools/seam_movie_report.py strong gated control
+```
+
+The silent MP4 shows the calibrated baseline above the candidate. Columns
+follow the two side seams with the nadir in the middle. Each is a perspective
+view sampled from a camera-space great-circle panorama. The harness scales
+each eye to 1920 square, uses an SDR conversion, and samples at 0.2°.
+This is an offline comparison without gyro stabilization, optical flow or
+the production GPU export path. Do not infer native 8K visual quality.
+
+The bottom blend preserves the low-frequency ramp and narrows its high
+frequencies from ±7.5° to ±1.5° at the pole. Motion gating applies at most
+45% of that change, with immediate release and 150 ms recovery. The right
+eye uses a bounded horizontal displacement field with a 160 ms time constant,
+0.6° maximum shift and 2°/s slew cap. The instantaneous control has the same
+amplitude cap but no additional spatial or temporal smoothing.
+
+The CSV includes pre-encode measurements. Mismatch measures high-frequency
+eye disagreement. Edge compares output detail to the dominant eye, so a
+narrower blend can score better without actually fixing alignment. Warp
+change compares old and new fields on the same decoded frame, isolating
+correction instability. Slope is the largest field change per degree, before
+tapering. Neither measures all perceived bending. The report also decodes
+the MP4 to measure temporal brightness changes and centre-line contrast.
+Motion, texture, resampling and compression can affect these metrics.
+First-frame temporal differences are excluded at every window boundary.
