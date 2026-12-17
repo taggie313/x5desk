@@ -1,4 +1,4 @@
-//! Optics shared by stills, video, effects and the player.
+//! Recorded video optics shared by export, effects and the player.
 use stitch::Calib;
 
 /// Parse the original's lens geometry once per source. The player uses
@@ -11,6 +11,11 @@ struct Correction {
     camera: &'static str,
     guard: u64,
     lens_type: u32,
+    version: u32,
+    side: f64,
+    crop: f32,
+    // Firmware, per-eye dimensions and nominal frame rate verified without refitting.
+    modes: &'static [(&'static str, [u32; 2], u32)],
     focal_scale: f64,
     radial_delta: f64,
     mask: f64,
@@ -22,28 +27,35 @@ const CORRECTIONS: &[Correction] = &[Correction {
     camera: "Insta360 X6",
     guard: 5,
     lens_type: 193,
+    version: 6,
+    side: 7744.,
+    crop: 7680.,
+    modes: &[
+        ("v1.3.59", [3840, 3840], 50),
+        ("v1.4.165", [3840, 3840], 50),
+        ("v1.4.165", [3840, 3840], 30),
+        ("v1.4.165", [1920, 1920], 30),
+    ],
     focal_scale: 1.018,
     radial_delta: 0.056,
     mask: 192.,
 }];
 
 fn guard_projection(m: &media::insv::Meta, mut cal: Calib) -> Calib {
+    let mode = (m.firmware.as_str(), m.dimension, m.fps.round() as u32);
     let Some(fit) = CORRECTIONS.iter().find(|fit| {
-        m.camera == fit.camera && m.guard_code == Some(fit.guard) && cal.lens_type == fit.lens_type
+        m.camera == fit.camera
+            && m.guard_code == Some(fit.guard)
+            && cal.lens_type == fit.lens_type
+            && cal.version == fit.version
+            && cal.side == fit.side
+            && m.crop == fit.crop
+            && fit.modes.contains(&mode)
     }) else {
         return cal;
     };
-    let supported = match (m.stream, m.dimension, m.firmware.as_str()) {
-        (1, [15520, 7760] | [7776, 3888], "v1.4.165") => true,
-        (4, [3840, 3840], "v1.3.59") => m.crop == 7680. && m.fps.round() == 50.,
-        (4, [3840, 3840], "v1.4.165") => m.crop == 7680. && matches!(m.fps.round() as u32, 30 | 50),
-        (4, [1920, 1920], "v1.4.165") => m.crop == 7680. && m.fps.round() == 30.,
-        _ => false,
-    };
-    if supported
+    if m.stream == 4
         && m.category == 2
-        && cal.version == 6
-        && cal.side == 7744.
         && cal
             .lens
             .iter()
@@ -88,8 +100,10 @@ fn premium_guard_only_affects_qualified_x6_originals() {
         camera: "Insta360 X6".into(),
         firmware: "v1.4.165".into(),
         category: 2,
-        stream: 1,
-        dimension: [15520, 7760],
+        stream: 4,
+        dimension: [3840, 3840],
+        fps: 30.,
+        crop: 7680.,
         guard_code: Some(5),
         ..Default::default()
     };
@@ -123,8 +137,8 @@ fn premium_guard_only_affects_qualified_x6_originals() {
     unchanged(&|m, _| m.firmware.clear());
     unchanged(&|m, _| m.camera = "Insta360 X5".into());
     unchanged(&|m, _| m.category = 6);
-    unchanged(&|m, _| m.stream = 4);
-    unchanged(&|m, _| m.dimension = [3840, 3840]);
+    unchanged(&|m, _| m.stream = 1);
+    unchanged(&|m, _| m.dimension = [2880, 2880]);
     unchanged(&|m, _| m.firmware = "v1.3.59".into());
     for (firmware, w, fps) in [
         ("v1.3.59", 3840, 50.),
@@ -134,9 +148,7 @@ fn premium_guard_only_affects_qualified_x6_originals() {
     ] {
         let mut video = m.clone();
         video.firmware = firmware.into();
-        video.stream = 4;
         video.fps = fps;
-        video.crop = 7680.;
         video.dimension = [w, w];
         let cal = guard_projection(&video, source.clone());
         assert_eq!(at(&cal, 0, 80.), at(&corrected, 0, 80.));
