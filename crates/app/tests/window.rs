@@ -4523,6 +4523,9 @@ mod unix {
             let t = Tmp::new("cardmount");
             let card = t.t.join("card");
             std::fs::create_dir_all(card.join("DCIM/Camera01")).unwrap();
+            // Only a card with media opens automatically. Exercise that path before checking the note.
+            let clip = card.join("DCIM/Camera01/VID_20260116_152935_00_603.insv");
+            export::synth::insv(&clip, 72, 256).unwrap();
             let close = t.t.join("close");
             let test = format!(
                 "lib=album,mount={},close={}",
@@ -4539,7 +4542,7 @@ mod unix {
             let c = c.spawn().unwrap();
             println!("  window cardmount: pid {}", c.id());
             let mut w = Win { c, log, close };
-            w.said("x5desk: album of 0 items listed", 60.0);
+            w.said("x5desk: album of 1 items listed", 60.0);
             std::thread::sleep(Duration::from_secs(2));
             assert!(!w.out().contains("x5desk: library: note:"), "{}", w.out());
             assert!(w.close().success(), "{}", w.out());
