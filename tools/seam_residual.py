@@ -9,7 +9,7 @@ import numpy as np
 from seam_diagnostics import offsets
 
 
-def correct(left,right,valid):
+def displacement(left,right,valid):
     estimates = offsets(left,right,valid)
     # Require agreement over neighboring degrees. Leave weak regions unchanged.
     neighbors = np.stack([np.roll(estimates,k) for k in range(-2,3)])
@@ -17,12 +17,21 @@ def correct(left,right,valid):
     accept = (abs(neighbors-center)<.25).sum(axis=0)>=3
     delta = np.where(accept,np.clip(center,-1.2,1.2),0)
     smooth = np.convolve(np.pad(np.repeat(delta,10),10,mode='wrap'),np.hanning(21)/10,'valid')
-    y,x = np.indices(left.shape,dtype='f')
+    return smooth,int(accept.sum())
+
+
+def warp(right,valid,smooth):
+    y,x = np.indices(right.shape,dtype='f')
     # Taper to zero before reaching the edge of the common test belt.
     shift = smooth[:,None]*10*np.clip((45-abs(x-75))/15,0,1)
     uv = (x+shift).astype('f')
     ok = cv2.remap(valid.astype('f'),uv,y,cv2.INTER_LINEAR)>.999
-    return np.where(ok,cv2.remap(right,uv,y,cv2.INTER_LINEAR),right),int(accept.sum())
+    return np.where(ok,cv2.remap(right,uv,y,cv2.INTER_LINEAR),right)
+
+
+def correct(left,right,valid):
+    smooth,n = displacement(left,right,valid)
+    return warp(right,valid,smooth),n
 
 
 def run(path,count):

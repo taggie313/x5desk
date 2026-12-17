@@ -7,16 +7,30 @@ fn main() -> Result<(), String> {
     let path = std::env::args_os().nth(1).ok_or("expected INSV")?;
     let mut m = Trailer::open(path).map_err(|e| e.to_string())?.meta;
     let [width, height] = m.dimension;
-    if m.camera != "Insta360 X6" || m.stream != 4 || width != height || m.crop <= 0. {
-        return Err("expected dual-lens X6 video".into());
+    // Explicit control mode emits the same unmodified X5 geometry in both slots.
+    let control = std::env::args_os()
+        .nth(2)
+        .is_some_and(|s| s == "--x5-control");
+    let camera = if control {
+        "Insta360 X5"
+    } else {
+        "Insta360 X6"
+    };
+    if m.camera != camera || m.stream != 4 || width != height || m.crop <= 0. {
+        return Err("expected matching dual-lens video".into());
     }
     let bare = Calib::parse(&m.calib)?;
     let selected = export::recorded_calibration(&m)?;
     let guard = m.guard_code.ok_or("missing guard code")?;
     // Counterfactual only in memory. Never modify the original.
-    m.guard_code = Some(5);
+    if control && guard != 0 {
+        return Err("X5 control requires guard code zero".into());
+    }
+    if !control {
+        m.guard_code = Some(5);
+    }
     let fit = export::recorded_calibration(&m)?;
-    if fit.fov == bare.fov
+    if (fit.fov == bare.fov) != control
         || !matches!(guard, 0 | 5)
         || selected.fov != if guard == 5 { fit.fov } else { bare.fov }
     {

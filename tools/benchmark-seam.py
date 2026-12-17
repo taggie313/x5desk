@@ -9,8 +9,8 @@ import cv2
 import numpy as np
 
 
-def maps(binary, path):
-    header, data = subprocess.check_output([binary, path]).split(b"\n", 1)
+def maps(binary, path, control=False):
+    header, data = subprocess.check_output([binary, path] + (["--x5-control"] if control else [])).split(b"\n", 1)
     firmware, guard, width, fps, selected = header.decode().split()
     grid = np.frombuffer(data, "<f4").reshape(2, 2, 3600, 151, 3)
     if not np.isfinite(grid).all():

@@ -86,3 +86,34 @@ object can exceed the search range. Do not exclude frames from calibration
 based only on flags. Check timestamps against the original and compare a
 static scene with distant texture before drawing conclusions.
 Run `python3 tools/test_seam_diagnostics.py` for detector checks.
+
+## Held-frame check
+
+Build the seam_maps example as above. Use an original dual-lens clip with
+premium guards on X6, or add the explicit control flag for a bare X5.
+
+```sh
+python3 tools/seam_temporal.py X6.insv > premium.csv
+python3 tools/seam_temporal.py X5.insv --x5-control > bare.csv
+```
+
+Each of 12 nonoverlapping bursts estimates displacement on frame zero only.
+The remaining frames test that same field one frame and approximately 0.2,
+0.5 and 1 second later. Use frame > 0 for evaluation and group by start.
+Nearby samples are correlated. Change is mean absolute left-eye brightness
+change, which includes exposure variation and does not isolate motion.
+
+Lower detail residual is better. Compare base (recorded calibration including
+eligible corrections) with direct (warp coordinates before reading pixels)
+and opposite (reverse that same displacement). Trial and reverse resample
+the projected image a second time and may smooth detail. Raw is the unadjusted
+X6 projection. Both control map slots use the bare X5 calibration. No X6
+correction is applied to X5. The bottom region is a subset of the belt.
+
+These are camera-space overlap measurements. They cannot establish perceived
+quality, temporal flicker, subject distance or final rendered seam quality.
+
+Run `python3 tools/summarize_temporal.py premium.csv bare.csv` for per-clip
+medians and counts. The exploratory 1% gate leaves the original projection
+alone unless the direct correction improves anchor detail error by at least
+1%. Skipped bursts count as unchanged. Keep independent takes separate.

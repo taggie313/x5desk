@@ -1,6 +1,7 @@
 import unittest
 import numpy as np
 from seam_diagnostics import offsets, hotspots
+from seam_residual import displacement, warp
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -16,6 +17,20 @@ class DiagnosticTests(unittest.TestCase):
         start, end, peak = report['sectors'][0]
         self.assertGreater(start, end)
         self.assertEqual(peak, 1.6)
+
+    def test_held_displacement(self):
+        rng = np.random.default_rng(51)
+        valid = np.ones((3600,151),bool)
+        a = rng.uniform(0,255,valid.shape).astype('f')
+        shift,n = displacement(a,np.roll(a,4,axis=1),valid)
+        self.assertEqual(n,360)
+        # A second field with the same disparity must align without a refit.
+        b = rng.uniform(0,255,valid.shape).astype('f')
+        other = np.roll(b,4,axis=1)
+        trial = warp(other,valid,shift)
+        np.testing.assert_allclose(trial[:,45:106],b[:,45:106])
+        np.testing.assert_array_equal(trial[:,:30],other[:,:30])
+        np.testing.assert_array_equal(warp(other,~valid,shift),other)
 
     def test_low_confidence(self):
         a = np.zeros((3600, 151), np.float32)
