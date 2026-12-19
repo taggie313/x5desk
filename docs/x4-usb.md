@@ -4,7 +4,8 @@ Hardware evidence from 2026-12-14 covers one Insta360 X4 on v1.9.21,
 configuration 46, with in-camera stitching off. The Windows native Rust
 worker controlled the device. WSL provided a shell to launch it. No USB
 forwarding was needed. Media checks ran on macOS and in WSL. The full Windows GUI,
-other firmware, mobile, Wi-Fi and Bluetooth remain unverified.
+other firmware and mobile remain unverified. See the separate Windows
+wireless results below.
 
 ## Connect and identify
 
@@ -324,10 +325,81 @@ Windows still enumerated the USB device, but V1 USB sync stopped
 answering. Clearing the WinUSB pipes did not recover it. Causality is
 unknown. No further shutter commands were sent.
 
-Next run with USB unplugged and the camera awake. Test a notification
-greeting, identity and command 39 before assuming control. If required,
-approve on the camera. Compare the BLE identifier with the camera SSID,
-bind TCP to the Wi-Fi adapter and verify identity again. Use the X4's
-own displayed password for manual association. Never log credentials.
-The separate Windows diagnostic exercised the approval note, AP query,
-TCP status and preview stop with simulated peers only.
+## Windows wireless bench with USB disconnected (2026-12-17)
+
+Two consecutive runs of the separate Windows diagnostic succeeded with
+one awake X4. Start with the phone app closed and watch the camera for
+approval. Keep the same local client ID between runs. Never log the ID,
+serial or Wi-Fi password.
+
+1. Discover the X4 by name and BE80, subscribe to BE82, wait for the
+   greeting and check identity. Command 39 returned 1 on the first run.
+   After camera approval the client could read status. On reconnect it
+   returned 0 without another prompt, even though Windows reported no
+   Bluetooth pairing. Persistence across power cycles is untested.
+2. Read setting 36, send command 33 and reread 36. Both runs found the
+   exact advertised network at 5180 MHz. Bind TCP to the Wi-Fi adapter
+   and connect to 192.168.42.1 port 6666. Repeat identity and authorization
+   checks. Both TCP sessions returned 0 for command 39.
+3. BLE and TCP agreed on photo 1, video 100, lens 3 and idle capture 0.
+   Each TCP run started preview, counted 45 video packets (type 1,
+   stream 32), acknowledged preview stop and restored Windows Wi-Fi to
+   its original off state.
+
+This verifies packet delivery only. Neither run decoded frames, started
+recording or tested wake from power-off. The earlier USB-attached failure
+does not isolate USB as the cause.
+
+## Wireless on wall power (2026-12-17)
+
+A separate test build read setting 11 on BLE and TCP. Power was 1
+(adapter), level rose from 96 to 97 and scale was 0. Do not divide by
+that scale. Setting 97 returned 1. With the same preview request, the
+Windows test stripped V1 padding and concatenated stream 32 payloads
+from byte 16. Local FFmpeg decoded all 45 frames with -xerror, H.264
+High 2880×1440. The temporary preview was removed.
+
+Normal recording needs a mode check. In HDR Photo (40=1, 41=100),
+method 4 returned success but status stayed idle for four samples and
+stop returned no file. Use method 7 (global settings), not 9 (profile
+parameters), to set key 41 to Normal. A mistaken method 9 attempt left
+the mode unchanged. Subsequent photo resolution reads for default,
+HDR and Single were 11, 11 and 12. No pre-test resolution snapshot.
+
+- Verify idle and 40=100, 41=0, 82=3. Send 4 with body 08 01.
+- Method 15 returned recording state 1 at elapsed 0, 1, 2 and 3 s.
+  Method 5 with body 10 01 returned a nonempty file URI. The recorded
+  clip itself was not downloaded or decoded.
+- After idle readback, restore key 40 to HDR Photo without firing the
+  shutter. Verified 40=1, 41=100, 82=3 and Windows Wi-Fi off.
+
+One BLE attempt ended with ObjectDisposedException before Wi-Fi
+association. A subsequent connection succeeded without reapproval.
+
+## X4 power controls (2026-12-18)
+
+For unattended tests on the wall charger, note the old value, then use
+Settings → Auto Power Off → Never. Leave Screen Auto Sleep enabled.
+Restore the old timeout after testing. The [X4 manual](https://onlinemanual.insta360.com/x4/en-us/operating-tutorials/step/auto-sleep)
+lists 3, 5 and 15 minutes plus Never. Wall power alone did not guarantee
+continued reachability. The cause of the loss of contact is unknown.
+
+Read global settings individually with method 8. Preserve missing values.
+Key 97 is Bluetooth wake (1 = on, previously read on this X4). Key 54
+is standby_duration in the reference schema. Its relationship to Auto
+Power Off, units and sentinel for Never are unverified on X4. Compare
+readbacks after changing only that menu option before attempting any
+write. Do not assume zero means Never. Method 56 requires a working
+session and cannot reach a camera that has disappeared from Bluetooth.
+
+The [official wake workflow](https://onlinemanual.insta360.com/app/en-us/operation-tutorial/camera-connection/bluetooth-wakeup)
+for the X series requires a prior connection in the iOS app with wake
+enabled and that camera selected last. A Windows client authorization
+does not establish these prerequisites.
+
+Windows reported Started for targeted ORBIT broadcasts with the saved
+X4 suffix, both the 24-byte project format and a 23-byte variant. Neither
+45-second trial yielded a matching BLE advertisement. Wi-Fi scans during
+the 24-byte trial found no X4. No independent RF capture or physical
+confirmation of camera state was available. This does not establish
+that the camera was off or that Windows wake is impossible.
