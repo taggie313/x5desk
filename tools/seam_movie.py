@@ -82,7 +82,7 @@ def center_guard(width):
     return x*x*(3-2*x)
 
 
-def run(path,out,control,starts,seconds,motion_gate=False,protect_center=False):
+def run(path,out,control,starts,seconds,motion_gate=False,protect_center=False,protect_sides=False):
     out.mkdir(mode=0o700)
     binary = Path(__file__).resolve().parents[1]/'target/debug/examples/seam_maps'
     (_,guard,w,_,_),maps = BENCH['maps'](binary,path,control)
@@ -112,11 +112,11 @@ def run(path,out,control,starts,seconds,motion_gate=False,protect_center=False):
     strip = np.arange(-40,41,dtype='f')[None,:]
     taper = np.clip((40-abs(strip))/25,0,1)
     candidate = base
-    if protect_center:
+    if protect_center or protect_sides:
         guard = center_guard(change.shape[1])[None,:]
         change *= guard[:,:,None]
         both = (grid[:, :, band, 2]>.999).all(axis=0)
-        candidate = base + (.5-base)*(1-guard)*bottom[:,band]*both
+        candidate = base + (.5-base)*(1-guard)*(1 if protect_sides else bottom[:,band])*both
         taper = taper*(1-bottom[:,band])
     zones = {'side':(bottom[:,band]==0)&(abs(strip)<=15),
              'bottom':(bottom[:,band]==1)&(abs(strip)<=30)}
@@ -229,6 +229,7 @@ if __name__=='__main__':
     parser.add_argument('--x5-control',action='store_true')
     parser.add_argument('--motion-gate',action='store_true')
     parser.add_argument('--protect-center',action='store_true')
+    parser.add_argument('--protect-sides',action='store_true')
     args = parser.parse_args()
     cv2.setNumThreads(2)
-    run(args.path,args.out,args.x5_control,args.start,args.seconds,args.motion_gate,args.protect_center)
+    run(args.path,args.out,args.x5_control,args.start,args.seconds,args.motion_gate,args.protect_center,args.protect_sides)

@@ -211,3 +211,13 @@ to +0.75%. Bottom mismatch lost its 0.89% improvement. Side mismatch
 decreased 9.60% but the side centre step still increased 5.40%.
 Natural edges and motion contribute to these measures. This local experiment
 does not change the shipping shader. Check other scenes and bodies first.
+
+### Side protection (2026-12-19)
+
+Repeat the preceding experiment with `--protect-sides` instead of
+`--protect-center` to extend equal weighting across the side joins too.
+On the same 200 frames this reduced the side centre step increase from
+5.40% to 3.20% and temporal change from +1.28% to +1.15%. Side mismatch
+remained −9.60% but the side edge reduction weakened from 9.12% to 3.67%.
+The bottom centre step was −0.80%. Keep this optional until another scene
+can separate real scene edges from visible seams.
