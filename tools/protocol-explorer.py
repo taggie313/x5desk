@@ -92,6 +92,8 @@ def build(directory, binary):
     data = {k: data[k] for k in ("methods", "schema", "notifications", "examples")}
     for ex in data["examples"].values():
         ex.pop("reply_hex", None)
+    wireless = json.loads((TOOLS / "wireless-evidence.json").read_text())
+    data.update(version=wireless["version"], wireless=wireless["entries"])
     data.update(models=MODELS, evidence=evidence(),
                 notes={model: (TOOLS.parent / "docs" / path).read_text() for model, path in GUIDES.items()})
     data["traces"] = {m: [simulate(binary, data, m, fault) for fault in (False, True)] for m in MODELS}

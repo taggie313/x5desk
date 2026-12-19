@@ -42,6 +42,11 @@ class Explorer(unittest.TestCase):
         check($('detail').textContent.includes('LENS_FRONT'));
         $('model').value='X6';show();check($('detail').textContent.includes('LENS_REAR'));
         $('ignore').checked=true;show();check($('detail').textContent.includes('LENS_BOTH'));
+        tab=5;$('model').value='X4';$('search').value='0x61';show();
+        check($('list').textContent.includes('Wake beacon'));
+        $('model').value='X5';show();check(!$('list').textContent.includes('Wake beacon'));
+        check($('detail').textContent.includes('standby duration'));
+        check($('revision').textContent===data.version);
         document.body.dataset.result='passed';
         """
         with tempfile.TemporaryDirectory() as d:

@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>X5Desk • USB protocol explorer</title>
+<title>X5Desk • Camera protocol explorer</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#172c39;font:15px/1.48 system-ui}
 header{background:#122b38;color:white;padding:20px 4%}header,nav,.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -20,7 +20,7 @@ pre{background:#f1f5f7;padding:12px;border-radius:6px}p{margin:6px 0 14px}detail
 .row b{color:#086a65}a{color:#056d7c}.muted{color:#536675}.flag{background:#fff0d6;color:#7e4810;padding:10px;border-radius:6px}
 @media(max-width:720px){.grid{display:block}aside{max-height:190px;margin-bottom:12px}article{padding:14px}nav{gap:5px}button{font-size:14px}}
 </style>
-<header><b>X5Desk &nbsp; / &nbsp; USB protocol explorer</b><small>OFFLINE &nbsp; · &nbsp; X4 &nbsp; X5 &nbsp; X6</small></header>
+<header><b>X5Desk &nbsp; / &nbsp; Camera protocol explorer</b><small>OFFLINE <span id="revision"></span> &nbsp; · &nbsp; X4 &nbsp; X5 &nbsp; X6</small></header>
 <nav id="tabs"></nav><main>
 <div class="toolbar"><input id="search" type="search" placeholder="Find a name, number, field or example" aria-label="Search">
 <select id="model" aria-label="Camera"><option>All models</option><option>X4</option><option>X5</option><option>X6</option></select>
@@ -31,7 +31,8 @@ pre{background:#f1f5f7;padding:12px;border-radius:6px}p{margin:6px 0 14px}detail
 <script>
 const data=/*DATA*/;
 const $=id=>document.getElementById(id), safe=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const tabs=['Methods','Fields & enums','Notifications','Simulator','Bench notes'];
+$('revision').textContent=data.version;
+const tabs=['Methods','Fields & enums','Notifications','Simulator','Bench notes','Wireless'];
 const methodList=Object.entries(data.methods).sort((a,b)=>a[1].id-b[1].id);
 const examples=name=>Object.entries(data.examples).filter(([,e])=>e.method===name);
 const link=type=>Object.hasOwn(data.schema,type)?'<a href="#1/'+encodeURIComponent(type)+'">'+safe(type)+'</a>':safe(type);
@@ -41,6 +42,12 @@ let tab=0,selected='';
 function entries(){
  const model=$('model').value, filter=$('type').value, models=data.models[model]?[model]:Object.keys(data.models);
  const cam=models[0];
+ if(tab===5)return data.wireless.filter(e=>e.models.some(k=>models.includes(k))).map(e=>({
+   key:e.name.replaceAll(' ','-').replace(/[^a-zA-Z0-9-]/g,''),title:e.name,
+   text:[...e.models,e.status,e.detail].join(' '),numbers:e.ids.map(String),
+   body:()=>'<h2>'+safe(e.name)+'</h2><p>'+e.models.map(k=>'<a href="#4/'+k+'">'+k+' · '+safe(data.models[k])+'</a>').join(' / ')+'</p>'+
+     '<p class="flag">'+safe(e.status)+'</p><p>'+safe(e.detail)+'</p><h3>Related method, field and stream numbers</h3>'+safe(e.ids.join(' · '))
+ }));
  if(tab===0)return methodList.flatMap(([name,m])=>{
  const observed=models.some(k=>data.evidence[k][m.id]);
  if(filter==='Observed'&&!observed||filter==='Unmarked'&&observed||filter==='Reads'&&!/^(READ|GET|LIST|LOCATE|CAPTURE_STATUS)/.test(name)||filter==='Writes'&&!/^(SET|WRITE)/.test(name)||filter==='Capture'&&m.scope!=='capture')return [];
@@ -48,7 +55,7 @@ function entries(){
  return [{id:m.id,key:name,title:m.id+'  '+name,text:[m.request,m.response,m.check,m.scope,...ex.map(([n,e])=>n+' '+e.text)].join(' '),body:()=>{
  const evidence=models.map(k=>{const [label,note]=data.evidence[k][m.id]||['Unmarked','No method-level finding indexed.'];
  return '<div class="row"><a href="#4/'+k+'">'+k+'</a><b>'+safe(label)+'</b><span>'+safe(note)+'</span></div>'}).join('');
- return '<h2>'+safe(name)+'</h2><code>'+m.id+' · 0x'+m.id.toString(16)+' · '+link(m.request)+' → '+link(m.response)+'</code><h3>X6 client · '+safe(m.scope)+'</h3><p>'+safe(m.check)+'</p><h3>Hardware evidence</h3>'+evidence+
+ return '<h2>'+safe(name)+'</h2><code>'+m.id+' · 0x'+m.id.toString(16)+' · '+link(m.request)+' → '+link(m.response)+'</code><h3>X6 client · '+safe(m.scope)+'</h3><p>'+safe(m.check)+'</p><h3>USB hardware evidence</h3>'+evidence+
  '<p class="muted">Findings apply to tested profiles only. Unmarked means unknown. Select a model name for the original bench notes.</p>'+
  '<h3>Request and response fields</h3>'+[m.request,m.response].map(t=>'<details><summary>'+link(t)+'</summary>'+fields(t)+'</details>').join('')+
  '<h3>X6 examples · '+ex.length+'</h3>'+ex.map(([n,e])=>'<details><summary>'+safe(n)+'</summary>'+block(e.text||'Empty request')+'<small>UCD2 request · hex</small>'+block(e.ucd2_hex)+'</details>').join('')}}]});

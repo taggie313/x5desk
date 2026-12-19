@@ -398,3 +398,18 @@ per model matched the USB readings. X5 reported zero frames in field
 X6 clips had gaps later in the track. On X6 the original batch timed
 out on files 8, 16, 24 and 32. After skipping host counter zero all
 32 passed in a single session. Both cameras finished idle.
+
+## Offline wireless reference · 2026.12.19
+
+After generating the API files, build the simulator with
+`cargo build -p link --example virtual_camera`, then run
+`python3 tools/protocol-explorer.py target/api`. Open
+`target/api/explorer.html` locally. The Wireless tab searches by name,
+number, model or observation. It separates Windows X4 observations from
+reference fields and unconfirmed wake trials. The Methods tab reports
+USB evidence. The simulator exchanges are synthetic.
+
+Update the version in `tools/wireless-evidence.json` when changing the
+wireless records. For the explorer regression suite use
+`target/offline-explorer` as the output directory for both generators,
+then run `python3 -m unittest tools/test_explorer.py`.
