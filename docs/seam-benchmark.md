@@ -198,3 +198,16 @@ The active subset requires at least 0.1° displacement. Angle fields are
 stored in tenths of a degree. The previous movie trial mistakenly supplied
 degrees to a filter expecting tenths. Regenerate fields and movies before
 using the results. Discard old motion results along with the old track order.
+
+### Nadir experiment (2026-12-19)
+
+Add `--motion-gate --protect-center --start 1 9 18 26` to seam_movie.py.
+This eases the displacement to zero at the bottom, retains equal weight at
+the join where both lenses cover it and introduces detail over six pixels.
+On 200 frames of one guarded X6 courtyard video the bottom centre step
+changed from +5.16% with motion gating alone to −0.85% with protection
+(each versus recorded calibration). Bottom temporal change went from +2.50%
+to +0.75%. Bottom mismatch lost its 0.89% improvement. Side mismatch
+decreased 9.60% but the side centre step still increased 5.40%.
+Natural edges and motion contribute to these measures. This local experiment
+does not change the shipping shader. Check other scenes and bodies first.
