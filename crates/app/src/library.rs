@@ -83,6 +83,17 @@ impl Recent {
         self.list.retain(|q| q != p);
         self.list.insert(0, p.to_path_buf());
         self.list.truncate(RECENT);
+        self.save()
+    }
+
+    /// The list emptied (the menus' Clear Menu), kept so.
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.save()
+    }
+
+    /// The list into its file, if it has one.
+    fn save(&self) {
         let Some(f) = &self.file else { return };
         let mut s = String::new();
         for p in &self.list {
@@ -364,6 +375,52 @@ impl Library {
         &self.recent.list
     }
 
+    /// The recent list's files, each with whether it is there, as the browser greys one that is not (the lists' last
+    /// look): File › Open Recent's entries.
+    pub fn recent_files(&self) -> impl Iterator<Item = (&Path, bool)> {
+        (self.recent.list.iter()).map(|p| (p.as_path(), !self.gone.contains(p)))
+    }
+
+    /// The menus' Open Recent item that showed the file of `mark` (`menu::mark`): that file opened as the user opens
+    /// it, wherever the list has it now, never another. Err: why nothing opened, `changed` once it left the list,
+    /// `gone` while the last look finds it not there (the menu was drawn before that look: its stat could hang on a
+    /// pulled card, as the browser's greyed tile takes no click either).
+    pub fn open_recent(&mut self, mark: u64) -> Result<PathBuf, &'static str> {
+        let p = (crate::menu::pick(&self.recent.list, mark).ok_or("changed")?).clone();
+        if self.gone.contains(&p) {
+            return Err("gone");
+        }
+        self.open(&p);
+        Ok(p)
+    }
+
+    /// The menus' Clear Menu: the recent list emptied, its file too (the browser's Recent source and the editor's
+    /// media lose those files with it, the timeline's clips and the downloads kept).
+    pub fn clear_recents(&mut self) {
+        self.recent.clear()
+    }
+
+    /// The menus' Find…: the browser shows, its search field focused as it draws in this pass (in no later one: a
+    /// command after it in the pass may show another place), which starts no search yet (the first word typed does).
+    pub fn find(&mut self) {
+        (self.viewing, self.br.focus) = (false, Some(self.ctx.cumulative_pass_nr()))
+    }
+
+    /// The open item's file while the Viewer shows it (a recording's first main file, else its proxy; the photo's, the
+    /// movie's), as an open adds it to the recents; none while the browser shows (the test hook says it as it changes).
+    pub fn showing(&self) -> Option<PathBuf> {
+        match (&self.player, &self.photo, &self.movie) {
+            _ if !self.viewing => None,
+            (Some(p), ..) => {
+                let w = &p.lock().unwrap().work;
+                w.main.first().or(w.lrv.as_ref()).cloned()
+            }
+            (_, Some(p), _) => Some(p.path.clone()),
+            (.., Some(m)) => Some(m.path.clone()),
+            _ => None,
+        }
+    }
+
     /// The Viewer's label on a file an agent opened, as drawn in the last frame (the test hook says it).
     pub fn label(&self) -> Option<&'static str> {
         self.drew.then(|| t(AGENT))
@@ -496,6 +553,115 @@ impl Library {
         true
     }
 
+    /// What the Viewer shows (`View::None`: the browser shows), whether its item exports (as [`Library::spec`]: a
+    /// photo, a player with its main file), whether its player has its main file (the editor takes only that): the
+    /// menus' state.
+    pub fn viewed(&self) -> (crate::menu::View, bool, bool) {
+        use crate::menu::View;
+        match (&self.player, &self.photo, &self.movie) {
+            _ if !self.viewing => (View::None, false, false),
+            (Some(p), ..) => {
+                let main = !p.lock().unwrap().work.main.is_empty();
+                (View::Player, main, main)
+            }
+            (_, Some(_), _) => (View::Photo, true, false),
+            (.., Some(_)) => (View::Movie, false, false),
+            _ => (View::None, false, false),
+        }
+    }
+
+    /// The Viewer's player or movie plays.
+    pub fn playing(&self) -> bool {
+        match (&self.player, &self.movie) {
+            (Some(p), _) => p.lock().unwrap().playing(),
+            (_, Some(m)) => m.playing(),
+            _ => false,
+        }
+    }
+
+    /// While the Viewer shows a player or a movie: whether it plays, its frame (the one sought while a seek runs).
+    pub fn at(&self) -> Option<(bool, usize)> {
+        match (&self.player, &self.movie) {
+            _ if !self.viewing => None,
+            (Some(p), _) => {
+                let p = p.lock().unwrap();
+                Some((p.playing(), p.at()))
+            }
+            (_, Some(m)) => Some((m.playing(), m.at())),
+            _ => None,
+        }
+    }
+
+    /// Play or pause the Viewer's player or movie (the menus', as Space).
+    pub fn play_pause(&mut self) {
+        match (&self.player, &mut self.movie) {
+            (Some(p), _) => {
+                let mut p = p.lock().unwrap();
+                match p.playing() {
+                    true => p.pause(),
+                    false => p.play(),
+                }
+            }
+            (_, Some(m)) => m.play(!m.playing()),
+            _ => {}
+        }
+    }
+
+    /// The Viewer's player or movie a frame back or on (`d`), paused (as ← and →).
+    pub fn step(&mut self, d: isize) {
+        match (&self.player, &mut self.movie) {
+            (Some(p), _) => p.lock().unwrap().step(d),
+            (_, Some(m)) => m.step(d),
+            _ => {}
+        }
+    }
+
+    /// The Viewer's player a second back or on (`d`), as Shift with ← and →.
+    pub fn hop(&mut self, d: f64) {
+        if let Some(p) = &self.player {
+            p.lock().unwrap().hop(d)
+        }
+    }
+
+    /// Grab still, as the Viewer's button: a JPEG of the player's frame as shown (the 360 frame with the whole sphere
+    /// showing), queued by the window (`ask`).
+    pub fn grab_ask(&mut self) {
+        if let Some(s) = self.spec().filter(|s| !s.photo && self.player.is_some()) {
+            let pano = s.view.mode == stitch::Mode::Equirect;
+            self.ask = Some((s, Some(pano)));
+        }
+    }
+
+    /// Add to edit, as the Viewer's button: the player's main file for the editor's timeline (`add`).
+    pub fn add_ask(&mut self) {
+        if let Some(p) = &self.player {
+            self.add = p.lock().unwrap().work.main.first().cloned()
+        }
+    }
+
+    /// Auto edit, as the player's button: its main file with its stabilisation for an auto edit (`auto`).
+    pub fn auto_ask(&mut self) {
+        let a = self.player.as_ref().and_then(|p| {
+            let p = p.lock().unwrap();
+            Some((p.work.main.first()?.clone(), p.stab()))
+        });
+        if a.is_some() {
+            self.auto = a
+        }
+    }
+
+    /// The browser's picture search's words (the test hook says them as they change).
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Once the picture search is made (the search field or the tag filter used): whether it has done what it was
+    /// asked, its tags and the words (the test hook says it as it changes: a window closed while it works waits for
+    /// it).
+    pub fn searched(&self) -> Option<bool> {
+        self.find.as_ref().map(|f| f.done())
+    }
+
     /// The open player, for the live outputs.
     pub fn source(&self) -> Option<crate::live::Src> {
         self.player.clone().map(|p| p as _)
@@ -597,21 +763,19 @@ impl Library {
                                 .on_disabled_hover_text(t("The editor takes the main file, not the proxy alone"))
                                 .clicked()
                             {
-                                self.add = f;
+                                self.add_ask();
                             }
                         }
                         // as shown: the view, or with the whole sphere showing the 360 frame
-                        if let Some(s) = spec.filter(|s| !s.photo) {
-                            let pano = s.view.mode == stitch::Mode::Equirect;
-                            if btn(ui, Some(viewer::GRAB), "Grab still", false, false, None, true)
+                        if spec.as_ref().is_some_and(|s| !s.photo)
+                            && btn(ui, Some(viewer::GRAB), "Grab still", false, false, None, true)
                                 .on_hover_text(
                                     t("A JPEG of this frame as shown: the view, or with the whole sphere showing the \
                                      360 frame; night frames get noise reduction"),
                                 )
                                 .clicked()
-                            {
-                                self.ask = Some((s, Some(pano)));
-                            }
+                        {
+                            self.grab_ask();
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             browse::title(ui, &stem, &sub, &files)
@@ -704,6 +868,11 @@ mod tests {
         assert_eq!(r2.list[0], Path::new("/v/10.insv"));
         assert_eq!(r2.list[1], Path::new("/v/24.insv"));
         assert_eq!(r2.list.iter().filter(|p| p.ends_with("10.insv")).count(), 1);
+        // the menus' Clear Menu: kept so
+        r.clear();
+        assert!(r.list.is_empty() && Recent::at(Some(f.clone())).list.is_empty());
+        r.add(Path::new("/v/1.insv"));
+        assert_eq!(Recent::at(Some(f)).list, [Path::new("/v/1.insv")]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -758,10 +927,22 @@ mod tests {
         t: f64,
         ev: Vec<egui::Event>,
     ) -> egui::FullOutput {
+        frame_at(l, c, rs, 1280.0, t, ev)
+    }
+
+    /// [`frame`] in a window `w` wide.
+    fn frame_at(
+        l: &mut Library,
+        c: &mut Cam,
+        rs: &RenderState,
+        w: f32,
+        t: f64,
+        ev: Vec<egui::Event>,
+    ) -> egui::FullOutput {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(1280.0, 800.0),
+                egui::vec2(w, 800.0),
             )),
             time: Some(t),
             events: ev,
@@ -789,6 +970,48 @@ mod tests {
             vec![b(false)],
             vec![],
         ]
+    }
+
+    /// The menus' Open Recent item (`Library::open_recent`): the file it showed, by its mark, opened as the user opens
+    /// it wherever the list has it as the item runs (another file opened since); nothing once it left the list, nor
+    /// while the Library's last look finds it gone (the menu drawn before: no stat of it), the list and the Viewer as
+    /// they were: never another file.
+    #[test]
+    fn open_recent() {
+        let _e = crate::gpu::Engine::busy();
+        let (_g, _rs, mut l, _c, _up) = rig();
+        let d = std::env::var_os("X5_FIXTURES")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(format!("x5desk-open-recent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let d = std::fs::canonicalize(&d).unwrap();
+        let [a, b, c] = ["a", "b", "c"].map(|n| d.join(format!("IMG_{n}.jpg")));
+        for p in [&a, &b, &c] {
+            std::fs::write(p, b"not decoded here").unwrap();
+        }
+        // the menu showed [a, b]; c opened since
+        l.open(&b);
+        l.open(&a);
+        let m = crate::menu::mark;
+        l.open(&c);
+        assert_eq!(l.recents(), [c.clone(), a.clone(), b.clone()]);
+        assert_eq!(l.open_recent(m(&b)), Ok(b.clone()), "its second item's");
+        assert_eq!(l.showing(), Some(b.clone()));
+        assert_eq!(l.recents(), [b.clone(), c.clone(), a.clone()]);
+        // a out of the list since
+        l.recent.list.retain(|p| p != &a);
+        assert_eq!(l.open_recent(m(&a)), Err("changed"));
+        assert_eq!(l.showing(), Some(b.clone()));
+        assert_eq!(l.recents(), [b.clone(), c.clone()]);
+        // c found gone by the last look (its card pulled) since the menu was drawn; its file still here, so only that
+        // look keeps it shut
+        l.gone.insert(c.clone());
+        assert_eq!(l.open_recent(m(&c)), Err("gone"));
+        assert_eq!(l.showing(), Some(b.clone()));
+        assert_eq!(l.recents(), [b.clone(), c.clone()]);
+        drop(l);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A recent entry whose file went away (its card unmounted) is greyed out within a look or two and does not open
@@ -905,6 +1128,196 @@ mod tests {
         let b = seen.expect("the tile drawn");
         println!("picked tile at {b:?}");
         assert!(b.y0 >= 0.0 && b.y1 <= 800.0, "{b:?}");
+    }
+
+    /// The header's controls keep their places whatever it shows, the search field above all: nothing searched, a word
+    /// typed, a tag, the longest and the shortest sort, the search's own; in a window with them on the title's row, at
+    /// the width where they just fit beside it (the title cut there), and in one with a row of their own. The kinds
+    /// leave their place empty while the search shows, for a screen reader too.
+    #[test]
+    fn head_still() {
+        use crate::{
+            album::Item,
+            camera::{Conn, Info, Up},
+        };
+        use egui::{Color32, Role, Shape};
+        let (_g, rs, mut l, mut c, up) = rig();
+        // a camera's item, for the longest title while the search shows
+        up.send(Up::Info(Info {
+            conn: Conn::On,
+            ..Default::default()
+        }))
+        .unwrap();
+        let item = Item {
+            key: "k".into(),
+            uris: vec!["/DCIM/Camera01/IMG_20260118_124400_00_000.jpg".into()],
+            date: 20260118124400,
+            ..Default::default()
+        };
+        up.send(Up::Album(vec![item], Instant::now())).unwrap();
+        c.tick();
+        crate::theme::apply(&l.ctx);
+        let mut t = 0.0;
+        // the header's controls by role and name (the field and the sort by role, their text not theirs alone)
+        let mut head = |l: &mut Library, w: f32, frames: u32| {
+            let mut v = vec![];
+            for _ in 0..frames {
+                t += 0.05;
+                let o = frame_at(l, &mut c, &rs, w, t, vec![]);
+                let u = o.platform_output.accesskit_update.expect("AccessKit is on");
+                v = (u.nodes.iter())
+                    .filter(|(_, n)| {
+                        [Role::TextInput, Role::ComboBox, Role::Button].contains(&n.role())
+                    })
+                    .filter_map(|(_, n)| {
+                        let b = n.bounds().filter(|b| b.y1 < 120.0)?;
+                        let name = match n.role() {
+                            Role::Button => n.label()?.to_string(),
+                            r => format!("{r:?}"),
+                        };
+                        Some((name, [b.x0, b.y0, b.x1, b.y1].map(|x| x.round() as i32)))
+                    })
+                    .collect::<Vec<_>>();
+                v.sort();
+            }
+            v
+        };
+        // in place from the first frame on
+        let v = head(&mut l, 1600.0, 1);
+        assert_eq!(v.len(), 8, "{v:?}");
+        assert_eq!(v, head(&mut l, 1600.0, 2));
+        let kinds = ["All", "Videos", "Photos", "Favorites"];
+        for w in [2560.0f32, 1600.0, 1220.0, 1219.0, 1100.0] {
+            let mut first: Option<Vec<(String, [i32; 4])>> = None;
+            for (q, tag, sort, best) in [
+                ("", None, 0, true),
+                ("w", None, 0, true),
+                ("word", Some(8), 2, false),
+                ("", Some(0), 4, false),
+                ("", None, 2, true),
+                ("", None, 4, true),
+            ] {
+                (l.query, l.tag) = (q.into(), tag);
+                browse::sort(&mut l.br, sort, best);
+                let v = head(&mut l, w, 3);
+                let search = !q.is_empty() || tag.is_some();
+                let n = v.iter().filter(|x| kinds.contains(&x.0.as_str())).count();
+                assert_eq!(n, if search { 0 } else { 4 }, "{w} {q:?} {tag:?}: {v:?}");
+                let mut v: Vec<_> = (v.into_iter())
+                    .filter(|x| !kinds.contains(&x.0.as_str()) && x.0 != "Clear the search")
+                    .collect();
+                // the field gives the clear button its place at the right
+                for x in v.iter_mut().filter(|x| x.0 == "TextInput") {
+                    x.1[2] += if q.is_empty() { 0 } else { 24 };
+                    assert!(x.1[0] > 0 && (x.1[2] as f32) < w, "{w}: {x:?}");
+                }
+                assert_eq!(v.len(), 4, "{v:?}");
+                let f = first.get_or_insert_with(|| v.clone());
+                assert_eq!(&v, f, "{w} {q:?} {tag:?} {sort} {best}");
+            }
+        }
+        // the menus' Find… (`Library::find`): the field focused, nothing moved, no search made (the first word typed
+        // makes it); in its pass alone: one whose pass leaves the browser undrawn focuses nothing at a later visit
+        (l.query, l.tag) = (String::new(), None);
+        browse::sort(&mut l.br, 0, true);
+        let v = head(&mut l, 1600.0, 3);
+        assert!(!l.ctx.text_edit_focused());
+        l.find();
+        assert_eq!(head(&mut l, 1600.0, 3), v, "Find…'s focus");
+        assert!(l.ctx.text_edit_focused(), "Find…'s focus");
+        assert!(l.searched().is_none(), "no search made");
+        l.find();
+        // a pass of another place's
+        let _ = l.ctx.clone().run_ui(Default::default(), |_| {});
+        assert_eq!(head(&mut l, 1600.0, 3), v);
+        assert!(!l.ctx.text_edit_focused(), "a later visit");
+        // nor for a frame while it is typed in: the controls' width, which places them, in each (the row alone: the
+        // header would start the search, its model with it). The field's text stands at the tag's height, its hint too,
+        // and nothing is drawn where the kinds were
+        (l.query, l.tag) = (String::new(), None);
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let at = egui::pos2(60.0, 20.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let back = egui::Event::Key {
+            key: egui::Key::Backspace,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let text = |s: &str| egui::Event::Text(s.into());
+        let row = |l: &mut Library, ev: Vec<egui::Event>| {
+            let (mut width, n) = (0.0, l.query.len());
+            let raw = egui::RawInput {
+                focused: true,
+                events: ev,
+                ..Default::default()
+            };
+            let mut o = ctx.run_ui(raw, |ui| {
+                width = ui.horizontal(|ui| l.controls(ui)).response.rect.width()
+            });
+            o.textures_delta.clear();
+            let shapes: Vec<Shape> = o.shapes.into_iter().map(|s| s.shape).collect();
+            (width, n, l.query.len(), shapes)
+        };
+        // where a text is drawn
+        let text_at = |v: &[Shape], s: &str| {
+            v.iter().find_map(|x| match x {
+                Shape::Text(x) if x.galley.text() == s => Some(x.pos),
+                _ => None,
+            })
+        };
+        row(&mut l, vec![]);
+        let (w, _, _, v) = row(&mut l, vec![egui::Event::PointerMoved(at)]);
+        let videos = text_at(&v, "Videos").unwrap() + egui::vec2(4.0, 4.0);
+        // the boxes drawn under that point
+        let under = |v: &[Shape]| {
+            v.iter()
+                .filter(|x| match x {
+                    Shape::Rect(r) => {
+                        r.rect.contains(videos)
+                            && (r.fill != Color32::TRANSPARENT
+                                || r.stroke.width > 0.0 && r.stroke.color != Color32::TRANSPARENT)
+                    }
+                    _ => false,
+                })
+                .count()
+        };
+        assert_eq!(under(&v), 1);
+        let mut typed = vec![];
+        for ev in [
+            vec![press(true)],
+            vec![press(false)],
+            vec![text("w")],
+            vec![],
+            vec![text("o")],
+            vec![back.clone()],
+            vec![back],
+            vec![],
+        ] {
+            let (x, a, b, v) = row(&mut l, ev);
+            assert_eq!(x, w, "{a} to {b} letters");
+            typed.push(b);
+            let hint = crate::l10n::t("Search pictures").to_string();
+            let tag = text_at(&v, "Any tag").unwrap().y;
+            // egui draws the first letter, and the hint once the last is gone, a frame later
+            let shown = ["w", "wo", hint.as_str(), ""]
+                .iter()
+                .find_map(|s| text_at(&v, s));
+            let y = shown.expect("the field's text").y;
+            assert!(
+                (y - tag).abs() <= 0.5,
+                "{y} beside {tag}: {a} to {b} letters"
+            );
+            assert_eq!(under(&v), (a == 0) as usize, "{a} to {b} letters");
+        }
+        assert_eq!(typed, [0, 0, 1, 1, 2, 1, 0, 0]);
     }
 
     /// The camera goes while the Library is not drawn (Settings open): its album empties, and the Library's next frame

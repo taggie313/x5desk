@@ -1445,7 +1445,13 @@ format the SD card.
 - [ ] **M4 stage 3 left open** (the takeover, `endpoint::take`, `x5desk/yield`, `mcp::window::Hosting`). `on_exit` ends
   hosting with `window::END` (7 s, stage 5a), which lets the attached end finish; whether macOS tolerates that (plus the
   exit's 5 s) at logout is unverified (since stage 7a a logout's quit goes on to `terminate:` and `on_exit` with no
-  question; checked by hand in stage 9; a shorter bound, the merged design's 4 s, leaves the rest to the next host);
+  question; a shorter bound, the merged design's 4 s, leaves the rest to the next host). Stage 9 by hand on macOS
+  (2026-12-13), an agent's export running: x5desk got kAEQuitApplication with reason `rlgo`, quit without asking
+  ("x5desk: quit: the session ends (rlgo): x5desk quits without asking"), handed the endpoint back in 0.2 s, the
+  export was cancelled ("x5desk's window closed"), the agent's own `x5desk mcp` became the host, and the window's
+  process ended within about a second. The user then cancelled the logout (it would have ended the session the checks
+  ran in), so the logout itself finishing and the time applicationWillTerminate is given were not seen: still open,
+  and Linux's session end is not tried;
   `end_blocking` and `Hosting`'s drop block for up to the bound, on a runtime's thread too (the end then runs on a
   thread of its own), so neither belongs in async code. Since stage 7b `Hosting::state` shows in the Camera pane's text
   during the wait, Activity's host line and Settings' line, with "Take over now" (`take_now`) beside the last two. A
@@ -1586,46 +1592,56 @@ format the SD card.
   question shows only while the window draws (a covered window is raised by `Focus`, which an X11 window manager may
   refuse; Wayland cannot un-minimise a window, so there it shows once the user brings the window back; on macOS a hidden
   app is unhidden and the app activated, and a restored window focused again once it shows), and Linux runs none of it
-  here (type-checked only). Not seen here (the screen locked through every stage 7a run): that the Dock's Quit on a
-  minimised x5desk, another app in front, brings the restored window to the front with the question
-  (`activateIgnoringOtherApps` and the second `Focus`; the `hidden` case checks only that the second `Focus` is sent):
-  stage 9 by hand. Not tried: a real logout, restart or shutdown (System Events' `log out` would quit the user's apps):
-  stage 9 checks by hand, x5desk hosting with an agent's export running, that logging out shows no question, is not held
-  up, and hands the endpoint back (and how long applicationWillTerminate is given), and that the Dock's Quit asks, also
-  with x5desk hidden (Cmd-H). A quit event from another process is tested only where sending one needs no consent prompt
-  (here it would: `AEDeterminePermissionToAutomateTarget` -1744), so the `reroute` case sends the window its own by pid
-  from its main thread's run loop (`aequit=`, through the Apple event manager); Cmd-Q's key is stood in for by the menu
-  item's own action (`askquit=`, pressed from the run loop as the key's is). A plain quit event is answered at once (the
-  question comes later), so a script's `quit` returns as if x5desk quit; kAEQuitAll counts as the session's end (the
-  header lists it with the session's reasons), an unknown reason asks. Without a test: the handler's fallback for an
-  event sent from another thread of the process (the close asked, AppKit untouched; nothing sends one now); the screen
-  under the question taking no keys (no hook types into the window); `x5desk: quit: answered` said after the answer took
-  effect (the race it closes is too short to show). `uses`' Camera-place flag is still set in UI frames only (the pass
-  could keep it current; unchanged). The occlusion probe's move into `logic` is checked by the passes' reads while the
-  window was hidden (`hidden`), not by what AppKit reports, which a locked screen leaves at "all covered": stage 9
-  checks a change while eframe draws nothing (a playing file behind another app's window, Cmd-H, the live outputs' pace)
-  by hand. A close within about 12 s of a file showing waits in the teardown for the player's first RAFT stitch (burn
-  tuning its kernels; `gpu::live` names `raft`) and can pass the exit's bound (`_exit(1)`, "teardown still runs
-  (raft)"): seen in stage 7a's `quitrtmp`, which now asks only once the Library is idle (`reroute`'s logout too waits
-  for that); the teardown and the RAFT worker are as before (not tried at the base). An untimed agent recording at Quit
-  when done or Quit now is stopped by the window's end (`host::WINDOW_STOPPING`, 3 s), as at any close; a timed one
-  whose stop keeps failing past its timer is waited for `quit::GRACE` (10 s), then left to that end too. `hiddenwd`
-  shows Quit when done's close made by a hidden window's logic pass, not the 250 ms look alone: the simulated camera's
-  worker wakes the hidden window about once a second anyway, so a wait without the look closed as fast there. Help has
-  the question since stage 7b (Activity's Quitting).
+  here (type-checked only). Stage 9 by hand on macOS (2026-12-13), an agent's export running: the Dock's Quit on a
+  hidden x5desk (Cmd-H) asked by itself; on a minimised one, another app in front, it did nothing until the user
+  restored the window (the question then showed at once). egui never hears of a minimise the user makes on macOS
+  (egui-winit reads AppKit's state at the start alone, emilk/egui#3494), so the pass held the close up but never
+  restored the window, and winit's `Focus` does nothing for a miniaturised one (Cmd-Q on a minimised window with x5desk
+  in front did the same, as `quitmin` showed without the fix). Fixed in stage S9d: while work is unfinished the Quit
+  handlers restore the window and activate the app before they ask (`finder::close`), and the pass takes AppKit's
+  answer on whether the window is minimised (`App::logic`); window cases `quitmin` and `minidle`. Not yet checked by
+  hand with the fix: the stage 9d item below. A logout: the stage 3 item above; restart and shutdown not tried (the
+  same reasons' path, `finder::ends`). A quit event from another process is tested only where sending one needs no
+  consent prompt (here it would: `AEDeterminePermissionToAutomateTarget` -1744), so the `reroute` case sends the
+  window its own by pid from its main thread's run loop (`aequit=`, through the Apple event manager); Cmd-Q's key is
+  stood in for by the menu item's own action (`askquit=`, pressed from the run loop as the key's is). A plain quit event
+  is answered at once (the question comes later), so a script's `quit` returns as if x5desk quit; kAEQuitAll counts as
+  the session's end (the header lists it with the session's reasons), an unknown reason asks. Without a test: the
+  handler's fallback for an event sent from another thread of the process (the close asked, AppKit untouched; nothing
+  sends one now); the screen under the question taking no keys (no hook types into the window); `x5desk: quit: answered`
+  said after the answer took effect (the race it closes is too short to show). `uses`' Camera-place flag is still set in
+  UI frames only (the pass could keep it current; unchanged). The occlusion probe's move into `logic` is checked by the
+  passes' reads while the window was hidden (`hidden`), not by what AppKit reports, which a locked screen leaves at "all
+  covered". Stage 9's checks by hand settled part of a change while eframe draws nothing: a window covered by another
+  app's or on another Space was seen as not shown (the stage 8b item), and the Dock's Quit on a hidden x5desk (Cmd-H)
+  asked; still by hand: a playing file's pace behind another app's window, and the live outputs' pace. A close within
+  about 12 s of a file showing waits in the teardown for the player's first RAFT stitch (burn tuning its kernels;
+  `gpu::live` names `raft`) and can pass the exit's bound (`_exit(1)`, "teardown still runs (raft)"): seen in stage 7a's
+  `quitrtmp`, which now asks only once the Library is idle (`reroute`'s logout too waits for that); the teardown and the
+  RAFT worker are as before (not tried at the base). An untimed agent recording at Quit when done or Quit now is stopped
+  by the window's end (`host::WINDOW_STOPPING`, 3 s), as at any close; a timed one whose stop keeps failing past its
+  timer is waited for `quit::GRACE` (10 s), then left to that end too. `hiddenwd` shows Quit when done's close made by a
+  hidden window's logic pass, not the 250 ms look alone: the simulated camera's worker wakes the hidden window about
+  once a second anyway, so a wait without the look closed as fast there. Help has the question since stage 7b
+  (Activity's Quitting).
 - [ ] **M4 stage 7b left open** (what the window shows and asks while it hosts agents: Activity's Agents header,
   Stop agents' jobs, the Disconnect question, the Camera, Capture and Library labels, Settings' card on
   `config::Watch::host` with Take over now and Retry; `press=`, `mslow=`, `shotgate=`). Stage 8 (M4b) done: the player
   tier and its tools (mcp's side and R7's warning on the card: stage 8a), `open_file` through the inbox and the
   Viewer's "Opened by an agent" (stage 8b; their leftovers below). Stage 9 by hand: Show log on a desktop (under the
-  hook it only says the path; Finder or `xdg-open` never ran in a test), the Disconnect question and Stop agents' jobs
+  hook it only says the path; Finder or `xdg-open` never ran in a test; macOS done on 2026-12-13: Activity's Agents
+  filter, Show log opened Finder with `mcp.log` selected; Linux's `xdg-open` still open), the Disconnect question and
+  Stop agents' jobs
   with a real X5 recording (stage 9's opt-in run; run by S9's real-X5 run, its case `x5disc`, `X5_CAMERA_WINDOW=<scratch
   dir> X5_WINDOW_CASES=x5disc cargo test -p app --test window`; passed on 2026-12-13 with real recordings, and so did
   `x5quit`, Cmd-Q's question with an agent's recording, Quit now), the header and the questions on Linux (type-checked
   only here; the window cases run under `DISPLAY`), the Disconnect question withdrawn by an unplug (`… withdrawn: the
   camera is not connected`: no window case unplugs the simulated camera of a window; `discend` covers the recording's
-  own end). Pause, Stop agents' jobs and the recent calls are the window's own host's: while another process hosts the
-  header shows that host's line, Take over now while it waits, and Show log (the agents' log is that host's too).
+  own end; done by hand on macOS on 2026-12-13: with an agent's recording on the window's camera Disconnect asked,
+  unplugging the X5 withdrew the question, the camera went on recording on its own until the user stopped it at its
+  shutter, the window reconnected by itself after the replug (auto-connect), and the agent's clips were deleted
+  afterwards). Pause, Stop agents' jobs and the recent calls are the window's own host's: while another process hosts
+  the header shows that host's line, Take over now while it waits, and Show log (the agents' log is that host's too).
   `stop_own` runs one at a time within each caller's own bound: the window's end gives up on a stop of Stop agents' jobs
   or the Disconnect question still waiting for the camera past `host::WINDOW_STOPPING` and logs that the recording may
   still run (that stop goes on on its thread until the process exits; `attached::stop_end`). Retry is offered only while
@@ -1670,12 +1686,16 @@ format the SD card.
   started from an AppImage with an agent's render, checking that the render worker keeps the runtime's keepalive pipe
   and gets nothing else (`/proc/<pid>/fd`); the Player row and the six tools there.
 - [ ] **M4 stage 8b left open** (the app's player for agents, `library::agent::Viewer`, `Library::open_agent`, the
-  Viewer's "Opened by an agent"; window cases `player`, `playermin`, `playerlib`, `playerout`). Stage 9 by hand: a
-  window covered by others on macOS (AppKit all covered: no UI pass ticks the player, agents' `settle` does; `play` is
-  refused only when eframe knows the window hidden, so a covered window may play with nobody seeing it, as the user's
-  own playback does today), on another Space, and on Linux minimised, obscured on X11 and hidden on Wayland (the open's
-  pass there comes about 250 ms after its ask); the first stitch on a cold kernel cache on a slower GPU (`open_file`
-  settles 20 s and then answers with its note, `view_frame` waits 30 s: here 12 to 15 s for synth on this Mac); real X5
+  Viewer's "Opened by an agent"; window cases `player`, `playermin`, `playerlib`, `playerout`). Stage 9 by hand on
+  macOS (2026-12-13): fully covered by another app's window, and on another Space (neither minimised nor hidden),
+  `status` said `window.shown: false` (AppKit's occlusion, which winit hands eframe), `play` was refused, and `seek`,
+  `set_view` and `view_frame` worked (their frames checked); so `play` is refused for a covered window too, not played
+  unseen, and its refusal now says so ("x5desk's window is not on screen (minimised, hidden, covered or on another
+  Space)", stage S9d). Still by hand: on Linux minimised, obscured on X11 and hidden on Wayland (the open's pass there
+  comes about 250 ms after its ask; winit reports no occlusion on Wayland, nor egui-winit a minimise, so `play` would
+  be let on there, as its description's "while the system reports" allows); the first
+  stitch on a cold kernel cache on a slower GPU (`open_file` settles 20 s and then answers with its note, `view_frame`
+  waits 30 s: here 12 to 15 s for synth on this Mac); real X5
   recordings (H.265, the trailer's size, the proxy the player switches to when the full resolution falls behind while an
   agent plays it, a pair opened by its `.lrv` alone; run by S9's real-X5 run, its case `x5player`, `X5_CAMERA_WINDOW=
   <scratch dir> X5_WINDOW_CASES=x5player cargo test -p app --test window`, but for the proxy switch while playing; run
@@ -1723,7 +1743,8 @@ format the SD card.
   lending while a host renders, a capture through the window's preview, the clock, a download resumed on the lane,
   Cmd-Q with an agent recording). Not in it: the Linux run (the code builds there; its refusal text is taken to hold
   "busy", nusb's EBUSY, unverified; no Cmd-Q, the close button instead), App Nap, a logout, covered windows and other
-  Spaces, the player's proxy switch while an agent plays, the count of delete notifications (8279) during a long delete.
+  Spaces (the last three by hand on macOS since: the stage 3, 7a and 8b items), the player's proxy switch while an agent
+  plays, the count of delete notifications (8279) during a long delete.
   The headless hosts' `mcp-dir=` hook is checked by its unit test only (`cli::tests::hook_dirs`): an `x5desk mcp`
   without `--sim` was kept out of this stage's runs, so the real run is its first use in a process. What the dry run
   cannot show and the real run's checks take instead: the clock (whole-second `clock_offset_s` before and after agents'
@@ -1809,6 +1830,206 @@ format the SD card.
   tests shuffled, 8 at once beside 40 burners, it failed 4 of 400 before and 0 of 400 after (waiting for the children
   being started only after `kept` returned still failed 1 of 400); full lib runs, 5 at once: 1 of 120 before, 0 of 80
   after.
+- [ ] **M4 stage 9d left open** (from S9's checks by hand on macOS: a plain Quit on a minimised window, `finder::close`
+  and `App::logic`'s read of AppKit's minimise, window cases `quitmin`, `minidle` and `quithand`; `play`'s refusal text;
+  the results recorded in the stage 3, 7a, 7b and 8b items above). The fix itself is not yet checked by hand: the Dock's
+  own Quit on a minimised x5desk with another app in front, and a real Cmd-M before Cmd-Q, are open (only the build
+  before the fix was tried by hand). A plain Quit (the Dock's, Cmd-Q, a script's `quit`) with nothing unfinished closes
+  the window unseen, as before S9d (fix round 2: the handler shows the window only while agents' renders or recording,
+  read at the quit, or the user's exports, as the window's pass saw them last, are unfinished, and since the menus'
+  stage 1 also while a live output runs or the project has unsaved changes; `minidle` checks it); a
+  user's export that ended since the last pass would still show the window for a moment (not tested). `quitmin`'s three
+  rounds, its two checks that the app is active included, passed on an unlocked screen on 2026-12-14 (S9d's verification
+  run, on fix round 1's code). Since fix round 2 every other check of `quitmin`, `minidle` and `reroute` is a plain one,
+  which a locked screen does not skip, and the pass's half and egui's stale flag were shown failing on a locked screen
+  (`quitmin` at its first round's `status`, `minidle` at its restore). Fix round 3's `quithand` checks the handler's
+  effects with the pass's own restore left out (the hook's `norestore`): it fails without the handler's `deminiaturize:`
+  (`status` not shown again) and with `finder::ASKS` never stored (`nothing unfinished`; S9d's `EXPORTS`, renamed and
+  widened in the menus' stage 1); its unhide fails the case
+  only with its activation out too, as activating a hidden app unhides it. Still to see on an unlocked screen (it stayed
+  locked through fix rounds 2 and 3): the final code passing `quitmin`, `minidle`, `reroute` and `quithand` whole
+  (`X5_WINDOW_CASES=quitmin,minidle,reroute,quithand`, the last line `window: passed …`), the pass's half taken out
+  failing at `quitmin`'s `askclose=` round, and the handler's activation taken out failing at `quithand`'s check that
+  the app is active. `reroute`'s minimised logout catches a session's end that shows the window through `finder::close`
+  (its line), not restore code put elsewhere: AppKit's restore and activation take effect after the process has ended (a
+  temporary restore before `terminate:` left AppKit saying minimised and inactive), and winit closes the windows before
+  `on_exit`. `quitmin`'s other app in front is the hook's hide and unhide without activation (`deactivate` left the app
+  active here), not a click on another app's window, and its quit event the window's own. Linux is unchanged (egui-winit
+  reads the minimised state there at each pass; the window cases are type-checked only here). Still open from S9's list:
+  the logout's end and the time applicationWillTerminate is given (the stage 3 item), restart and shutdown, App Nap,
+  Linux's checks by hand (Show log's `xdg-open`, the header and the questions, a minimised, obscured or hidden window
+  and its player, a session's end), the first stitch on a slower GPU, the player's proxy switch while an agent plays,
+  and a Mac with two GPUs (Host, below).
+- [ ] **Menus, stage 1** (branch `macos-menu`, design `.claude/notes/menu/design.md` §6 stage 1: a close asks before
+  it ends a stream or drops an unsaved project). Settled: a running live output counts as work (`quit::Work::live`, Go
+  live on): the quit question lists "Live outputs: they stop" and, with only those running, offers Quit now and Cancel
+  (Quit when done never waits for them); the unsaved project's question (`unsaved.rs`, the user's decision "ask
+  everywhere"): Save, Don't Save or Cancel before the editor's New and Open… and before every close (the close button,
+  Alt-F4, macOS's Cmd-Q and the Dock's Quit), the quit question following while work runs; not asked at the session's
+  end (macOS's logout, restart or shutdown: the changes lost, as decided) nor at the lost GPU alert's restart; a failed
+  save cancels; Don't Save on a close drops the changes for that close only (`Editor::dropped`, cleared by a new project
+  and by a cancelled close); a close while the question is up for New or Open… takes it over; S9d's gate word renamed
+  `finder::ASKS` and widened to a live output and an unsaved project, so a minimised or hidden x5desk shows the
+  question; `askclose=` repeatable; window case `unsaved`. Fix round 1: the quit question's Quit when done offered or
+  not as it first shows, so its buttons stay put while the work changes; its own close (Quit now, Quit when done's wait
+  over) asks the unsaved question first about changes made under it (`App::quit_close`), and a close while it is up
+  raises no second question; Save As's pick for the question taken whatever place shows; Save As and Open… after the
+  question refused, saying why, while another of the editor's file dialogs is up; the Project popup's New and Open…
+  disabled while the question is up. Fix round 2: Open…'s pick asks the question first, the file held and loaded once it
+  goes on, when the project got changes not saved since the dialog opened (Linux and Windows leave the window usable
+  under it); the test hook's `pedit=` changes the project, so case `unsaved` now checks the quit question's own closes
+  reading the project and a close under it raising no second question, and New disabled under the question. Fix round 3:
+  the hook's `pedit=` change is made by the next UI pass (none while the window is minimised), as the user's edits are,
+  so `logic`'s asks touch no project and `finder::ASKS` misses no edit (case `unsaved` checks it on macOS); the Project
+  popup's New and Open… go through one `Editor::want` (unit-tested), and Open… has a press name, `project-open`: case
+  `unsaved` checks that it asks and that it is disabled under the question. `App.modified` reads `Editor::modified` once
+  a UI pass: on a synthetic 300-clip project (156 KB of JSON) a call took 2.6 ms in a debug build and 0.6 ms in a
+  release one, 100 clips 0.9 and 0.2 ms; a generation counter in `Editor` is the follow-up should a real project show a
+  cost. Left by hand: `ed.modified()` timed once on a long real project in the running app; with nothing else running or
+  unsaved, an agent's job that ends while the window is minimised, then the Dock's Quit: `nothing unfinished`, the
+  window left as it is (agents stay out of `ASKS` by `quit::pass_would_ask`'s signature and the store in `App::logic`,
+  which no test reaches); the questions by hand on macOS from the Project popup's New and Open…, and Go live then Cmd-Q
+  (done 2026-12-16: Cmd-Q, the close button and the Dock's Quit with unsaved changes, Save on an untitled project
+  through Save As then on to the close); a real change under the quit question (a saved project, the user's export
+  running, a tracking run in the editor ending while the question shows), then Quit now or Quit when done's end: the
+  unsaved question, not a close (the window case changes the project by the hook's `pedit=`); Open… on Linux and
+  Windows: its dialog up, an edit in the window, then a pick: the question first, Don't Save loading the file, Cancel
+  keeping the project; Linux in the handoff (the window case, Alt-F4) and Windows by hand; and whether their session's
+  end reaches the window as an ordinary close, which would hold a logout up with the question, against the user's
+  decision: that goes back to the user. Case `unsaved`'s key step (the screens' keys under the question, `keys=s`) came
+  with stage 2's `keys=`.
+- [ ] **Menus, stage 2** (branch `macos-menu`, design `.claude/notes/menu/design.md` §6 stage 2: one command table
+  for the shortcuts, on every OS). Settled: `menu.rs`'s table (`menu::BAR`: every menu and item, its keys per OS, its
+  rules over the published `menu::State`, its kind) and the keymap, which takes the table's Ctrl keys on Linux and
+  Windows and, while no menu bar of ours is up, its Cmd keys on macOS (winit's menu keeps Cmd-Q, Cmd-H and
+  Option-Cmd-H): exact modifiers, the place digits by position first, a disabled command's key taken, a focused text
+  field's Undo, Redo and (off macOS) Ctrl+W left to it, Cut, Copy, Paste and Select All always egui's, F10 taken; egui's
+  own keyboard zoom and Cmd/Ctrl+Q off; the editor's Cmd-Z and Cmd-Y code gone; the screens' plain keys only with no
+  widget focused, no popup open and no Cmd or Ctrl held; commands run in `ui` (`App.due`), Mark Highlight in `logic`;
+  the hooks `menu=`, `menudump=` (the table's side), `keys=` (one spec a line, egui's layer) and `menubar=off`; Help's
+  Edit card and Menu commands card from the table; en-GB's "Minimise". New keys on every OS: Settings (Cmd/Ctrl+,), New
+  Project (N), Open… (O), Close Window (W), Save Project (S), Save Project As… (Shift+S), Export… (E), the places (1 to
+  5), Refresh (R; F5 off macOS), Control-Cmd-F or F11 for full screen, Cmd-? or F1 for Help; Cmd/Ctrl+Plus, Minus, 0
+  and Ctrl+Q are the table's now. The Windows check reaches `cam`, `link`, `media` and `mcp` only: `app` stops at
+  `turso_sdk_kit`'s build script (`rc.exe was not found in PATH and ProgramFiles(x86) is not set`), so Windows stays by
+  hand (stage 4). Left by hand: the keys on real keyboards on Linux (the handoff: the window cases `menukeys`,
+  `menushutter`, `unsaved`, `discmenu`, and the `held` steps of `disc`, `headstop` and `lost`'s `lost0`, since stage 4
+  through the popup where they ask for items) and Windows (stage 4), Ctrl+W in a Linux text field, the digit rule on
+  French AZERTY (Ctrl+4 reaching Stream) and Swiss German (Ctrl+Shift+1 zooming in) layouts, and the keypad with Num
+  Lock off (Ctrl+keypad-4 a word back in a text field, no place; Ctrl+keypad-5 is still Stream on Linux, whose Begin key
+  egui-winit gives as the digit, and none on Windows, whose Clear it names); on macOS before the bar, what a real Cmd-?
+  (Cmd-Shift-/) and Cmd-Plus give egui as their logical key (stage 3 checks them on the bar by hand). Follow-ups the
+  table leaves out (design §2.13): Start and Stop Live Preview, built as the shutter's press is, and Webcam Mode (Linux,
+  the popup's) as items; Loop Playback, Go to Beginning and Go to End, new keys no screen has; Undo and Redo named by
+  their step, which the editor's history does not name; Add x5desk to an Agent…, an app-menu item after Settings… once
+  Settings can scroll to AI agents once.
+- [ ] **Menus, stage 3** (branch `macos-menu`, design `.claude/notes/menu/design.md` §6 stage 3: macOS's full menu
+  bar). Settled: the table is the whole bar (`menu/mac.rs`: x5desk, File, Edit, View, Playback, Clip, Camera, Window,
+  Help; Services; Quit rerouted as before), built once in the app creator; the Edit responder between winit's view and
+  the window; the plain keys shown only while their menu is open; Window and Help registered (Help's search field);
+  window tabbing off; the Edit extras off in the registration domain; the bar retitled when the language changes; Help's
+  Menu commands card with Hide, Hide Others and Minimize and with the bar's keys as AppKit shows them; `finder::front`
+  split from S9d's `close` (the gate in `close` only); the hooks `menu=`, `menudump=` and `keys=` through the bar, and
+  `setlang=`; window cases `menubar`, `menuplaces`, `menutext`, `menuedit`, `menumin`, `menumodal`, `menugb`,
+  `menushutterbar` and `unsavedbar` (cases 11 and 12 through the bar) and `reroute`'s Quit through it. The spike (design
+  §5.3, 2026-12-14; automated on a locked screen, then by hand with the user and unlocked reruns): real key presses
+  behave as CGEvents made in the process, not as hand-built `NSEvent.keyEvent` ones, so a disabled item does not take
+  its key (winit's view, so egui, gets it; no table command runs of it with the bar up, the keymap being off), ('z',
+  Shift-Cmd) matches a real Shift-Cmd-Z, and hidden items fire (Cmd-Y, Cmd-=); window cases build their keys that way
+  (`menu::mac::cg_key`, for a US ANSI layout: with another keyboard layout, which the window says, the bar's cases are
+  not reached). Cmd-? runs x5desk Help on German, Austrian, French and Swedish layouts; on US the system's Show Help
+  menu takes it (the Help menu's search opens) and AppKit then blanks the item's key, sometimes before any Cmd-? (Help's
+  row says so, the dump does not count it). French AZERTY: AppKit relabels Actual Size Cmd-À and Cmd-1 to Cmd-5 Cmd-& É
+  " ' ( and takes them on the digit row unshifted (Help's card reads the installed keys where only their characters
+  changed); AppKit also localises the hidden second keys (Zoom In's Cmd-= becomes Cmd-* on Austrian, Cmd-` on Swedish
+  Pro), which Help's card lists so too; German and Swedish Shift-Cmd-0 (their "=") matches no item and reaches egui,
+  which runs nothing (both have an unshifted + for Cmd-+). Display-only plain keys held by hand (shown at once, arrows
+  still move between menus, Space and Return pick the highlighted item, letters type-select, a closed menu matches
+  none), though Apple's NSMenu.h asks for no item changed in `menuWillOpen:` and `menuDidClose:`: check them again on
+  each new macOS. The three registered defaults leave no Edit extras (AutoFill's key is undocumented); an Emoji palette
+  pick never reached egui's focused field; Writing Tools is unavailable on this Mac (its default is registered all the
+  same). The Undo responder needs the content view's slot (the window's loses `undo:` to NSWindow). A video plays on
+  while a menu is open. The Dock's real Quit (unsaved project, window minimised, another app in front) restored the
+  window, activated x5desk and asked; the window case `quithand`'s own quit event (`aequit=`, the app's own) is refused
+  activation by macOS's cooperative activation on an unlocked screen, so that one check is "not reached" there
+  (`reached_or`, never a failure: the activation is by hand): the same fix goes to branch `mcp-window` later. Found
+  while building: `setServicesMenu:` changes nothing after the first menu given (winit's), so the bar's Services takes
+  that menu over. By hand with the user on the built bar (2026-12-16, macOS 27.2, a US layout on a keyboard with no Fn
+  key): every menu as designed in en-US, no extras in Edit, View or Window, the plain keys shown; Cmd-Z, Shift-Cmd-Z,
+  Cmd-A, Cmd-X and Cmd-V in the search field, Cmd-Z, Shift-Cmd-Z and Cmd-Y on the Edit place; the sizes; Control-Cmd-F;
+  Cmd-1 under Add Recording… runs nothing; Cmd-? the Help menu's search; Cmd-H; Settings… on the minimised window and
+  the Dock's Quit on it with another app in front bring x5desk to the front; Cmd-Q. It found five faults, fixed since:
+  the Library's search field drew its text too high (centred in it now); the full-screen item showed Fn-F (AppKit's
+  doing for an item of `toggleFullScreen:`; the item is ours now, AppKit's stands hidden for Fn-F); no dot in the close
+  button for changes not saved (`menu::mac::unsaved`); the Library's header moved under the search field as its first
+  letter was typed (the kinds keep their place now, every control its width); selected text hardly showed
+  (`theme::SELECTED`). Left by hand: en-GB's menus by eye (window case `menugb`); a real Control-Cmd-F on the item as it
+  is now, held for a second too (on, and it stays on); a real Fn-F on a keyboard that has the
+  key; the French relabels on the built bar and on Help's Keys page; Austrian's Cmd-* (Shift-Cmd-+) and Swedish Pro's
+  Cmd-` as Zoom In, as Help's card lists them (no real press of either tried); Ctrl-F2 and VoiceOver through the bar;
+  Writing Tools where it is available.
+- [ ] **Menus, stage 4** (branch `macos-menu`, the menus' design §6 stage 4: the menus from the logo on Linux and
+  Windows). Settled: the logo is a button there and the rail's first Tab stop, and a click or F10 opens the table's
+  menus as a popup (`menu/popup.rs`: File, Edit, View, Playback, Clip, Camera and Help as submenus, About x5desk,
+  Settings… and Quit x5desk at the foot), with the keys, rules, titles and checkmark of the one table; the focus goes
+  back in the pass after it closes, Edit's items following the text field it was taken from, whose selection comes back
+  with it; a Ctrl key or a function key typed while it is open closes it and acts as without it (Ctrl alone closes
+  nothing), and so does the focus going elsewhere; its nodes for screen readers; Help's row "F10: Open the menu"; the
+  press names `logo`, `menu-<menu id>` and `menu-<item id>`, which `menu=` uses wherever no bar of the table's is up (so
+  off macOS no command goes through the inbox any more: `inbox::Ask::Menu` is macOS's bar's alone); window case `popup`,
+  and `menukeys`, `menushutter` and `unsaved` through it. On macOS all of it runs only under the hook's `menubar=off`;
+  there the cases pass, on a locked screen too. Owed by the Linux run: the cases `popup` (its Ctrl+W step runs there
+  only), `menukeys`, `menushutter`, `unsaved` and `discmenu` (whose Disconnect goes through the popup there), and the
+  unit tests. Left by hand on Linux (Wayland and X11): the logo clicked, the submenus by hovering and clicking, F10 and
+  the arrows; a pick with a text field focused (Undo, Cut, Copy and Paste with a word selected, Select All on the
+  Library's search); F10 held; Ctrl+W in a field and with none; Alt-F4 and Ctrl+Q through the questions; Orca reading
+  the logo, the entries, their keys and the checked place. On Windows, which no test here reaches: the same with
+  Narrator, Ctrl alone stopping its speech with the menu left open, the logo and a submenu opened and closed by
+  Narrator's own command (scan mode: AccessKit's Expand and Collapse there); that F10 reaches the window at all and
+  opens no system menu; Ctrl+4 on French AZERTY reaching Stream, Ctrl+Shift+1 on Swiss German zooming in, AltGr
+  (Ctrl+Alt) typing its character and running nothing; whether "Quit x5desk" should read "Exit" there (one title on
+  every OS for now). Known and left: text selected in a label loses its selection at a click anywhere else (egui), so
+  Edit › Copy has it only through F10 and the arrows; an arrow typed within two passes of the popup closing still moves
+  the focus on from the text field that has it again, as egui does within one of a click into it; F10 and Escape in one
+  pass (a slow frame) leave a text field without the focus, as Escape alone does; a screen reader's Collapse on a
+  submenu that has the focus goes to its first entry instead, and only a second one closes it (egui takes the click so);
+  under about 425 points of window height the rail's places overlap (under 390 before the small logo).
+- [ ] **Menus, stage 5** (branch `macos-menu`, the menus' design §6 stage 5: Open Recent, Find and a Stream menu).
+  Settled: File › Open Recent after Add Recording…, as the design orders it (the Library's recent list, the user's opens
+  and never an agent's, newest first; each file by its name, two of one name told apart by their folders' as macOS's
+  apps do, `menu::recent_titles`; a gone file's item off, as the Library greys it; then Clear Menu, alone and off with
+  no file), built on macOS in its `menuNeedsUpdate:` from the entries each UI pass publishes once they change
+  (`menu::publish_recents`), in the popup as a submenu of File's; an item opens the file it showed, wherever the list
+  has it by then, or nothing (`Cmd::Recent(n, mark)`, `Library::open_recent`; nothing too while the Library's last look
+  finds the file gone, the menu drawn before it), and shows a minimised or hidden window first; Clear Menu empties the
+  list and its file, and with them the Library's Recent source and the Edit place's media list lose those recordings
+  (the same list; the timeline's clips and the downloads stay): for the user to say whether Clear Menu should leave the
+  editor's media alone (a list of its own). Edit › Find… with Cmd/Ctrl+F (a new key on every OS, in a text field too: no
+  field of egui's uses it; macOS's Control+F stays TextEdit's): the Library's browser with its search field focused,
+  after a popup's pick has given the focus back, in the command's pass only (a later visit to the browser takes nothing
+  over), and no use of the field: the picture search starts at the first word typed. A Stream menu between Camera and
+  Window: Go Live (enabled as the Stream place's Go live button is, `Live::can_go`) and Stop Streaming, no keys, both
+  the place's own buttons' code (`Live::go_live`, `Live::stop`), handed to the output thread at once; stopping still
+  asks nothing, as the button does not. Hook lines `menu: file.recent.<n>: opens <path>`, `… changed` and `… gone`,
+  `library: shows: <path>|none`, `library: picture search: running|done`, the bar's dump's `menu: dump: file.recent
+  items: …` (Open Recent's items in order as AppKit holds them, a mismatch where it holds anything else); press names
+  `menu-file.recent`, `menu-file.recent.<n>`, `menu-file.recent.clear`; window case `menuextras` (through the bar on
+  macOS, then with `menubar=off` through the popup). Owed by the Linux run: the case `menuextras` (its popup window; its
+  Go Live streams to a local port nothing listens on) and the unit tests. Left by hand on macOS: Open Recent's titles as
+  the bar shows them (two files of one name, a card's file while the card is out), Clear Menu, a real Cmd-F (in the
+  search field and elsewhere; under File › Open… or Add Recording… the panel keeps it, AppKit disabling our items in its
+  modal session), Go Live and Stop Streaming from the bar with a real output, VoiceOver and Help's search reaching Open
+  Recent's files. On Linux and Windows: the popup's Open Recent by pointer and keys, Ctrl+F in a text field and with
+  none, Orca and Narrator reading the new submenu and Find…'s key. Not done: `CFBundleLocalizations` (the design's
+  optional item: AppKit's own items in en-GB on a British system), left out until conventions §12's test 5 is run. Seen,
+  not this stage's: a close within seconds of the first word typed in the search field (a click into it before this
+  stage too) waits for the picture search's GPU work (its models loading, burn's kernels) and can pass the exit's bound
+  (`_exit(1)`), as the RAFT stitch's can (above); `menuextras` waits for the search (`library: picture search: done`).
+Run on a locked screen only (the user away): the nine cases that need the app active (`quitmin`, `quithand`,
+`unsavedbar`, `menushutterbar`, `menuplaces`, `menutext`, `menuedit`, `menumin`, `menumodal`) said NOT REACHED and are
+owed an unlocked run on this stage; `menuextras`' bar window ran its steps that need no active app. Fixed on the way:
+`live::tests::both` compared Syphon's last frame with the plugin's before the plugin's last few had arrived (failed 6 of
+25 runs, then 0 of 20).
 - [ ] **Two older mcp tests failed once each while committing M4 stage 7b** (five full `cargo test -p mcp` runs on
   macOS; both passed alone and in the other runs): `endpoint::unix::tests::client_only` and `election` together ("a
   stale socket": a closed listener still took connections, as when a child spawned by another test at that moment
