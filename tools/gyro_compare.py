@@ -39,7 +39,7 @@ def remap(rotation,angle):
     return cv2.convertMaps(u.astype('f'),v.astype('f'),cv2.CV_16SC2)
 
 
-def compare(folder):
+def compare(folder, labels=("Native", "Smoothed warp")):
     info,poses = inspect(folder,'base')
     if (info,poses)!=inspect(folder,'adaptive'):
         raise ValueError('Different frame timing or pose')
@@ -76,7 +76,7 @@ def compare(folder):
             before = views
             image = np.vstack([np.hstack(v) for v in views])
             screen = np.clip((image-64)*255/876,0,255).astype('uint8')
-            for y,label in ((28,'Native'),(508,'Smoothed warp')):
+            for y,label in zip((28,508),labels):
                 cv2.putText(screen,label,(12,y),0,.65,0,4)
                 cv2.putText(screen,label,(12,y),0,.65,255,1)
             enc.stdin.write(screen.tobytes())

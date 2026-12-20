@@ -221,3 +221,33 @@ On the same 200 frames this reduced the side centre step increase from
 remained −9.60% but the side edge reduction weakened from 9.12% to 3.67%.
 The bottom centre step was −0.80%. Keep this optional until another scene
 can separate real scene edges from visible seams.
+
+### Native nadir taper trial
+
+Use only a guarded X6 original with a recorded 200° lens mask and the measured
+192° premium fit. These commands need a new output folder, a GPU with 8K
+Main 10 encoding, FFmpeg, NumPy and OpenCV.
+
+```sh
+python3 tools/build_nadir_trial.py
+python3 tools/nadir_trial.py "$guarded" test-nadir --start 9
+```
+
+The isolated renderer reconstructs the recorded lens parameters by undoing
+the focal scale and radial delta. The candidate uses those coordinates and
+masks within 10° of the camera bottom, the premium fit beyond 25°, and a
+smooth transition in between. Both passes use the same gyro poses and rolling
+shutter correction. Neither uses an adaptive displacement field.
+
+The original 8K exports are base.mp4 (premium) and adaptive.mp4 (taper).
+In compare.mp4 the top row shows the premium fit, the bottom row shows the
+taper and the middle column follows the approximate bottom region. The
+belt.json measurements use the exact moving seam. Compare step_base with
+step_trial in the nadir, transition and side regions. A lower brightness
+step alone does not establish better alignment or sharpness.
+
+In seven paired windows (331 frames per variant, four guarded X6 originals),
+the nadir brightness step rose in four windows and fell in three. The two
+largest decreases occurred with under 0.05° of camera rotation. Two moving
+courtyard windows worsened by over 23%. This does not establish a reliable
+motion threshold. The taper remains an offline experiment.
