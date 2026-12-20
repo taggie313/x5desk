@@ -1120,6 +1120,7 @@ fn x6_storage() {
         plug: Some(Plug::X6App),
         ..Default::default()
     };
+    assert!(status(&i).contains("X6 in Android App mode"));
     assert!(status(&i).contains("USB imports"));
     i.plug = Some(Plug::X6Disk);
     assert!(status(&i).contains("once mounted"));
