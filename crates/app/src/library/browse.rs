@@ -140,7 +140,10 @@ fn trailer(p: &Path) -> Option<Tr> {
         } else {
             None
         },
-        recorded_guard: cam::album::RecordedGuard::from_metadata(&m.camera, m.guard_code),
+        recorded_guard: cam::album::RecordedGuard::from_metadata(
+            &m.camera,
+            m.guard_code.and_then(|code| u32::try_from(code).ok()),
+        ),
         video_mbps: if video
             && matches!(
                 m.camera.as_str(),

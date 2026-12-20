@@ -87,8 +87,10 @@ fn classify(
         // The X6 shares the X5's app PID. Its disk PID is distinct even before interfaces appear.
         0x2e1a if pid == 0x100a => Plug::X6Disk,
         0x2e1a | 0x4255 if class == Some(0xff) || unconfigured => {
-            if product == Some("Insta360 X6") {
+            if product == Some("Insta360 X6") && vid == 0x2e1a && pid == 2 {
                 Plug::X6App
+            } else if product == Some("Insta360 X6") {
+                Plug::Other
             } else {
                 Plug::App
             }
@@ -110,6 +112,8 @@ fn usb_modes() {
     }
     assert_eq!(classify(0x2e1a, 0x100a, x6, Some(8), false), Plug::X6Disk);
     assert_eq!(classify(0x2e1a, 0x100a, None, None, true), Plug::X6Disk);
+    assert_eq!(classify(0x2e1a, 3, x6, Some(0xff), false), Plug::Other);
+    assert_eq!(classify(0x2e1a, 2, x6, Some(14), false), Plug::Other);
     assert_eq!(classify(0x2e1a, 5, x6, Some(14), false), Plug::Other);
     assert_eq!(
         classify(0x070a, 0x4027, Some("Insta360 X5"), Some(8), false),

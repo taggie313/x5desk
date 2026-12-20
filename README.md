@@ -603,6 +603,19 @@ signs it with a certificate it creates and trusts on this computer only, and ins
 Windows' own WinUSB. To undo it, uninstall the camera in Device Manager (while it is in app mode) with the option to
 remove its driver ticked.
 
+## X6 USB status (experimental)
+
+The window doesn't connect to an Insta360 X6 yet. To read an X6's status over USB, run `x5desk --x6-status --watch`
+before choosing Control with Android on the camera. The first X6 found is identified by its USB product name and the
+model and firmware it reports. The command prints one JSON object per successful reading to stdout: model, firmware,
+battery, storage and capture state. Battery and storage are null when the camera leaves them out. The capture state is
+the camera's raw value (0 is idle), and the unit of its elapsed time depends on the shooting mode. The command changes
+no settings, doesn't set the clock or start a capture, and needs no window or GPU.
+
+Watch mode reconnects after transient disconnects and reports errors on stderr. Stop it with Ctrl-C before starting
+another camera client. Without `--watch` it reads once and closes. Exit codes are 0 for success, 1 for camera errors and
+2 for invalid arguments.
+
 ## Contributors
 
 Thanks to everyone who has helped build x5desk:

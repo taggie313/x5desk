@@ -180,3 +180,43 @@ fn model_exchange() {
         })
     ));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_notification() {
+        let mut payload = crate::wire::message_header(8198, 123, true).to_vec();
+        payload[6] |= 0x40;
+        payload.extend([8, 7]);
+        let frame = encode(4, 0, &payload);
+        assert_eq!(
+            decode(&frame),
+            Ok(Packet::Message {
+                seq: 0,
+                code: 8198,
+                notification: true,
+                end: true,
+                id: 123,
+                body: &[8, 7],
+            })
+        );
+        assert!(decode(&encode(4, 1, &[0; 8])).is_err());
+        let mut damaged = frame;
+        damaged[7] ^= 1;
+        assert!(decode(&damaged).is_err());
+    }
+
+    #[test]
+    fn generated_heartbeat_has_known_check() {
+        let frame = encode(5, 1, &[]);
+        // Independent bitwise calculation over the generated header.
+        assert_eq!(&frame[12..], &0xb2342811u32.to_le_bytes());
+        assert_eq!(decode(&frame), Ok(Packet::Heartbeat(1)));
+        assert!(decode(&frame[..15]).is_err());
+        let mut wrong_length = frame;
+        wrong_length[8] = 1;
+        assert_eq!(decode(&wrong_length), Err("UCD2 length mismatch"));
+    }
+}
