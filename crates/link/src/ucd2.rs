@@ -37,8 +37,9 @@ pub(super) fn next_host_seq(previous: u8) -> u8 {
 
 /// Every envelope's start: the magic, version 1 and the header's length, 12 (no options).
 pub(super) const HEAD: &[u8] = b"UCD2\x01\x0c";
-/// Envelope kinds: a message in the 9-byte header of `wire`'s, and a heartbeat.
+/// Envelope kinds: a stream, a message in the 9-byte header of `wire`'s, and a heartbeat.
 pub(super) const MESSAGE: u8 = 4;
+const STREAM: u8 = 1;
 pub(super) const HEARTBEAT: u8 = 5;
 
 pub(super) fn encode(kind: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
@@ -103,8 +104,7 @@ pub(super) fn decode(b: &[u8]) -> Result<Packet<'_>, &'static str> {
     }
 }
 
-/// One checked envelope at the start of a stream, possibly split across reads, as `wire`'s packets. Only control
-/// messages are dispatched until other X6 packet types have been verified.
+/// One checked envelope at the start of a stream, possibly split across reads, as `wire`'s packets.
 pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
     if b.len() < 12 {
         return Ok(None);
@@ -121,6 +121,12 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Ok(None);
     }
     let pkt = match decode(&b[..n]).map_err(|_| ())? {
+        Packet::Other(STREAM) if len >= 9 => Pkt::Stream {
+            kind: b[12],
+            ts: u64::from_le_bytes(b[13..21].try_into().unwrap()),
+            data: &b[21..12 + len],
+        },
+        Packet::Other(STREAM) => return Err(()),
         Packet::Message {
             code,
             notification: note,
@@ -219,4 +225,29 @@ mod tests {
         stream[n + 8..n + 12].fill(255);
         assert!(next(&stream[n..n + 12]).is_err());
     }
+}
+
+#[test]
+fn x6_stream_boundaries() {
+    let mut payload = vec![0x20];
+    payload.extend(0x123456789abcdef0u64.to_le_bytes());
+    payload.extend([1, 2, 3]);
+    let mut frame = encode(STREAM, 7, &payload);
+    for n in 0..frame.len() {
+        assert_eq!(next(&frame[..n]), Ok(None));
+    }
+    assert_eq!(
+        next(&frame),
+        Ok(Some((
+            Pkt::Stream {
+                kind: 0x20,
+                ts: 0x123456789abcdef0,
+                data: &[1, 2, 3]
+            },
+            frame.len()
+        )))
+    );
+    frame[12] ^= 1;
+    assert!(next(&frame).is_err());
+    assert!(next(&encode(STREAM, 1, &[0; 8])).is_err());
 }

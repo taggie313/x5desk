@@ -1,4 +1,4 @@
-//! Read-only X6 control session. Do not expose the full X5 command set:
+//! X6 status and explicit preview session. Do not expose the full X5 command set:
 //! the camera worker would set the clock and start album and preview jobs.
 use crate::{Camera, Error, Event, Result, pb, start, usb};
 use std::{
@@ -87,6 +87,51 @@ impl Session {
         Error::Closed
     }
 
+    /// Deliver Annex B HEVC packets until the sink returns false or the deadline expires.
+    /// The sink must return promptly. The caller retains the session for status and close.
+    pub fn preview(
+        &mut self,
+        duration: Duration,
+        mut sink: impl FnMut(crate::Frame) -> bool,
+    ) -> Result<()> {
+        if duration.is_zero() || duration > Duration::from_secs(300) {
+            return Err(Error::Unexpected(
+                "preview duration outside (0, 300] seconds".into(),
+            ));
+        }
+        if self.status()?.1.state != 0 {
+            return Err(Error::Busy);
+        }
+        let run = (|| {
+            self.camera.live_start().wait()?;
+            let end = Instant::now() + duration;
+            let mut received = false;
+            while let Some(left) = end.checked_duration_since(Instant::now()) {
+                match self.events.recv_timeout(left) {
+                    Ok(Event::Frame(f)) if f.kind == crate::stream::VIDEO => {
+                        received = true;
+                        if !sink(f) {
+                            break;
+                        }
+                    }
+                    Ok(Event::Closed(e)) => return Err(e),
+                    Ok(_) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err(Error::Closed);
+                    }
+                    Err(_) => break,
+                }
+            }
+            if received {
+                Ok(())
+            } else {
+                Err(Error::Timeout)
+            }
+        })();
+        let stop = self.camera.live_stop().wait();
+        run.and(stop)
+    }
+
     pub fn close(self) -> Result<()> {
         self.camera.close().wait()
     }
@@ -102,6 +147,7 @@ mod tests {
     #[derive(Clone, Copy)]
     enum Scenario {
         Normal,
+        Preview,
         WrongModel,
         Unplug,
         BadCrc,
@@ -198,6 +244,18 @@ mod tests {
                                 then = Some(frame);
                             }
                         }
+                        code::START_PREVIEW if matches!(self.scenario, Scenario::Preview) => {
+                            assert!(pb::StartPreview::decode(body).unwrap().video);
+                            for kind in [0x30, 0x20] {
+                                let mut packet = vec![kind];
+                                packet.extend(42u64.to_le_bytes());
+                                packet.extend([0, 0, 1, 7]);
+                                self.tx.send(Msg::Rx(ucd2::encode(1, 3, &packet))).unwrap();
+                            }
+                        }
+                        code::STOP_PREVIEW if matches!(self.scenario, Scenario::Preview) => {
+                            assert!(body.is_empty())
+                        }
                         _ => panic!("unexpected command {method}"),
                     }
                     ucd2::encode(4, 0, &p)
@@ -228,6 +286,21 @@ mod tests {
             ""
         }
         fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn preview_filters_imu_and_returns_to_status() {
+        let mut session = open(Scenario::Preview).unwrap();
+        let mut packets = vec![];
+        session
+            .preview(Duration::from_secs(1), |f| {
+                packets.push((f.ts, f.data));
+                false
+            })
+            .unwrap();
+        assert_eq!(packets, vec![(42, vec![0, 0, 1, 7])]);
+        assert_eq!(session.status().unwrap().1.state, 0);
+        session.close().unwrap();
     }
 
     fn open(scenario: Scenario) -> Result<Session> {
