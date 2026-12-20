@@ -1,6 +1,6 @@
 //! USB app mode: vendor interface 0, bulk OUT 0x01 / IN 0x81; HTTP through the socket tunnel.
 
-use crate::{Error, Link, Msg, Pool, Result, wire};
+use crate::{Error, Link, Msg, Pool, Result};
 use futures_core::Stream;
 use nusb::{
     DeviceInfo, Endpoint, Interface, MaybeFuture,
@@ -30,7 +30,6 @@ const GAP: Duration = Duration::from_millis(4);
 
 pub(crate) struct Usb {
     x6: bool,
-    seq: u8,
     out: Endpoint<Bulk, Out>,
     buf: Option<Buffer>,
     v: Vec<u8>,
@@ -285,7 +284,6 @@ impl Usb {
             })?;
         let now = Instant::now();
         Ok(Usb {
-            seq: 0,
             x6: mode == Plug::X6App,
             out,
             buf: None,
@@ -300,10 +298,16 @@ impl Usb {
         })
     }
 
-    fn tunnel(&mut self, c: u32, flags: u16, win: u64, data: &[u8]) -> io::Result<()> {
+    fn tunnel(
+        &mut self,
+        framing: &mut crate::io::Framing,
+        c: u32,
+        flags: u16,
+        win: u64,
+        data: &[u8],
+    ) -> io::Result<()> {
         let mut v = std::mem::take(&mut self.v);
-        v.clear();
-        wire::tunnel(&mut v, c, flags, win, data);
+        framing.tunnel(&mut v, c, flags, win, data);
         let r = self.send(&v);
         self.v = v;
         r
@@ -316,15 +320,6 @@ impl Link for Usb {
     }
     /// One packet per bulk OUT submission, never coalesced, no ZLP.
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
-        // Commands, heartbeats and HTTP share one packet counter.
-        let framed;
-        let p = if self.x6 {
-            self.seq = crate::ucd2::next_host_seq(self.seq);
-            framed = wire::reframe(p, self.seq);
-            &framed[..]
-        } else {
-            p
-        };
         if let Some(w) = (self.last + GAP).checked_duration_since(Instant::now()) {
             thread::sleep(w)
         }
@@ -345,7 +340,7 @@ impl Link for Usb {
         Ok(())
     }
 
-    fn http_open(&mut self, c: u32, q: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, framing: &mut crate::io::Framing, c: u32, q: &[u8]) -> io::Result<()> {
         // open | data | window; the session's first connection also resets the camera's stale ones (0x20).
         let f = if self.first { 0x2d } else { 0x0d };
         if self.first {
@@ -353,10 +348,10 @@ impl Link for Usb {
         }
         self.first = false;
         self.tun.push((c, WIN));
-        self.tunnel(c, f, WIN, q)
+        self.tunnel(framing, c, f, WIN, q)
     }
 
-    fn http_ack(&mut self, c: u32, n: u64) -> io::Result<()> {
+    fn http_ack(&mut self, framing: &mut crate::io::Framing, c: u32, n: u64) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }
@@ -367,10 +362,10 @@ impl Link for Usb {
             return Ok(());
         }
         self.tun[i].1 = n + WIN;
-        self.tunnel(c, 0x08, n + WIN, &[])
+        self.tunnel(framing, c, 0x08, n + WIN, &[])
     }
 
-    fn http_close(&mut self, c: u32) -> io::Result<()> {
+    fn http_close(&mut self, framing: &mut crate::io::Framing, c: u32) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }
@@ -378,7 +373,7 @@ impl Link for Usb {
             return Ok(());
         };
         let w = self.tun.swap_remove(i).1;
-        self.tunnel(c, 0x02, w, &[])
+        self.tunnel(framing, c, 0x02, w, &[])
     }
 
     /// The camera applies the reset asynchronously. After a session that left connections streaming, it answered

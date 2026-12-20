@@ -385,7 +385,7 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_open(&mut self, c: u32, req: &[u8]) -> std::io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::io::Framing, c: u32, req: &[u8]) -> std::io::Result<()> {
         self.log.lock().unwrap().push(format!("open {c}"));
         // What a crashed predecessor's connections 0..4 still deliver after this session synced (the X5 sent an
         // earlier request's head like this one).
@@ -411,11 +411,11 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_ack(&mut self, _: u32, _: u64) -> std::io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
         Ok(())
     }
 
-    fn http_close(&mut self, c: u32) -> std::io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::io::Framing, c: u32) -> std::io::Result<()> {
         self.log.lock().unwrap().push(format!("close {c}"));
         Ok(())
     }
@@ -749,13 +749,13 @@ impl Link for Mute {
     fn send(&mut self, _: &[u8]) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_open(&mut self, _: u32, _: &[u8]) -> std::io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::io::Framing, _: u32, _: &[u8]) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_ack(&mut self, _: u32, _: u64) -> std::io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_close(&mut self, _: u32) -> std::io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> std::io::Result<()> {
         Ok(())
     }
     fn busy(&self) -> bool {

@@ -385,10 +385,16 @@ pub(crate) trait Link: Send + 'static {
     }
     /// One whole packet.
     fn send(&mut self, p: &[u8]) -> std::io::Result<()>;
-    fn http_open(&mut self, c: u32, req: &[u8]) -> std::io::Result<()>;
+    fn http_open(
+        &mut self,
+        framing: &mut crate::io::Framing,
+        c: u32,
+        req: &[u8],
+    ) -> std::io::Result<()>;
     /// Something arrived on connection `c`; `n` bytes consumed so far.
-    fn http_ack(&mut self, c: u32, n: u64) -> std::io::Result<()>;
-    fn http_close(&mut self, c: u32) -> std::io::Result<()>;
+    fn http_ack(&mut self, framing: &mut crate::io::Framing, c: u32, n: u64)
+    -> std::io::Result<()>;
+    fn http_close(&mut self, framing: &mut crate::io::Framing, c: u32) -> std::io::Result<()>;
     /// No new HTTP connection may open now.
     fn busy(&self) -> bool;
     /// `Host` header value for HTTP requests.

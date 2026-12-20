@@ -95,7 +95,7 @@ impl Link for Tcp {
         self.ctl.write_all(p)
     }
 
-    fn http_open(&mut self, c: u32, q: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::io::Framing, c: u32, q: &[u8]) -> io::Result<()> {
         let mut s = TcpStream::connect_timeout(&self.web, CONNECT)?;
         s.write_all(q)?;
         self.rd.retain(|h| !h.is_finished());
@@ -109,11 +109,11 @@ impl Link for Tcp {
         Ok(())
     }
 
-    fn http_ack(&mut self, _: u32, _: u64) -> io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> io::Result<()> {
         Ok(())
     }
 
-    fn http_close(&mut self, c: u32) -> io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::io::Framing, c: u32) -> io::Result<()> {
         if let Some(i) = self.http.iter().position(|h| h.0 == c) {
             let _ = self.http.swap_remove(i).1.shutdown(Shutdown::Both);
         }

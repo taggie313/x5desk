@@ -1183,7 +1183,6 @@ mod tests {
         tx: Sender<Msg>,
         scenario: Scenario,
         sent: usize,
-        seq: u8,
     }
 
     impl Link for Device {
@@ -1191,8 +1190,6 @@ mod tests {
             true
         }
         fn send(&mut self, b: &[u8]) -> std::io::Result<()> {
-            self.seq = ucd2::next_host_seq(self.seq);
-            let b = &wire::reframe(b, self.seq);
             // Count independently of the sender, including interleaved heartbeats.
             assert_eq!(usize::from(b[7]), self.sent % 255 + 1);
             self.sent += 1;
@@ -1284,13 +1281,18 @@ mod tests {
             }
             Ok(())
         }
-        fn http_open(&mut self, _: u32, _: &[u8]) -> std::io::Result<()> {
+        fn http_open(
+            &mut self,
+            _: &mut crate::io::Framing,
+            _: u32,
+            _: &[u8],
+        ) -> std::io::Result<()> {
             unreachable!()
         }
-        fn http_ack(&mut self, _: u32, _: u64) -> std::io::Result<()> {
+        fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
             unreachable!()
         }
-        fn http_close(&mut self, _: u32) -> std::io::Result<()> {
+        fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> std::io::Result<()> {
             unreachable!()
         }
         fn busy(&self) -> bool {
@@ -1309,7 +1311,6 @@ mod tests {
                     tx,
                     scenario,
                     sent: 0,
-                    seq: 0,
                 })
             },
             None,
