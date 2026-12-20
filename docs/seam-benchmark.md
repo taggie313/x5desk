@@ -251,3 +251,28 @@ the nadir brightness step rose in four windows and fell in three. The two
 largest decreases occurred with under 0.05° of camera rotation. Two moving
 courtyard windows worsened by over 23%. This does not establish a reliable
 motion threshold. The taper remains an offline experiment.
+
+### Motion sensitivity, 2026-12-20
+
+Run `python3 tools/nadir_motion.py WINDOW... > motion.csv` on matched native
+trial directories. For each adjacent pair of pose matrices the script measures
+the relative rotation angle in degrees and multiplies by the source frame rate.
+This measures movement of the applied stabilization transform. Translation,
+scene motion and parallax can all change the seam without changing that angle.
+Each row uses the later frame's mean absolute luma jump across ±0.05° within
+10° of the nadir. The first frame of each window has no incoming interval.
+
+| Applied rotation per second | Frame intervals | Smaller jump with taper | Change in mean jump |
+|---|---:|---:|---:|
+| Below 1° | 85 | 82 | −23.04% |
+| 1° to below 10° | 58 | 19 | +6.13% |
+| 10° to below 50° | 123 | 36 | +16.41% |
+| 50° and above | 58 | 27 | +0.78% |
+
+Across 324 intervals the mean jump rose 5.81%. Two near-static recordings
+accounted for 79 of the 85 intervals below 1°/s. Excluding both left six
+intervals from two other windows, with three improvements and a 4.05%
+increase in mean jump. These correlated samples do not support switching
+by speed. Keep the taper offline. A stronger comparison would repeat a
+single scene at several rotation speeds and subject distances, with matched
+lighting and camera height, then check a second scene held out from tuning.

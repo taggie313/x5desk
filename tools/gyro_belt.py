@@ -22,7 +22,7 @@ def belt(rotation):
     return cv2.convertMaps(u.astype('f'),v.astype('f'),cv2.CV_16SC2)
 
 
-def measure(folder, *, nadir=False):
+def samples(folder, *, nadir=False):
     info,poses = inspect(folder,'base')
     if (info,poses)!=inspect(folder,'adaptive'):
         raise ValueError('Different poses')
@@ -43,7 +43,11 @@ def measure(folder, *, nadir=False):
             if reader.stdout.read(1) or reader.wait():
                 raise RuntimeError('Unexpected decode length')
     shifts,pixels = zip(*values)
-    a,b = np.stack(pixels,axis=1)
+    return info, poses, shifts, np.stack(pixels,axis=1)
+
+
+def measure(folder, *, nadir=False):
+    _, _, shifts, (a,b) = samples(folder, nadir=nadir)
     result = {}
     distance = abs(np.arange(3600)-1800)
     zones = {'all':np.ones(a.shape[:2],bool), 'nadir':distance<=100}
