@@ -605,7 +605,7 @@ remove its driver ticked.
 
 ## X6 USB status (experimental)
 
-The window doesn't connect to an Insta360 X6 yet. To read an X6's status over USB, run `x5desk --x6-status --watch`
+For read-only diagnostics, disconnect the desktop camera session and run `x5desk --x6-status --watch`
 before choosing Control with Android on the camera. The first X6 found is identified by its USB product name and the
 model and firmware it reports. The command prints one JSON object per successful reading to stdout: model, firmware,
 battery, storage and capture state. Battery and storage are null when the camera leaves them out. The capture state is

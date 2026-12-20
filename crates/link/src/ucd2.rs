@@ -187,9 +187,8 @@ mod tests {
 
     #[test]
     fn generated_notification() {
-        let mut payload = crate::wire::message_header(8198, 123, true).to_vec();
-        payload[6] |= 0x40;
-        payload.extend([8, 7]);
+        // Standalone fixture for x6probe too. Code 8198, protobuf, end + notification + id 123.
+        let payload = [0x06, 0x20, 2, 123, 0, 0, 0xc0, 0, 0, 8, 7];
         let frame = encode(4, 0, &payload);
         assert_eq!(
             decode(&frame),
