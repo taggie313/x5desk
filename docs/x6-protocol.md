@@ -176,6 +176,24 @@ pictures dropped and no packets lost. One multi-file transfer timed out. Reopeni
 per file worked for the capture checks. The Interval INSP stitched and exported at
 15,520 × 7,760. The Starlapse MP4 reported 7,680 × 3,840 at 30 fps.
 
+### Local USB preview check
+
+Select Control with Android, close other camera clients and leave the X6 idle.
+Run from the workspace root with FFplay installed.
+
+```sh
+cargo run --locked -q -p link --example x6_preview -- 30 |
+  ffplay -autoexit -an -framedrop -flags low_delay -probesize 512k -analyzeduration 300000 -f hevc -i pipe:0
+```
+
+This shows the camera's raw HEVC preview without stitching, audio or recording.
+The duration is 3–300 seconds including startup. Close the viewer to end early.
+The sender bounds the queue to 16 packets and stops on backpressure. It checks
+capture state before and after preview. Keep diagnostics on stderr separate from
+the video pipe. On an X6 running v1.4.165, notification 8234 reported 1920 × 960
+at 30 fps. The first packet arrived in 0.58 s and 223 distinct frames decoded
+during an eight-second check. Read the actual stream dimensions on each start.
+
 ### Hardware checks
 
 Close other clients, select Control with Android on the X6 and run these separately from the workspace root.
