@@ -37,9 +37,9 @@
 //!   an agent's export is held back until it ended.
 //! - `tiers`: the tiers are `<agents>/mcp`'s: none lists no tools, `read` its tools alone; closed with no client, its
 //!   socket is gone.
-//! - `lost`: the lost GPU alert holds the menus' keys (`keys=`) until Escape keeps this GPU for now; its restart
-//!   (`on_exit`) and egui's panic on a lost device (the window's drop) each end the hosting, an agent's export settled
-//!   as the window's close; a window started again takes over.
+//! - `lost`: the lost GPU alert holds the menus' keys (`keys=`) and the Viewer's Space until Escape keeps this GPU for
+//!   now; its restart (`on_exit`) and egui's panic on a lost device (the window's drop) each end the hosting, an
+//!   agent's export settled as the window's close; a window started again takes over.
 //! - `proxygpu` (R1, issue 17): a headless host that rendered yields to the window; its process (the same pid) then
 //!   holds no GPU device and less memory (its front started itself again), a descriptor it inherited still open (an
 //!   AppImage's keepalive pipe), an `--allow-dir` gone meanwhile only said, and once the window closed it hosts and
@@ -190,10 +190,11 @@
 //!   (Go Live off, Stop Streaming on) and the output thread runs it (its line with RTMP), Stop Streaming stops it (a
 //!   line without); a file renamed away is off (the bar's item too) and its item runs nothing (`menu: file.recent.1:
 //!   disabled`); Clear Menu leaves Clear Menu alone, off (the bar holds nothing else), no first file's item to pick,
-//!   and the recents none at the end; Cmd/Ctrl+F on the Stream place shows the Library's browser with its search field
-//!   focused, no picture search made by it, typing going there, and through the popup (Escape, Tab to the logo, F10,
-//!   Edit › Find… by the keys, run once) it ends there too, not on the logo the popup found and gives back; the close
-//!   waits for the picture search the word typed started (`library: picture search: done`).
+//!   and the recents none at the end, while the editor's media keep the recording opened; Cmd/Ctrl+F on the Stream
+//!   place shows the Library's browser with its search field focused, no picture search made by it, typing going there,
+//!   and through the popup (Escape, Tab to the logo, F10, Edit › Find… by the keys, run once) it ends there too, not on
+//!   the logo the popup found and gives back; the close waits for the picture search the word typed started (`library:
+//!   picture search: done`).
 //!
 //! The menu cases on egui's layer (`menukeys`, `popup`, `menushutter`, `menuextras`'s popup window, `unsaved`'s key
 //! step, the key steps of `disc`, `headstop` and `lost`: `menubar=off`, egui's events and the logo's popup; `discmenu`
@@ -2229,12 +2230,13 @@ mod unix {
     }
 
     /// The lost GPU alert's restart: a GPU lost last time that is not here was the Settings pick, so the alert shows at
-    /// the start (first a window whose alert holds the menus' keys, `keys=`, until Escape keeps this GPU for now, the
-    /// marker kept); its choice `again` once `lostfile` exists (the hook's restart says what it would start): `on_exit`
-    /// ends the hosting while an agent's export runs (settled as the window's close), the endpoint goes back to a front
-    /// within the bound, and a window started again takes over. Then the window's device lost (`gpu-lose`): egui's
-    /// renderer panics out of the event loop (on this Mac before any alert), and the window's drop ends the hosting the
-    /// same way (an agent's export settled as the window's close, not as a host that just died).
+    /// the start (first a window whose alert holds the menus' keys, `keys=`, and the Viewer's Space, a recording open
+    /// under it, until Escape keeps this GPU for now, the marker kept); its choice `again` once `lostfile`
+    /// exists (the hook's restart says what it would start): `on_exit` ends the hosting while an agent's export runs
+    /// (settled as the window's close), the endpoint goes back to a front within the bound, and a window started again
+    /// takes over. Then the window's device lost (`gpu-lose`): egui's renderer panics out of the event loop (on this
+    /// Mac before any alert), and the window's drop ends the hosting the same way (an agent's export settled as the
+    /// window's close, not as a host that just died).
     fn lost() {
         let t = Tmp::new("lost");
         let d = t.d.clone();
@@ -2245,11 +2247,30 @@ mod unix {
         let mark = "name=x5desk test GPU\nvendor=0\ndevice=0\ndriver=test\nat=0\nwhy=a test's\n";
         std::fs::write(t.t.join("gpu-lost"), mark).unwrap();
         // the alert is a modal state of the menus' until answered
-        let more = format!(",prefs={}{}", prefs.display(), holds(&t));
-        let mut w = t.window_with("lost0", &ep, &d, &d, &more);
+        let more = format!(
+            ",stab=off,prefs={},export=flat1080,exportfile={}{}",
+            prefs.display(),
+            t.t.join("never").display(),
+            holds(&t)
+        );
+        let mut w = t.window_at("lost0", Some(&ep), &d, &d, &more, &[&src]);
         assert!(until(60.0, || ep.exists()), "no socket:\n{}", w.out());
+        // a recording open in the Viewer under the alert: Space plays nothing there (once the Library is idle: a
+        // close during the player's first RAFT stitch can outlast the exit's bound)
+        w.said("x5desk: viewer: paused\n", 60.0);
+        w.said("x5desk: exportfile: the exports wait for", 120.0);
+        let plays = "x5desk: viewer: playing\n";
+        keyed(&t, &w, "space");
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(!w.out().contains(plays), "under the alert: {}", w.out());
         held(&t, &w, "view.edit", "cmd+2", || keyed(&t, &w, "escape"));
         w.said("x5desk: tab: editor\n", 10.0);
+        // answered, it does
+        keyed(&t, &w, "cmd+1");
+        let ok = until(10.0, || ran(&w.out(), "view.library") == 1);
+        assert!(ok, "the Library:\n{}", w.out());
+        keyed(&t, &w, "space");
+        w.said(plays, 10.0);
         assert!(w.close().success(), "{}", w.out());
         assert!(t.t.join("gpu-lost").exists(), "Keep leaves the marker");
         let go = t.t.join("go");
@@ -6764,11 +6785,11 @@ mod unix {
     /// RTMP); Stop Streaming stops it (a line without). A file renamed away is off once the Library's look finds it
     /// gone (the bar's item too) and its item runs nothing (`… disabled`). Clear Menu empties the list: Open Recent
     /// holds Clear Menu alone, off (the bar nothing else), `menu=file.recent.0` finds no item, and the recents are none
-    /// at the end. Then Cmd/Ctrl+F on the Stream place shows the Library's browser with its search field focused, no
-    /// picture search made by it, typing goes there; through the popup (Escape, Tab to the logo, F10, Edit › Find… by
-    /// the keys, run once) it ends there too, not on the logo the popup had found and gives back. The close waits for
-    /// the picture search the first word typed started (`library: picture search: done`), which it would wait for
-    /// itself, past the exit's bound.
+    /// at the end, while the editor's media keep the recording opened. Then Cmd/Ctrl+F on the Stream place shows the
+    /// Library's browser with its search field focused, no picture search made by it, typing goes there; through the
+    /// popup (Escape, Tab to the logo, F10, Edit › Find… by the keys, run once) it ends there too, not on the logo the
+    /// popup had found and gives back. The close waits for the picture search the first word typed started (`library:
+    /// picture search: done`), which it would wait for itself, past the exit's bound.
     fn extras(bar: bool) {
         let name = ["menuextras-p", "menuextras"][bar as usize];
         let t = Tmp::new(name);
@@ -7001,6 +7022,9 @@ mod unix {
         let o = w.out();
         let rec = (o.lines()).find_map(|l| l.strip_prefix("x5desk: library: recent "));
         assert_eq!(rec, Some("[]"), "{o}");
+        // not the editor's media: the recording opened last (the two of one name count as one there)
+        let media = (o.lines()).find_map(|l| l.strip_prefix("x5desk: library: media "));
+        assert_eq!(media, Some(format!("[{:?}]", canon(&a)).as_str()), "{o}");
     }
 
     /// What Pause, Resume and Stop agents' jobs must leave as it was (they hold in memory only): the agents' tiers

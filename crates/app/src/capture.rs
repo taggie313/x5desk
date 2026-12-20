@@ -1802,7 +1802,10 @@ impl Capture {
         hit |= self.menu_hit(now, can);
         // the Space bar, unless a field or a button has the keys or a popup is open
         if can && !crate::menu::busy(ui.ctx()) {
-            hit |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+            let space = egui::Key::Space;
+            hit |= ui.input_mut(|i| {
+                crate::menu::bare(i, space).is_some() && i.consume_key(egui::Modifiers::NONE, space)
+            });
         }
         if hit {
             let timer = desktop_timer(s, m);

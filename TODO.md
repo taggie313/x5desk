@@ -1618,7 +1618,7 @@ format the SD card.
   restored the window, and winit's `Focus` does nothing for a miniaturised one (Cmd-Q on a minimised window with x5desk
   in front did the same, as `quitmin` showed without the fix). Fixed in stage S9d: while work is unfinished the Quit
   handlers restore the window and activate the app before they ask (`finder::close`), and the pass takes AppKit's
-  answer on whether the window is minimised (`App::logic`); window cases `quitmin` and `minidle`. Not yet checked by
+  answer on whether the window is minimised (`App::logic`); window cases `quitmin` and `minidle`. The checks by
   hand with the fix: the stage 9d item below. A logout: the stage 3 item above; restart and shutdown not tried (the
   same reasons' path, `finder::ends`). A quit event from another process is tested only where sending one needs no
   consent prompt (here it would: `AEDeterminePermissionToAutomateTarget` -1744), so the `reroute` case sends the
@@ -1836,24 +1836,11 @@ format the SD card.
   Library's tile and Files sizes of a camera item not downloaded, each the trailer short; and the thumbnail caches
   (cam's `album::Cache`, the Library's search entries, `library::find::thumbed`), keyed by the listed size too, would
   fetch an item's thumbnail again (about 3.7 MB from an X5 clip's trailer) once a listing gives its full size.
-- [x] **`server::render::tests::polls` was flaky under load** (found in M4 stage 3's review, the same at its base
-  7137e6c; fixed 2026-12-15): the poller trimmed once early and the count read 2. Not before the first export (the
-  poller starts with the first job) but between the test's own jobs: after the first export the test makes a 3200 ×
-  1600 JPEG, and the still that follows can live and end between two of the poller's looks, so the poller saw one idle
-  spell from the export's end to past the still's preview, longer than the test-only `TRIM` (1 s) under load. The test
-  now counts the trims the log shows before its last job is cancelled (each is logged as it is made, none while a job
-  is unfinished) and wants exactly one more. With 5 parallel runs, 5 full lib runs and 40 CPU burners it failed 42 of
-  50 runs before and 0 of 50 after. `host::tests::taken` ("let go") failed under that load too: a child another
-  test was starting held a copy of the queue lock's descriptor from its fork until past its exec. The test now starts
-  no child while `kept` has the lock open (`remote::no_forks`; fixed 2026-12-16). With the `remote::` and `cli::`
-  tests shuffled, 8 at once beside 40 burners, it failed 4 of 400 before and 0 of 400 after (waiting for the children
-  being started only after `kept` returned still failed 1 of 400); full lib runs, 5 at once: 1 of 120 before, 0 of 80
-  after.
 - [ ] **M4 stage 9d left open** (from S9's checks by hand on macOS: a plain Quit on a minimised window, `finder::close`
   and `App::logic`'s read of AppKit's minimise, window cases `quitmin`, `minidle` and `quithand`; `play`'s refusal text;
-  the results recorded in the stage 3, 7a, 7b and 8b items above). The fix itself is not yet checked by hand: the Dock's
-  own Quit on a minimised x5desk with another app in front, and a real Cmd-M before Cmd-Q, are open (only the build
-  before the fix was tried by hand). A plain Quit (the Dock's, Cmd-Q, a script's `quit`) with nothing unfinished closes
+  the results recorded in the stage 3, 7a, 7b and 8b items above). By hand since (the menus' stage 3, below): the Dock's
+  own Quit on a minimised x5desk with another app in front brings it back, in front, and asks. A real Cmd-M before Cmd-Q
+  is open. A plain Quit (the Dock's, Cmd-Q, a script's `quit`) with nothing unfinished closes
   the window unseen, as before S9d (fix round 2: the handler shows the window only while agents' renders or recording,
   read at the quit, or the user's exports, as the window's pass saw them last, are unfinished, and since the menus'
   stage 1 also while a live output runs or the project has unsaved changes; `minidle` checks it); a
@@ -1929,19 +1916,19 @@ format the SD card.
   Edit card and Menu commands card from the table; en-GB's "Minimise". New keys on every OS: Settings (Cmd/Ctrl+,), New
   Project (N), Open… (O), Close Window (W), Save Project (S), Save Project As… (Shift+S), Export… (E), the places (1 to
   5), Refresh (R; F5 off macOS), Control-Cmd-F or F11 for full screen, Cmd-? or F1 for Help; Cmd/Ctrl+Plus, Minus, 0
-  and Ctrl+Q are the table's now. The Windows check reaches `cam`, `link`, `media` and `mcp` only: `app` stops at
-  `turso_sdk_kit`'s build script (`rc.exe was not found in PATH and ProgramFiles(x86) is not set`), so Windows stays by
-  hand (stage 4). Left by hand: the keys on real keyboards on Linux (the handoff: the window cases `menukeys`,
-  `menushutter`, `unsaved`, `discmenu`, and the `held` steps of `disc`, `headstop` and `lost`'s `lost0`, since stage 4
-  through the popup where they ask for items) and Windows (stage 4), Ctrl+W in a Linux text field, the digit rule on
-  French AZERTY (Ctrl+4 reaching Stream) and Swiss German (Ctrl+Shift+1 zooming in) layouts, and the keypad with Num
-  Lock off (Ctrl+keypad-4 a word back in a text field, no place; Ctrl+keypad-5 is still Stream on Linux, whose Begin key
-  egui-winit gives as the digit, and none on Windows, whose Clear it names); on macOS before the bar, what a real Cmd-?
-  (Cmd-Shift-/) and Cmd-Plus give egui as their logical key (stage 3 checks them on the bar by hand). Follow-ups the
-  table leaves out (design §2.13): Start and Stop Live Preview, built as the shutter's press is, and Webcam Mode (Linux,
-  the popup's) as items; Loop Playback, Go to Beginning and Go to End, new keys no screen has; Undo and Redo named by
-  their step, which the editor's history does not name; Add x5desk to an Agent…, an app-menu item after Settings… once
-  Settings can scroll to AI agents once.
+  and Ctrl+Q are the table's now. Since the merge with the Windows port (2026-12-20) the app type-checks for Windows
+  from the Mac too, the menus without a warning (`rc.exe` as a stand-in for `llvm-rc`, Windows port above); they have
+  not been run there, so the keys and the popup stay by hand (stage 4). Left by hand: the keys on real keyboards on
+  Linux (the handoff: the window cases `menukeys`, `menushutter`, `unsaved`, `discmenu`, and the `held` steps of `disc`,
+  `headstop` and `lost`'s `lost0`, since stage 4 through the popup where they ask for items) and Windows (stage 4),
+  Ctrl+W in a Linux text field, the digit rule on French AZERTY (Ctrl+4 reaching Stream) and Swiss German (Ctrl+Shift+1
+  zooming in) layouts, and the keypad with Num Lock off (Ctrl+keypad-4 a word back in a text field, no place;
+  Ctrl+keypad-5 is still Stream on Linux, whose Begin key egui-winit gives as the digit, and none on Windows, whose
+  Clear it names); on macOS before the bar, what a real Cmd-? (Cmd-Shift-/) and Cmd-Plus give egui as their logical key
+  (stage 3 checks them on the bar by hand). Follow-ups the table leaves out (design §2.13): Start and Stop Live Preview,
+  built as the shutter's press is, and Webcam Mode (Linux, the popup's) as items; Loop Playback, Go to Beginning and Go
+  to End, new keys no screen has; Undo and Redo named by their step, which the editor's history does not name; Add
+  x5desk to an Agent…, an app-menu item after Settings… once Settings can scroll to AI agents once.
 - [ ] **Menus, stage 3** (branch `macos-menu`, design `.claude/notes/menu/design.md` §6 stage 3: macOS's full menu
   bar). Settled: the table is the whole bar (`menu/mac.rs`: x5desk, File, Edit, View, Playback, Clip, Camera, Window,
   Help; Services; Quit rerouted as before), built once in the app creator; the Edit responder between winit's view and
@@ -1971,22 +1958,21 @@ format the SD card.
   while a menu is open. The Dock's real Quit (unsaved project, window minimised, another app in front) restored the
   window, activated x5desk and asked; the window case `quithand`'s own quit event (`aequit=`, the app's own) is refused
   activation by macOS's cooperative activation on an unlocked screen, so that one check is "not reached" there
-  (`reached_or`, never a failure: the activation is by hand): the same fix goes to branch `mcp-window` later. Found
-  while building: `setServicesMenu:` changes nothing after the first menu given (winit's), so the bar's Services takes
-  that menu over. By hand with the user on the built bar (2026-12-16, macOS 27.2, a US layout on a keyboard with no Fn
-  key): every menu as designed in en-US, no extras in Edit, View or Window, the plain keys shown; Cmd-Z, Shift-Cmd-Z,
-  Cmd-A, Cmd-X and Cmd-V in the search field, Cmd-Z, Shift-Cmd-Z and Cmd-Y on the Edit place; the sizes; Control-Cmd-F;
-  Cmd-1 under Add Recording… runs nothing; Cmd-? the Help menu's search; Cmd-H; Settings… on the minimised window and
-  the Dock's Quit on it with another app in front bring x5desk to the front; Cmd-Q. It found five faults, fixed since:
-  the Library's search field drew its text too high (centred in it now); the full-screen item showed Fn-F (AppKit's
-  doing for an item of `toggleFullScreen:`; the item is ours now, AppKit's stands hidden for Fn-F); no dot in the close
-  button for changes not saved (`menu::mac::unsaved`); the Library's header moved under the search field as its first
-  letter was typed (the kinds keep their place now, every control its width); selected text hardly showed
-  (`theme::SELECTED`). Left by hand: en-GB's menus by eye (window case `menugb`); a real Control-Cmd-F on the item as it
-  is now, held for a second too (on, and it stays on); a real Fn-F on a keyboard that has the
-  key; the French relabels on the built bar and on Help's Keys page; Austrian's Cmd-* (Shift-Cmd-+) and Swedish Pro's
-  Cmd-` as Zoom In, as Help's card lists them (no real press of either tried); Ctrl-F2 and VoiceOver through the bar;
-  Writing Tools where it is available.
+  (`reached_or`, never a failure: the activation is by hand). Found while building: `setServicesMenu:` changes nothing
+  after the first menu given (winit's), so the bar's Services takes that menu over. By hand with the user on the built
+  bar (2026-12-16, macOS 27.2, a US layout on a keyboard with no Fn key): every menu as designed in en-US, no extras in
+  Edit, View or Window, the plain keys shown; Cmd-Z, Shift-Cmd-Z, Cmd-A, Cmd-X and Cmd-V in the search field, Cmd-Z,
+  Shift-Cmd-Z and Cmd-Y on the Edit place; the sizes; Control-Cmd-F; Cmd-1 under Add Recording… runs nothing; Cmd-? the
+  Help menu's search; Cmd-H; Settings… on the minimised window and the Dock's Quit on it with another app in front bring
+  x5desk to the front; Cmd-Q. It found five faults, fixed since: the Library's search field drew its text too high
+  (centred in it now); the full-screen item showed Fn-F (AppKit's doing for an item of `toggleFullScreen:`; the item is
+  ours now, AppKit's stands hidden for Fn-F); no dot in the close button for changes not saved (`menu::mac::unsaved`);
+  the Library's header moved under the search field as its first letter was typed (the kinds keep their place now, every
+  control its width); selected text hardly showed (`theme::SELECTED`). Left by hand: en-GB's menus by eye (window case
+  `menugb`); a real Control-Cmd-F on the item as it is now, held for a second too (on, and it stays on); a real Fn-F on
+  a keyboard that has the key; the French relabels on the built bar and on Help's Keys page; Austrian's Cmd-*
+  (Shift-Cmd-+) and Swedish Pro's Cmd-` as Zoom In, as Help's card lists them (no real press of either tried); Ctrl-F2
+  and VoiceOver through the bar; Writing Tools where it is available.
 - [ ] **Menus, stage 4** (branch `macos-menu`, the menus' design §6 stage 4: the menus from the logo on Linux and
   Windows). Settled: the logo is a button there and the rail's first Tab stop, and a click or F10 opens the table's
   menus as a popup (`menu/popup.rs`: File, Edit, View, Playback, Clip, Camera and Help as submenus, About x5desk,
@@ -2021,34 +2007,56 @@ format the SD card.
   (`menu::publish_recents`), in the popup as a submenu of File's; an item opens the file it showed, wherever the list
   has it by then, or nothing (`Cmd::Recent(n, mark)`, `Library::open_recent`; nothing too while the Library's last look
   finds the file gone, the menu drawn before it), and shows a minimised or hidden window first; Clear Menu empties the
-  list and its file, and with them the Library's Recent source and the Edit place's media list lose those recordings
-  (the same list; the timeline's clips and the downloads stay): for the user to say whether Clear Menu should leave the
-  editor's media alone (a list of its own). Edit › Find… with Cmd/Ctrl+F (a new key on every OS, in a text field too: no
-  field of egui's uses it; macOS's Control+F stays TextEdit's): the Library's browser with its search field focused,
-  after a popup's pick has given the focus back, in the command's pass only (a later visit to the browser takes nothing
-  over), and no use of the field: the picture search starts at the first word typed. A Stream menu between Camera and
-  Window: Go Live (enabled as the Stream place's Go live button is, `Live::can_go`) and Stop Streaming, no keys, both
-  the place's own buttons' code (`Live::go_live`, `Live::stop`), handed to the output thread at once; stopping still
-  asks nothing, as the button does not. Hook lines `menu: file.recent.<n>: opens <path>`, `… changed` and `… gone`,
-  `library: shows: <path>|none`, `library: picture search: running|done`, the bar's dump's `menu: dump: file.recent
-  items: …` (Open Recent's items in order as AppKit holds them, a mismatch where it holds anything else); press names
-  `menu-file.recent`, `menu-file.recent.<n>`, `menu-file.recent.clear`; window case `menuextras` (through the bar on
-  macOS, then with `menubar=off` through the popup). Owed by the Linux run: the case `menuextras` (its popup window; its
-  Go Live streams to a local port nothing listens on) and the unit tests. Left by hand on macOS: Open Recent's titles as
-  the bar shows them (two files of one name, a card's file while the card is out), Clear Menu, a real Cmd-F (in the
-  search field and elsewhere; under File › Open… or Add Recording… the panel keeps it, AppKit disabling our items in its
-  modal session), Go Live and Stop Streaming from the bar with a real output, VoiceOver and Help's search reaching Open
-  Recent's files. On Linux and Windows: the popup's Open Recent by pointer and keys, Ctrl+F in a text field and with
-  none, Orca and Narrator reading the new submenu and Find…'s key. Not done: `CFBundleLocalizations` (the design's
-  optional item: AppKit's own items in en-GB on a British system), left out until conventions §12's test 5 is run. Seen,
-  not this stage's: a close within seconds of the first word typed in the search field (a click into it before this
-  stage too) waits for the picture search's GPU work (its models loading, burn's kernels) and can pass the exit's bound
-  (`_exit(1)`), as the RAFT stitch's can (above); `menuextras` waits for the search (`library: picture search: done`).
-Run on a locked screen only (the user away): the nine cases that need the app active (`quitmin`, `quithand`,
-`unsavedbar`, `menushutterbar`, `menuplaces`, `menutext`, `menuedit`, `menumin`, `menumodal`) said NOT REACHED and are
-owed an unlocked run on this stage; `menuextras`' bar window ran its steps that need no active app. Fixed on the way:
-`live::tests::both` compared Syphon's last frame with the plugin's before the plugin's last few had arrived (failed 6 of
-25 runs, then 0 of 20).
+  list and its file, and with them the Library's Recent source; the Edit place's media keep theirs (the user's decision,
+  2026-12-20: a list of its own, `<config>/x5desk/media`, which takes over the recents it lacks at each start, so all of
+  them on the first one with it; a file leaves it only once 20 newer ones were opened). Edit › Find… with Cmd/Ctrl+F (a
+  new key on every OS, in a text field too: no field of egui's uses it; macOS's Control+F stays TextEdit's): the
+  Library's browser with its search field focused, after a popup's pick has given the focus back, in the command's pass
+  only (a later visit to the browser takes nothing over), and no use of the field: the picture search starts at the
+  first word typed. A Stream menu between Camera and Window: Go Live (enabled as the Stream place's Go live button is,
+  `Live::can_go`) and Stop Streaming, no keys, both the place's own buttons' code (`Live::go_live`, `Live::stop`),
+  handed to the output thread at once; stopping still asks nothing, as the button does not. Hook lines `menu:
+  file.recent.<n>: opens <path>`, `… changed` and `… gone`, `library: shows: <path>|none`, `library: picture search:
+  running|done`, the bar's dump's `menu: dump: file.recent items: …` (Open Recent's items in order as AppKit holds them,
+  a mismatch where it holds anything else); press names `menu-file.recent`, `menu-file.recent.<n>`,
+  `menu-file.recent.clear`; window case `menuextras` (through the bar on macOS, then with `menubar=off` through the
+  popup). Owed by the Linux run: the case `menuextras` (its popup window; its Go Live streams to a local port nothing
+  listens on) and the unit tests. By hand with the user on the built bar (2026-12-20, macOS 27.2), all as designed: Open
+  Recent's titles (two files of one name, a file gone greyed), an item opened, one on the minimised window brought back
+  for it, Find… from the Edit place and typing at once, Stop Streaming ending a real RTMP stream (to a local ffmpeg),
+  Clear Menu with the Edit place's media kept. Left by hand on macOS: Go Live from the bar (the user went live by the
+  Stream place's button; the window case and a trial run performed the item, the stream arriving), Cmd-F while the
+  search field has the focus and under File › Open… or Add Recording… (the panel keeps it, AppKit disabling our items in
+  its modal session), VoiceOver and Help's search reaching Open Recent's files. On Linux and
+  Windows: the popup's Open Recent by pointer and keys, Ctrl+F in a text field and with none, Orca and Narrator reading
+  the new submenu and Find…'s key. Not done: `CFBundleLocalizations` (the design's optional item: AppKit's own items in
+  en-GB on a British system), left out until conventions §12's test 5 is run. Seen, not this stage's: a close within
+  seconds of the first word typed in the search field (a click into it before this stage too) waits for the picture
+  search's GPU work (its models loading, burn's kernels) and can pass the exit's bound (`_exit(1)`), as the RAFT
+  stitch's can (above); `menuextras` waits for the search (`library: picture search: done`). The cases that need the app
+  active (`quitmin`, `quithand`, `unsavedbar`, `menushutterbar`, `menuplaces` with full screen, `menutext`, `menuedit`,
+  `menumin`, `menumodal`) and `menuextras` passed on an unlocked screen (2026-12-20), `quithand`'s activation by the
+  handler alone not reached, as macOS refuses the test's own quit (the Dock's real Quit is checked by hand, stage 3).
+  Fixed on the way: `live::tests::both` compared Syphon's last frame with the plugin's before the plugin's last few had
+  arrived (failed 6 of 25 runs, then 0 of 20).
+- [ ] **Plain keys under the camera's questions** (found by reading in the review of 2026-12-20, not run; older than the
+  menus). With the Album's Delete question up, a recording opened from Finder or dropped on the window shows under it,
+  and Space and the arrows play and step it: the camera's and Bluetooth's questions are drawn in the screen, so `asks`
+  (`App::ui`) cannot take the pass's keys without taking theirs, and `menu::busy` knows a focused widget and an open
+  popup, no modal layer (`Memory::top_modal_layer`, the pass before's).
+- [x] **`server::render::tests::polls` was flaky under load** (found in M4 stage 3's review, the same at its base
+  7137e6c; fixed 2026-12-15): the poller trimmed once early and the count read 2. Not before the first export (the
+  poller starts with the first job) but between the test's own jobs: after the first export the test makes a 3200 ×
+  1600 JPEG, and the still that follows can live and end between two of the poller's looks, so the poller saw one idle
+  spell from the export's end to past the still's preview, longer than the test-only `TRIM` (1 s) under load. The test
+  now counts the trims the log shows before its last job is cancelled (each is logged as it is made, none while a job
+  is unfinished) and wants exactly one more. With 5 parallel runs, 5 full lib runs and 40 CPU burners it failed 42 of
+  50 runs before and 0 of 50 after. `host::tests::taken` ("let go") failed under that load too: a child another
+  test was starting held a copy of the queue lock's descriptor from its fork until past its exec. The test now starts
+  no child while `kept` has the lock open (`remote::no_forks`; fixed 2026-12-16). With the `remote::` and `cli::`
+  tests shuffled, 8 at once beside 40 burners, it failed 4 of 400 before and 0 of 400 after (waiting for the children
+  being started only after `kept` returned still failed 1 of 400); full lib runs, 5 at once: 1 of 120 before, 0 of 80
+  after.
 - [ ] **Two older mcp tests failed once each while committing M4 stage 7b** (five full `cargo test -p mcp` runs on
   macOS; both passed alone and in the other runs): `endpoint::unix::tests::client_only` and `election` together ("a
   stale socket": a closed listener still took connections, as when a child spawned by another test at that moment
