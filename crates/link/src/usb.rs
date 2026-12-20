@@ -1,6 +1,6 @@
 //! USB app mode: vendor interface 0, bulk OUT 0x01 / IN 0x81; HTTP through the socket tunnel.
 
-use crate::{Error, Link, Msg, Pool, Result, framing::Framing, wire};
+use crate::{Error, Link, Msg, Pool, Result, framing::Framing};
 use futures_core::Stream;
 use nusb::{
     DeviceInfo, Endpoint, Interface, MaybeFuture,
@@ -251,10 +251,17 @@ impl Usb {
         })
     }
 
-    fn tunnel(&mut self, c: u32, flags: u16, win: u64, data: &[u8]) -> io::Result<()> {
+    fn tunnel(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        flags: u16,
+        win: u64,
+        data: &[u8],
+    ) -> io::Result<()> {
         let mut v = std::mem::take(&mut self.v);
         v.clear();
-        wire::tunnel(&mut v, c, flags, win, data);
+        framing.tunnel(&mut v, c, flags, win, data);
         let r = self.send(&v);
         self.v = v;
         r
@@ -290,7 +297,12 @@ impl Link for Usb {
         Ok(())
     }
 
-    fn http_open(&mut self, c: u32, q: &[u8]) -> io::Result<()> {
+    fn http_open(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        q: &[u8],
+    ) -> io::Result<()> {
         // open | data | window; the session's first connection also resets the camera's stale ones (0x20).
         let f = if self.first { 0x2d } else { 0x0d };
         if self.first {
@@ -298,10 +310,15 @@ impl Link for Usb {
         }
         self.first = false;
         self.tun.push((c, WIN));
-        self.tunnel(c, f, WIN, q)
+        self.tunnel(framing, c, f, WIN, q)
     }
 
-    fn http_ack(&mut self, c: u32, n: u64) -> io::Result<()> {
+    fn http_ack(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        n: u64,
+    ) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }
@@ -312,10 +329,10 @@ impl Link for Usb {
             return Ok(());
         }
         self.tun[i].1 = n + WIN;
-        self.tunnel(c, 0x08, n + WIN, &[])
+        self.tunnel(framing, c, 0x08, n + WIN, &[])
     }
 
-    fn http_close(&mut self, c: u32) -> io::Result<()> {
+    fn http_close(&mut self, framing: &mut crate::framing::Framing, c: u32) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }
@@ -323,7 +340,7 @@ impl Link for Usb {
             return Ok(());
         };
         let w = self.tun.swap_remove(i).1;
-        self.tunnel(c, 0x02, w, &[])
+        self.tunnel(framing, c, 0x02, w, &[])
     }
 
     /// The camera applies the reset asynchronously. After a session that left connections streaming, it answered

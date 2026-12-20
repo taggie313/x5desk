@@ -142,9 +142,44 @@ impl Session {
         run.and(stop)
     }
 
+    /// Video and photo paths on the current volume only. The X6 GET request has no separate volume selector.
+    pub fn media(&self) -> Result<Vec<String>> {
+        self.camera
+            .files(pb::Media::VideoPhoto, pb::Volume::Camera)
+            .wait()
+    }
+
+    /// Transfer one listed original at a time, with one HTTP connection. Choose a fresh local destination.
+    pub fn download(&mut self, uri: &str, dst: &std::path::Path) -> Result<u64> {
+        if !media_path(uri) || !self.media()?.iter().any(|s| s == uri) {
+            return Err(Error::Unexpected("expected a listed X6 media path".into()));
+        }
+        for suffix in ["", ".part", ".part.todo"] {
+            let mut path = dst.as_os_str().to_owned();
+            path.push(suffix);
+            match std::fs::symlink_metadata(path) {
+                Ok(_) => return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        self.camera.download(uri, dst, 1).done.wait()
+    }
+
     pub fn close(self) -> Result<()> {
         self.camera.close().wait()
     }
+}
+
+fn media_path(uri: &str) -> bool {
+    uri.strip_prefix("/DCIM/").is_some_and(|rest| {
+        rest.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -159,6 +194,7 @@ mod tests {
         Normal,
         Burst,
         Preview,
+        Media,
         WrongModel,
         Unplug,
         BadCrc,
@@ -276,6 +312,18 @@ mod tests {
                         {
                             assert!(body.is_empty())
                         }
+                        code::LIST_FILES if matches!(self.scenario, Scenario::Media) => {
+                            let request = pb::ListFiles::decode(body).unwrap();
+                            assert_eq!(request.volume, pb::Volume::Camera as i32);
+                            assert_eq!(request.media, pb::Media::VideoPhoto as i32);
+                            pb::ListFilesReply {
+                                total: 1,
+                                uris: vec!["/DCIM/Camera01/test.insv".into()],
+                                ..Default::default()
+                            }
+                            .encode(&mut p)
+                            .unwrap();
+                        }
                         _ => panic!("unexpected command {method}"),
                     }
                     ucd2::encode(4, 0, &p)
@@ -290,14 +338,35 @@ mod tests {
             }
             Ok(())
         }
-        fn http_open(&mut self, _: u32, _: &[u8]) -> std::io::Result<()> {
-            unreachable!()
+        fn http_open(
+            &mut self,
+            framing: &mut crate::framing::Framing,
+            c: u32,
+            q: &[u8],
+        ) -> std::io::Result<()> {
+            assert!(matches!(self.scenario, Scenario::Media));
+            assert!(q.starts_with(b"GET /DCIM/Camera01/test.insv HTTP/1.1"));
+            let mut request = vec![];
+            framing.tunnel(&mut request, c, 0x2d, 1024, q);
+            self.sent += 1;
+            assert_eq!(request[7] as usize, self.sent);
+            let mut response = wire::tunnel_header(c, 4, 0).to_vec();
+            response.extend(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest");
+            for chunk in ucd2::encode(7, 1, &response).chunks(11) {
+                self.tx.send(Msg::Rx(chunk.to_vec())).unwrap();
+            }
+            Ok(())
         }
-        fn http_ack(&mut self, _: u32, _: u64) -> std::io::Result<()> {
-            unreachable!()
+        fn http_ack(
+            &mut self,
+            _: &mut crate::framing::Framing,
+            _: u32,
+            _: u64,
+        ) -> std::io::Result<()> {
+            Ok(())
         }
-        fn http_close(&mut self, _: u32) -> std::io::Result<()> {
-            unreachable!()
+        fn http_close(&mut self, _: &mut crate::framing::Framing, _: u32) -> std::io::Result<()> {
+            Ok(())
         }
         fn busy(&self) -> bool {
             false
@@ -346,6 +415,24 @@ mod tests {
             assert_eq!(n, 1);
         }
         session.close().unwrap();
+    }
+
+    #[test]
+    fn listed_media_download() {
+        let mut s = open(Scenario::Media).unwrap();
+        let dir = std::env::temp_dir().join(format!("x6-download-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let dst = dir.join("local.insv");
+        for uri in ["/CONF", "/DCIM/../other", "/DCIM/file\r\n", "/DCIM/unknown"] {
+            assert!(s.download(uri, &dst).is_err());
+        }
+        let path = &s.media().unwrap()[0];
+        assert_eq!(s.download(path, &dst).unwrap(), 4);
+        assert_eq!(std::fs::read(&dst).unwrap(), b"test");
+        assert!(s.download(path, &dst).is_err());
+        s.close().unwrap();
+        std::fs::remove_file(dst).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     fn open(scenario: Scenario) -> Result<Session> {

@@ -129,7 +129,7 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_open(&mut self, c: u32, q: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::framing::Framing, c: u32, q: &[u8]) -> io::Result<()> {
         self.hang.send()?;
         let q = String::from_utf8_lossy(q);
         let uri = q.split(' ').nth(1).unwrap_or("").to_owned();
@@ -182,11 +182,11 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_ack(&mut self, _: u32, _: u64) -> io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::framing::Framing, _: u32, _: u64) -> io::Result<()> {
         self.hang.send()
     }
 
-    fn http_close(&mut self, c: u32) -> io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::framing::Framing, c: u32) -> io::Result<()> {
         if let Some(i) = self.open.iter().position(|o| o.0 == c) {
             self.open.swap_remove(i).1.store(true, Relaxed);
         }
@@ -216,15 +216,15 @@ impl Link for Mute {
         Ok(())
     }
 
-    fn http_open(&mut self, _: u32, _: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::framing::Framing, _: u32, _: &[u8]) -> io::Result<()> {
         Ok(())
     }
 
-    fn http_ack(&mut self, _: u32, _: u64) -> io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::framing::Framing, _: u32, _: u64) -> io::Result<()> {
         Ok(())
     }
 
-    fn http_close(&mut self, _: u32) -> io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::framing::Framing, _: u32) -> io::Result<()> {
         Ok(())
     }
 

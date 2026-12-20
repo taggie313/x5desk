@@ -1,7 +1,6 @@
 //! The I/O thread's packet framing, the one place where it differs by camera. The X5's packets follow a sync marker,
 //! and a message is split into fragments. UCD2 envelopes (the X6 over USB) have no sync marker, carry a CRC and one
-//! host counter for every packet that skips 0, and hold a message whole. The USB link's tunnel packets
-//! (`Link::http_*`) are still the X5's alone: an X6 download needs them here too.
+//! host counter for every packet that skips 0, and hold a message whole.
 
 use crate::{
     Error, Result, ucd2,
@@ -63,6 +62,19 @@ impl Framing {
             None => {
                 rx.drain(..rx.len().saturating_sub(keep));
                 Ok(false)
+            }
+        }
+    }
+
+    /// Tunnel control, requests and heartbeats share the host sequence even at rollover.
+    pub(crate) fn tunnel(&mut self, out: &mut Vec<u8>, c: u32, flags: u16, win: u64, data: &[u8]) {
+        out.clear();
+        match self {
+            Self::X5 => wire::tunnel(out, c, flags, win, data),
+            Self::Ucd2(seq) => {
+                out.extend(wire::tunnel_header(c, flags, win));
+                out.extend_from_slice(data);
+                *out = envelope(seq, ucd2::TUNNEL, out);
             }
         }
     }
@@ -190,4 +202,21 @@ mod tests {
         ));
         assert_eq!([sent[2][7], hb[0][7], hb[1][7]], [255, 1, 2]);
     }
+}
+
+#[test]
+fn tunnel_rollover_and_split_response() {
+    let mut f = Framing::Ucd2(254);
+    let mut packet = vec![];
+    f.tunnel(&mut packet, 123, 0x2d, 1024, &[42; 491]);
+    assert_eq!(packet[7], 255);
+    for n in 0..packet.len() {
+        assert!(f.next(&packet[..n]).unwrap().is_none());
+    }
+    assert!(
+        matches!(f.next(&packet),Ok(Some((wire::Pkt::Tunnel{c:123,flags:0x2d,data},n))) if data==[42;491] && n==packet.len())
+    );
+    f.tunnel(&mut packet, 123, 2, 1024, &[]);
+    assert_eq!(packet[7], 1);
+    assert!(f.next(&ucd2::encode(7, 1, &[0; 13])).is_err());
 }

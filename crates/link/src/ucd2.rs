@@ -37,8 +37,9 @@ pub(super) fn next_host_seq(previous: u8) -> u8 {
 
 /// Every envelope's start: the magic, version 1 and the header's length, 12 (no options).
 pub(super) const HEAD: &[u8] = b"UCD2\x01\x0c";
-/// Envelope kinds: a stream, a message in the 9-byte header of `wire`'s, and a heartbeat.
+/// Envelope kinds: a tunnel, a stream, a message in the 9-byte header of `wire`'s, and a heartbeat.
 pub(super) const MESSAGE: u8 = 4;
+pub(super) const TUNNEL: u8 = 7;
 const STREAM: u8 = 1;
 pub(super) const HEARTBEAT: u8 = 5;
 
@@ -113,7 +114,9 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Err(());
     }
     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
-    if len > 2 * 1024 * 1024 {
+    // A tunnel response can span several USB reads. Keep the smaller limit for other packets.
+    let limit = if b[6] == TUNNEL { 16 } else { 2 };
+    if len > limit * 1024 * 1024 {
         return Err(());
     }
     let n = len + 16;
@@ -121,6 +124,12 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Ok(None);
     }
     let pkt = match decode(&b[..n]).map_err(|_| ())? {
+        Packet::Other(TUNNEL) if len >= 14 => Pkt::Tunnel {
+            c: u32::from_le_bytes(b[12..16].try_into().unwrap()),
+            flags: u16::from_le_bytes(b[16..18].try_into().unwrap()),
+            data: &b[26..12 + len],
+        },
+        Packet::Other(TUNNEL) => return Err(()),
         Packet::Other(STREAM) if len >= 9 => Pkt::Stream {
             kind: b[12],
             ts: u64::from_le_bytes(b[13..21].try_into().unwrap()),
@@ -250,4 +259,17 @@ fn x6_stream_boundaries() {
     frame[12] ^= 1;
     assert!(next(&frame).is_err());
     assert!(next(&encode(STREAM, 1, &[0; 8])).is_err());
+}
+
+#[test]
+fn tunnel_size_limit() {
+    let mut header = encode(TUNNEL, 1, &[]);
+    header.truncate(12);
+    header[8..].copy_from_slice(&0x297791u32.to_le_bytes());
+    assert_eq!(next(&header), Ok(None));
+    header[6] = STREAM;
+    assert!(next(&header).is_err());
+    header[6] = TUNNEL;
+    header[8..].copy_from_slice(&0x01000001u32.to_le_bytes());
+    assert!(next(&header).is_err());
 }

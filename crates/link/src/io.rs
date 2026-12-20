@@ -427,7 +427,7 @@ impl<L: Link> Io<L> {
         let x = &mut xs[xi];
         let mut gone = false;
         x.cs[i].got += d.len() as u64;
-        l.http_ack(c, x.cs[i].got)?;
+        l.http_ack(&mut self.fr, c, x.cs[i].got)?;
         if !d.is_empty() {
             match x.data(i, d) {
                 Ok(true) => {
@@ -443,7 +443,7 @@ impl<L: Link> Io<L> {
             gone = true;
         }
         if gone {
-            l.http_close(c)?;
+            l.http_close(&mut self.fr, c)?;
         }
         if x.lost > 3 {
             return Ok(self.fail(xi, Error::Http("connection closed early".into())));
@@ -457,7 +457,9 @@ impl<L: Link> Io<L> {
         let x = &mut xs[xi];
         if !l.busy() {
             let host = l.host().to_owned();
-            if let Err(e) = x.fill(nc, &host, &mut |c, q| l.http_open(c, q).map(|_| l.busy())) {
+            if let Err(e) = x.fill(nc, &host, &mut |c, q| {
+                l.http_open(&mut self.fr, c, q).map(|_| l.busy())
+            }) {
                 return Ok(self.fail(xi, e.into()));
             }
         }
@@ -473,7 +475,7 @@ impl<L: Link> Io<L> {
         let mut x = self.xs.swap_remove(xi);
         for k in &x.cs {
             // one close that failed is the transport gone or stalled: the others would wait as long
-            self.dead = self.dead || self.l.http_close(k.c).is_err();
+            self.dead = self.dead || self.l.http_close(&mut self.fr, k.c).is_err();
         }
         if matches!(e, Error::Changed) {
             x.discard()

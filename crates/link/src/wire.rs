@@ -37,11 +37,15 @@ pub fn message_header(code: u16, id: u32, end: bool) -> [u8; 9] {
 
 /// Socket tunnel packet (type 7).
 pub fn tunnel(v: &mut Vec<u8>, c: u32, flags: u16, win: u64, data: &[u8]) {
+    put(v, 7, &tunnel_header(c, flags, win), data)
+}
+
+pub fn tunnel_header(c: u32, flags: u16, win: u64) -> [u8; 14] {
     let mut h = [0; 14];
     h[..4].copy_from_slice(&c.to_le_bytes());
     h[4..6].copy_from_slice(&flags.to_le_bytes());
     h[6..].copy_from_slice(&win.to_le_bytes());
-    put(v, 7, &h, data)
+    h
 }
 
 #[derive(Debug, PartialEq)]
