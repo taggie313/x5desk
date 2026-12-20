@@ -204,16 +204,7 @@ impl Device {
     /// Exercise the normal link worker, including framing, sync and transaction matching.
     pub fn open(self) -> Opening {
         let x6 = self.model == Model::X6;
-        let mut opening = start(
-            move |tx, _| {
-                Ok(Peer {
-                    tx,
-                    device: self,
-                    seq: 0,
-                })
-            },
-            None,
-        );
+        let mut opening = start(move |tx, _| Ok(Peer { tx, device: self }), None);
         if let Some((c, _)) = &mut opening.c {
             if x6 {
                 c.1 = Transport::X6Usb;
@@ -242,36 +233,27 @@ fn copy_keys(keys: &[i32], p: &Params, v: &mut Params) -> Result<(), u16> {
 struct Peer {
     tx: Sender<Msg>,
     device: Device,
-    seq: u8,
 }
 impl Link for Peer {
     fn ucd2(&self) -> bool {
         self.device.model == Model::X6
     }
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
-        let framed;
-        let data = if self.ucd2() {
-            self.seq = ucd2::next_host_seq(self.seq);
-            framed = wire::reframe(p, self.seq);
-            &framed[..]
-        } else {
-            p
-        };
         let r = self
             .device
-            .exchange(data)
+            .exchange(p)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         self.tx
             .send(Msg::Rx(r))
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
-    fn http_open(&mut self, _: u32, _: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::io::Framing, _: u32, _: &[u8]) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn http_ack(&mut self, _: u32, _: u64) -> io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn http_close(&mut self, _: u32) -> io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> io::Result<()> {
         Ok(())
     }
     fn busy(&self) -> bool {

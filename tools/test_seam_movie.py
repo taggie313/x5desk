@@ -38,3 +38,11 @@ class Movie(unittest.TestCase):
         grid[:,900,450,2] = 0
         with self.assertRaises(ValueError):
             geometry(grid)
+
+    def test_guard_ramp(self):
+        from seam_movie import center_guard
+        guard = center_guard(81)
+        np.testing.assert_array_equal(guard,guard[::-1])
+        np.testing.assert_array_equal(guard[39:42],0)
+        self.assertTrue(np.all(np.diff(guard[40:])>=0))
+        np.testing.assert_array_equal(guard[47:],1)

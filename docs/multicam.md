@@ -172,3 +172,19 @@ to warp one overlap strip, caps shifts at 1.2° and leaves weak regions alone.
 It measures detail residual on the same frames used to estimate shifts.
 This is an exploratory score, not independent validation. The production
 stitch is unchanged. Check motion, temporal stability and the nadir separately.
+
+### Validate before using a drift estimate
+
+Run `python3 tools/validate_sync.py a.mp4 b.mp4 --lags 0 350 --edit aligned.json`
+with files in render order and approximate lags in milliseconds. Use at least
+28 shared seconds, preferably a minute with distinct common sounds throughout.
+The fit uses nine two-second reference windows. Eight one-second reference
+windows in the gaps check residuals. At least five matches must span half
+the overlap and none may miss by more than 2 ms. The optional new edit
+starts on camera one. Existing edits are never overwritten.
+
+A 69-second controlled audio pair returned 350.036 ms and +208.10 ppm.
+The eight validation windows dropped from 8.23 ms RMS with the fitted
+intercept alone to 0.044 ms RMS with rate correction (0.125 ms worst).
+This checks the estimator. The short real camera pairs lacked reliable
+shared audio, so no universal X5/X6 clock correction follows from it.

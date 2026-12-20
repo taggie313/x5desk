@@ -353,7 +353,7 @@ fn x6(i: &Info) -> bool {
 pub fn status(i: &Info) -> String {
     if x6(i) {
         if i.plug == Some(Plug::X6App) {
-            return t("Connect for live preview, capture and USB imports in the Library.").into();
+            return t("X6 in Android App mode. Connect for live preview, capture and USB imports in the Library.").into();
         }
         let mut volumes = i
             .disk
@@ -978,9 +978,7 @@ impl Cam {
                 _ => t("asking the camera…").into(),
             },
             (_, _, Some(Plug::App)) => tr!("on USB in app mode · {auto}", auto),
-            (_, _, Some(Plug::X6App)) => {
-                t("on USB in app mode · import requires U-disk mode").into()
-            }
+            (_, _, Some(Plug::X6App)) => t("X6 on USB in Android App mode").into(),
             _ if x6(i) || i.plug == Some(Plug::Disk) => t("on USB in U-disk mode").into(),
             (_, _, Some(Plug::Other)) => t("on USB in another mode").into(),
             _ => tr!("not on USB · {auto}", auto),
@@ -1203,7 +1201,7 @@ impl Cam {
             (Conn::Connecting, Some(Plug::X6App)) => "Connecting to the X6…",
             (Conn::Connecting, _) => "Connecting to the X5…",
             (_, Some(Plug::App)) => "X5 found on USB",
-            (_, Some(Plug::X6App)) => "X6 found on USB",
+            (_, Some(Plug::X6App)) => "X6 found in Android App mode",
             _ if x6(i) => "X6 in U-disk mode",
             (_, Some(Plug::Disk)) => "Camera in U-disk mode",
             (_, Some(Plug::Other)) => "Camera in another USB mode",

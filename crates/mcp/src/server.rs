@@ -712,9 +712,7 @@ fn plug(p: Option<Plug>) -> Value {
         None => Value::Null,
         Some(Plug::None) => "none".into(),
         Some(Plug::X6Disk) => "X6 U-disk mode".into(),
-        Some(Plug::X6App) => {
-            "X6 app mode (preview and recording in Camera, use U-disk mode for import)".into()
-        }
+        Some(Plug::X6App) => "X6 Android App mode (USB)".into(),
         Some(Plug::Disk) => "U-disk mode".into(),
         Some(Plug::Other) => "another USB mode (not Android App)".into(),
         Some(Plug::App) => "app mode".into(),
@@ -1994,6 +1992,13 @@ impl ServerHandler for Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usb_app_modes() {
+        assert_eq!(plug(Some(Plug::App)), "app mode");
+        assert_eq!(plug(Some(Plug::X6App)), "X6 Android App mode (USB)");
+        assert_eq!(plug(Some(Plug::X6Disk)), "X6 U-disk mode");
+    }
 
     /// A call's wait: its default, clamped to 0..=50 s whatever is asked (a 240 s job_wait timed out in Claude Code).
     #[test]

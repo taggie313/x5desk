@@ -75,7 +75,14 @@ def detail_gain(luma,prior,gain,fps):
     return np.minimum(target,gain+(target-gain)*(1-np.exp(-1/(fps*.15))))
 
 
-def run(path,out,control,starts,seconds,motion_gate=False):
+def center_guard(width):
+    """Relax the centre gradient. Ease in detail away from the join."""
+    distance = abs(np.arange(width, dtype='f') - (width-1)/2)
+    x = np.clip((distance-1)/6,0,1)
+    return x*x*(3-2*x)
+
+
+def run(path,out,control,starts,seconds,motion_gate=False,protect_center=False,protect_sides=False):
     out.mkdir(mode=0o700)
     binary = Path(__file__).resolve().parents[1]/'target/debug/examples/seam_maps'
     (_,guard,w,_,_),maps = BENCH['maps'](binary,path,control)
@@ -104,6 +111,13 @@ def run(path,out,control,starts,seconds,motion_gate=False):
     change = (narrow[:,band]-base)[:,:,None]
     strip = np.arange(-40,41,dtype='f')[None,:]
     taper = np.clip((40-abs(strip))/25,0,1)
+    candidate = base
+    if protect_center or protect_sides:
+        guard = center_guard(change.shape[1])[None,:]
+        change *= guard[:,:,None]
+        both = (grid[:, :, band, 2]>.999).all(axis=0)
+        candidate = base + (.5-base)*(1-guard)*(1 if protect_sides else bottom[:,band])*both
+        taper = taper*(1-bottom[:,band])
     zones = {'side':(bottom[:,band]==0)&(abs(strip)<=15),
              'bottom':(bottom[:,band]==1)&(abs(strip)<=30)}
     commands = ['ffmpeg','-nostdin','-v','error','-xerror','-n']
@@ -152,7 +166,7 @@ def run(path,out,control,starts,seconds,motion_gate=False):
                         gain = detail_gain(luma,prior_luma,gain,fps) if motion_gate else np.ones_like(luma)
                         prior_luma = luma
                         def blend(r,detail):
-                            result = r+(left-r)*base[:,:,None]
+                            result = r+(left-r)*(candidate if detail else base)[:,:,None]
                             if detail:
                                 diff = left-r
                                 result += gain[:,:,None]*change*(diff-cv2.GaussianBlur(diff,(0,0),2))
@@ -214,6 +228,8 @@ if __name__=='__main__':
     parser.add_argument('--seconds',type=float,default=1)
     parser.add_argument('--x5-control',action='store_true')
     parser.add_argument('--motion-gate',action='store_true')
+    parser.add_argument('--protect-center',action='store_true')
+    parser.add_argument('--protect-sides',action='store_true')
     args = parser.parse_args()
     cv2.setNumThreads(2)
-    run(args.path,args.out,args.x5_control,args.start,args.seconds,args.motion_gate)
+    run(args.path,args.out,args.x5_control,args.start,args.seconds,args.motion_gate,args.protect_center,args.protect_sides)

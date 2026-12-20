@@ -10,6 +10,8 @@
 //! `export::agent::Check`) is passed over for the next (`video::Gpu::first`). The window remembers an adapter whose
 //! device it lost beside the settings file (`gpu::Lost`): a start without `--gpu` that would take it comes up on
 //! another adapter and asks (`settings::Settings::alert`); a GPU check that failed is said there too.
+//! `x5desk --x6-status [--watch]` reads an Insta360 X6's status over USB and prints it as JSON lines, before any
+//! window, GPU or test hook (`x6_status.rs`).
 //!
 //! Test hooks: `X5DESK_SHOT=<file.png>` (with `X5DESK_SHOT_AFTER=<s>`, default 1) saves a screenshot once that time has
 //! passed and the player has nothing pending, then exits. `X5DESK_TEST=<tokens>` (comma separated) sets up the first
@@ -327,6 +329,7 @@ mod theme;
 mod unsaved;
 mod viewer;
 mod webcam;
+mod x6_status;
 
 // the camera code without its UI (`cam`): the screens use these as modules of the app's own
 use cam::dirs::mine;
@@ -3549,6 +3552,9 @@ fn gpu_flag(a: &mut Vec<OsString>) -> Result<Option<String>, String> {
 
 fn main() -> eframe::Result {
     let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--x6-status") {
+        std::process::exit(x6_status::run(&args[1..]));
+    }
     // the window's and the MCP server's: every `video::Gpu` of the process, the MCP's `gpu-check` child's too
     let flag = match gpu_flag(&mut args) {
         Ok(Some(w)) if w == "list" => {

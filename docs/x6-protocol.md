@@ -23,6 +23,12 @@ Compared with the X5:
 
 ## Bulk framing: `UCD2`
 
+As of 2026-12-20, `link::io::framing` selects framing at session open. The same host counter covers
+heartbeats, requests, fragments and USB tunnel traffic. The read-only `--x6-status --watch` client checks
+identity and requires a capture status. A protocol desync restarts discovery. A missing field or wrong
+identity ends watch mode. The desktop session and this diagnostic must take turns using the camera.
+
+
 The X5's version-1 framing (`syNceNdinS` sync) gets no session. The X6 frames everything as:
 
 ```

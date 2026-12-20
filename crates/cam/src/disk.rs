@@ -351,7 +351,7 @@ fn meta(p: &Path) -> Option<pb::Metadata> {
     let m = Trailer::open(p).map(|t| t.meta).unwrap_or_default();
     Some(pb::Metadata {
         camera_type: m.camera,
-        guard_code: m.guard_code,
+        guard_code: m.guard_code.and_then(|code| u32::try_from(code).ok()),
         created: m.created,
         ms: m.duration_ms,
         dims: (m.dimension[0] > 0).then(|| pb::metadata::Pair {

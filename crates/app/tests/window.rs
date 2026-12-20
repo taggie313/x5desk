@@ -7755,10 +7755,10 @@ mod unix {
         {
             let t = Tmp::new("cardmount");
             let card = t.t.join("card");
-            std::fs::create_dir_all(card.join("DCIM/Camera01")).unwrap();
-            // Only a card with media opens automatically. Exercise that path before checking the note.
-            let clip = card.join("DCIM/Camera01/VID_20260116_152935_00_603.insv");
-            export::synth::insv(&clip, 72, 256).unwrap();
+            let cam = card.join("DCIM/Camera01");
+            std::fs::create_dir_all(&cam).unwrap();
+            // a recording: the album opens no empty card by itself (`cam::disk`'s `auto_show`)
+            std::fs::write(cam.join("VID_20260116_152935_00_603.insv"), b"x").unwrap();
             let close = t.t.join("close");
             let test = format!(
                 "lib=album,mount={},close={}",

@@ -105,6 +105,8 @@ pub enum Error {
     Cancelled,
     /// The camera's file changed since the partial download; the partial file was removed.
     Changed,
+    /// The camera answered, but not with what the request needs (another model, a missing field).
+    Unexpected(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -126,6 +128,7 @@ impl fmt::Display for Error {
             Error::Unauthorized(s) => write!(f, "not authorized ({s})"),
             Error::Cancelled => f.write_str("cancelled"),
             Error::Changed => f.write_str("file changed on the camera"),
+            Error::Unexpected(s) => write!(f, "unexpected answer: {s}"),
         }
     }
 }
@@ -376,15 +379,22 @@ pub(crate) enum Msg {
 /// A byte transport carrying the packet stream plus HTTP connections to the camera's server. Readers feed `Msg::Rx`
 /// / `Msg::Http` / `Msg::Gone` into the session's channel.
 pub(crate) trait Link: Send + 'static {
+    /// Whether the stream is framed in UCD2 envelopes (the X6 over USB) instead of the X5's packets.
     fn ucd2(&self) -> bool {
         false
     }
     /// One whole packet.
     fn send(&mut self, p: &[u8]) -> std::io::Result<()>;
-    fn http_open(&mut self, c: u32, req: &[u8]) -> std::io::Result<()>;
+    fn http_open(
+        &mut self,
+        framing: &mut crate::io::Framing,
+        c: u32,
+        req: &[u8],
+    ) -> std::io::Result<()>;
     /// Something arrived on connection `c`; `n` bytes consumed so far.
-    fn http_ack(&mut self, c: u32, n: u64) -> std::io::Result<()>;
-    fn http_close(&mut self, c: u32) -> std::io::Result<()>;
+    fn http_ack(&mut self, framing: &mut crate::io::Framing, c: u32, n: u64)
+    -> std::io::Result<()>;
+    fn http_close(&mut self, framing: &mut crate::io::Framing, c: u32) -> std::io::Result<()>;
     /// No new HTTP connection may open now.
     fn busy(&self) -> bool;
     /// `Host` header value for HTTP requests.
