@@ -1,6 +1,8 @@
 # Camera USB API • implementation guide
 
-Scope as of 2026-12-14. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. See [X4 USB](x4-usb.md) for Windows v1.9.21 configuration 46. Phone transports remain unverified here. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
+For the model-by-model results and limits, see the [X-series evidence matrix](x-series-evidence.md).
+
+Original API scope as of 2026-12-14. X5Desk USB on Mac, X6 v1.4.165 configuration 37 and the X5 transport. See x5-11421.md for X5 differences and x6-protocol.md for the hardware evidence. See [X4 USB](x4-usb.md) for Windows v1.9.21 configuration 46. Phone transports remain unverified here. The offline index covers methods implemented in link, including some the X6 client excludes. A declared field alone proves no device support.
 
 ## Offline checks
 
