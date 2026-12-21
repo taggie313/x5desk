@@ -191,8 +191,8 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Err(());
     }
     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
-    // A tunnel response can span several USB reads. Keep the smaller limit for other packets.
-    let limit = if b[6] == TUNNEL { 16 } else { 2 };
+    // Both HTTP responses and raw trailer replies can span multiple USB reads.
+    let limit = if matches!(b[6], TUNNEL | MESSAGE) { 16 } else { 2 };
     if len > limit * 1024 * 1024 {
         return Err(());
     }
@@ -339,10 +339,12 @@ fn x6_stream_boundaries() {
 }
 
 #[test]
-fn tunnel_size_limit() {
+fn tunnel_and_message_size_limits() {
     let mut header = encode(TUNNEL, 1, &[]);
     header.truncate(12);
     header[8..].copy_from_slice(&0x297791u32.to_le_bytes());
+    assert_eq!(next(&header), Ok(None));
+    header[6] = MESSAGE;
     assert_eq!(next(&header), Ok(None));
     header[6] = STREAM;
     assert!(next(&header).is_err());
