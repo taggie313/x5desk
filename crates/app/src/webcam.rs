@@ -771,6 +771,7 @@ pub static CAM: Mutex<()> = Mutex::new(());
 pub(crate) mod tests {
     use super::*;
     use crate::live::Source;
+    use child::Only;
     use std::ops::Range;
 
     /// `n` frames of ffmpeg's test picture at `w` × `h` as a raw MJPEG capture in `d` (ffmpeg CLI, test tool); None
@@ -778,6 +779,7 @@ pub(crate) mod tests {
     pub(crate) fn synth(d: &std::path::Path, w: u32, h: u32, n: u32) -> Option<PathBuf> {
         let f = d.join(format!("{w}x{h}.mjpg"));
         let made = std::process::Command::new("ffmpeg")
+            .stdio_only()
             .args(["-v", "error", "-f", "lavfi", "-i"])
             .arg(format!("testsrc2=size={w}x{h}:rate=30"))
             .args(["-frames:v", &n.to_string(), "-c:v", "mjpeg", "-f", "mjpeg"])
