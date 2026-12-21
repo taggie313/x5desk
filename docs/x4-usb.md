@@ -429,3 +429,65 @@ packets in two 10 s windows). Maximum arrival gaps including startup were
 486, 165 and 175 ms. No video timestamp went backwards within a run.
 Each stop left capture idle and the same 112 video paths in memory.
 These were packet checks without recording, saving or decoding the stream.
+
+## X4 Wi-Fi recording with live preview (2026-12-20)
+
+Windows 11, X4 v1.9.21, same paired BLE client and TCP handoff as above.
+Three short standard 360° recordings on one camera. Read back both mode
+banks and lens before recording. Restore Single Photo only after idle.
+
+- Preview first, then record and stop with preview running. The first
+  recording returned 100 stream-32 packets in 4.3 s. A repeat using the
+  phone's identity query before both writes returned 78 in 3.5 s. The
+  largest gaps were 959 and 961 ms near start. After stop the stream
+  continued without a restart. No backwards timestamps within windows.
+- Record first, then start and stop preview. Received 94 packets in 3.1 s.
+  Method 15 still reported state 1 at elapsed 3 s after preview stopped.
+  Method 5 then stopped the recording. Keep the two stop actions separate.
+- Video inventory grew 112 → 114 → 116 → 118. Each prior set was retained.
+  The first check expected one path and failed. The next two compared the
+  difference directly. Each added a VID slot 00 INSV matching the stop URI
+  and an LRV slot 01 proxy. Count logical shots separately from paths.
+  The originals were left on the card and were not decoded.
+- Separately, closed TCP without method 2 during an idle photo preview.
+  A fresh BLE and Wi-Fi handoff found idle, 114 paths and zero unsolicited
+  video packets before requesting preview. A new preview returned 67
+  packets in 2.3 s and stopped cleanly. Disconnect during recording remains
+  untested.
+
+### Wireless album
+
+Method 13 with media 2, offsets 0 through 160 and limit 20 listed 162
+distinct video and photo paths. Method 11 with URI field 1, kind 2 and
+field 3 containing hex 12 00 returned status 200, payload type **1**
+(binary) at V1 byte 9. A parser requiring type 2 for every reply rejects
+these. Accept binary for the outstanding thumbnail sequence only. Validate
+the 40-byte header and exact NV12 length before rendering.
+
+| Extension | Width × height | Payload bytes |
+|---|---:|---:|
+| INSV | 1280 × 640 | 1228840 |
+| INSP | 1024 × 576 | 884776 |
+| JPG | 576 × 1024 | 884776 |
+| LRV | 768 × 576 | 663592 |
+
+One sample per extension, checked in RAM on the Windows host. Dimensions
+can vary. The 118 video paths were unchanged across the read.
+
+### Standalone BLE recording
+
+A fourth short recording used the authorized BLE connection alone for
+mode selection, start, six status reads, stop and mode restoration.
+Elapsed seconds were 0, 0, 1, 2, 3, 3 in state 1. Stop returned an INSV.
+Only then did Windows join camera Wi-Fi. The 120-path video inventory
+contained the returned filename and the X4 was idle in Single Photo.
+This is bench evidence for future Bluetooth-only controls.
+
+### Wi-Fi settings readback
+
+On standard 360° Video (rate 167), method 10 profile 7 read keys
+7, 39, 21, 31 and 18. Method 9 set EV +0.3 (key 7, zigzag 6) and
+5000 K (39) independently. Both read back immediately. Each restore
+used its key and an empty parameter message. The profile payload after
+each restore and separate ISO ceiling (24) at the end matched baseline
+byte for byte. Returned to idle Single Photo, Windows Wi-Fi off.
