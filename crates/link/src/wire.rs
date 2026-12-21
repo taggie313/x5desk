@@ -222,56 +222,6 @@ mod tests {
 }
 
 #[test]
-fn x6_stream_boundaries() {
-    use crate::ucd2::encode;
-    let hb = encode(5, 255, &[]);
-    let mut payload = message_header(200, 42, true).to_vec();
-    payload.extend([8, 3]);
-    let msg = encode(4, 0, &payload);
-    for n in 0..msg.len() {
-        assert_eq!(crate::ucd2::next(&msg[..n]), Ok(None));
-    }
-    let mut stream = [hb.as_slice(), &msg].concat();
-    let (pkt, n) = crate::ucd2::next(&stream).unwrap().unwrap();
-    assert_eq!((pkt, n), (Pkt::Other, hb.len()));
-    assert_eq!(
-        crate::ucd2::next(&stream[n..]),
-        Ok(Some((
-            Pkt::Msg {
-                code: 200,
-                note: false,
-                id: 42,
-                end: true,
-                body: &[8, 3],
-            },
-            msg.len()
-        )))
-    );
-    stream[n + 15] ^= 1;
-    assert!(crate::ucd2::next(&stream[n..]).is_err());
-    stream[n + 8..n + 12].fill(255);
-    assert!(crate::ucd2::next(&stream[n..n + 12]).is_err());
-}
-
-#[test]
-fn x6_video_packet() {
-    let prefix = [0x20, 0x89, 0x1a, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 1];
-    let b = crate::ucd2::encode(1, 13, &prefix);
-    assert_eq!(
-        crate::ucd2::next(&b),
-        Ok(Some((
-            Pkt::Stream {
-                kind: crate::stream::VIDEO,
-                ts: 0xc1a89,
-                data: &prefix[9..],
-            },
-            b.len()
-        )))
-    );
-    assert!(crate::ucd2::next(&crate::ucd2::encode(1, 14, &prefix[..8])).is_err());
-}
-
-#[test]
 fn x6_tunnel_and_raw_records() {
     // 7 + 14 + 491 = 512, so the v1 packet has one pad byte.
     let mut v = vec![];

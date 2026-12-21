@@ -86,10 +86,10 @@ pub fn decode(b: &[u8]) -> Result<Packet<'_>, &'static str> {
     let p = &b[12..b.len() - 4];
     let seq = b[7];
     match b[6] {
-        5 if p.is_empty() => Ok(Packet::Heartbeat(seq)),
-        4 if p.len() < 9 => Err("short message"),
+        HEARTBEAT if p.is_empty() => Ok(Packet::Heartbeat(seq)),
+        MESSAGE if p.len() < 9 => Err("short message"),
         // Raw trailer records (1) and protobuf replies (2) share the message header.
-        4 if matches!(p[2], 1 | 2) => {
+        MESSAGE if matches!(p[2], 1 | 2) => {
             // Same 9-byte message header as link::wire, inside a different envelope.
             let flags = u32::from_le_bytes(p[3..7].try_into().unwrap());
             Ok(Packet::Message {
@@ -191,7 +191,9 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
         return Err(());
     }
     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
-    if len > 16 * 1024 * 1024 {
+    // A tunnel response can span several USB reads. Keep the smaller limit for other packets.
+    let limit = if b[6] == TUNNEL { 16 } else { 2 };
+    if len > limit * 1024 * 1024 {
         return Err(());
     }
     let n = len + 16;
@@ -313,7 +315,7 @@ mod tests {
 
 #[test]
 fn x6_stream_boundaries() {
-    let mut payload = vec![0x20];
+    let mut payload = vec![crate::stream::VIDEO];
     payload.extend(0x123456789abcdef0u64.to_le_bytes());
     payload.extend([1, 2, 3]);
     let mut frame = encode(STREAM, 7, &payload);
@@ -324,7 +326,7 @@ fn x6_stream_boundaries() {
         next(&frame),
         Ok(Some((
             Pkt::Stream {
-                kind: 0x20,
+                kind: crate::stream::VIDEO,
                 ts: 0x123456789abcdef0,
                 data: &[1, 2, 3]
             },
@@ -334,4 +336,17 @@ fn x6_stream_boundaries() {
     frame[12] ^= 1;
     assert!(next(&frame).is_err());
     assert!(next(&encode(STREAM, 1, &[0; 8])).is_err());
+}
+
+#[test]
+fn tunnel_size_limit() {
+    let mut header = encode(TUNNEL, 1, &[]);
+    header.truncate(12);
+    header[8..].copy_from_slice(&0x297791u32.to_le_bytes());
+    assert_eq!(next(&header), Ok(None));
+    header[6] = STREAM;
+    assert!(next(&header).is_err());
+    header[6] = TUNNEL;
+    header[8..].copy_from_slice(&0x01000001u32.to_le_bytes());
+    assert!(next(&header).is_err());
 }
