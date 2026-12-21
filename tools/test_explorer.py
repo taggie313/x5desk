@@ -47,6 +47,14 @@ class Explorer(unittest.TestCase):
         $('model').value='X5';show();check(!$('list').textContent.includes('Wake beacon'));
         check($('detail').textContent.includes('standby duration'));
         check($('revision').textContent===data.version);
+        tab=6;$('model').value='X6';$('search').value='0x27';show();
+        check($('list').textContent.includes('UCD2 control'));
+        check(!$('list').textContent.includes('Single remote take'));
+        $('search').value='v1.4.165';selected='x6-wifi';show();
+        check($('detail').textContent.includes('refused on hardware'));
+        check($('detail').querySelector('a[href="#0/AUTHORIZE"]'));
+        tab=0;selected='CAPTURE_STATUS';$('search').value='';show();
+        check($('detail').querySelector('a[href="#6/x6-wifi"]'));
         document.body.dataset.result='passed';
         """
         with tempfile.TemporaryDirectory() as d:

@@ -1,4 +1,4 @@
-"""Build a private, standalone USB reference and check the simulator's wire transcripts."""
+"""Build a private, standalone transport reference and check the simulator's wire transcripts."""
 import argparse
 import json
 from pathlib import Path
@@ -93,6 +93,15 @@ def build(directory, binary):
     for ex in data["examples"].values():
         ex.pop("reply_hex", None)
     wireless = json.loads((TOOLS / "wireless-evidence.json").read_text())
+    flows = json.loads((TOOLS / "transport-workflows.json").read_text())
+    if len({flow["key"] for flow in flows}) != len(flows):
+        raise ValueError("duplicate workflow")
+    for flow in flows:
+        if not flow["models"] or not set(flow["models"]) <= MODELS.keys():
+            raise ValueError("unknown model")
+        if not flow["steps"] or not set(flow["steps"]) <= data["methods"].keys():
+            raise ValueError("unknown method")
+    data["flows"] = flows
     data.update(version=wireless["version"], wireless=wireless["entries"])
     data.update(models=MODELS, evidence=evidence(),
                 notes={model: (TOOLS.parent / "docs" / path).read_text() for model, path in GUIDES.items()})

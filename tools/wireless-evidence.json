@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.20",
+  "version": "2026.12.21",
   "entries": [
     {"models":["X4"],"name":"Bluetooth discovery and authorization","ids":[8,39,8209],"status":"Windows verified","detail":"Match the six-character suffix and BE80 service. Subscribe on BE82, write on BE81. Wait for the greeting and read model and serial before requesting access. Method 39 returned 1 before physical approval, then 0 on reconnect with the same client ID. Windows OS pairing was unnecessary. Do not infer persistence after power-off."},
     {"models":["X4"],"name":"Wi-Fi handoff","ids":[8,33,36,39],"status":"Windows verified","detail":"Require idle, read option 36, request the access point with 33, then read 36 again. Match the SSID suffix. Bind TCP to the camera network and connect to 192.168.42.1 port 6666. Recheck identity and authorization. Keep network credentials out of reports."},

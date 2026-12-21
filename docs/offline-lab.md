@@ -1,4 +1,4 @@
-# USB protocol lab
+# Camera protocol lab
 
 The explorer is a standalone local HTML file. Open explorer.html in a browser.
 Search by method name, decimal or hex method ID, field or example. The model
@@ -79,3 +79,15 @@ between 5 ms samples of the view. This is stereo monitoring, without an HRTF.
 
 Run `node tools/test_spatial.js` for offline checks. Optional arguments are
 an existing output folder for the three generated test WAVs and a Director path.
+
+## Transport workflows
+
+Choose Workflows and a camera, then search by firmware, transport, method
+name or number. For example, choose X6 and search 0x27 for authorization.
+Select a step to inspect its protobuf fields and examples. A method links
+back to the workflows that use it. The Methods tab shows X6 USB packet
+examples. Use the transport-specific framing in the workflow before using
+those payloads elsewhere. A sequence is documentation, never a live action.
+The firmware labels are reference builds. Each entry states what was
+verified, what failed and what remains experimental. The builder checks
+model and method names in tools/transport-workflows.json against the API.

@@ -32,7 +32,7 @@ pre{background:#f1f5f7;padding:12px;border-radius:6px}p{margin:6px 0 14px}detail
 const data=/*DATA*/;
 const $=id=>document.getElementById(id), safe=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 $('revision').textContent=data.version;
-const tabs=['Methods','Fields & enums','Notifications','Simulator','Bench notes','Wireless'];
+const tabs=['Methods','Fields & enums','Notifications','Simulator','Bench notes','Wireless','Workflows'];
 const methodList=Object.entries(data.methods).sort((a,b)=>a[1].id-b[1].id);
 const examples=name=>Object.entries(data.examples).filter(([,e])=>e.method===name);
 const link=type=>Object.hasOwn(data.schema,type)?'<a href="#1/'+encodeURIComponent(type)+'">'+safe(type)+'</a>':safe(type);
@@ -42,6 +42,16 @@ let tab=0,selected='';
 function entries(){
  const model=$('model').value, filter=$('type').value, models=data.models[model]?[model]:Object.keys(data.models);
  const cam=models[0];
+ const flows=data.flows.filter(f=>f.models.some(k=>models.includes(k)));
+ if(tab===6)return flows.map(f=>({
+   key:f.key,title:f.models.join('/')+' · '+f.transport+' · '+f.name,
+   text:[...f.models.map(k=>data.models[k]),f.status,f.example,f.limit,...f.steps].join(' '),
+   numbers:f.steps.map(n=>String(data.methods[n].id)),
+   body:()=>'<h2>'+safe(f.name)+'</h2><p>'+safe(f.transport)+' · '+safe(f.status)+'</p>'+
+     f.models.map(k=>'<a href="#4/'+k+'">'+k+' · '+safe(data.models[k])+'</a>').join(' / ')+
+     '<h3>Example sequence</h3>'+block(f.example)+'<p>'+safe(f.limit)+'</p><ol>'+
+     f.steps.map(n=>'<li><a href="#0/'+n+'">'+data.methods[n].id+' · '+safe(n)+'</a></li>').join('')+'</ol>'
+ }));
  if(tab===5)return data.wireless.filter(e=>e.models.some(k=>models.includes(k))).map(e=>({
    key:e.name.replaceAll(' ','-').replace(/[^a-zA-Z0-9-]/g,''),title:e.name,
    text:[...e.models,e.status,e.detail].join(' '),numbers:e.ids.map(String),
@@ -57,6 +67,7 @@ function entries(){
  return '<div class="row"><a href="#4/'+k+'">'+k+'</a><b>'+safe(label)+'</b><span>'+safe(note)+'</span></div>'}).join('');
  return '<h2>'+safe(name)+'</h2><code>'+m.id+' · 0x'+m.id.toString(16)+' · '+link(m.request)+' → '+link(m.response)+'</code><h3>X6 client · '+safe(m.scope)+'</h3><p>'+safe(m.check)+'</p><h3>USB hardware evidence</h3>'+evidence+
  '<p class="muted">Findings apply to tested profiles only. Unmarked means unknown. Select a model name for the original bench notes.</p>'+
+ flows.filter(f=>f.steps.includes(name)).map(f=>'<p><a href="#6/'+safe(f.key)+'">'+safe(f.transport+' · '+f.name)+'</a> · '+safe(f.status)+'</p>').join('')+
  '<h3>Request and response fields</h3>'+[m.request,m.response].map(t=>'<details><summary>'+link(t)+'</summary>'+fields(t)+'</details>').join('')+
  '<h3>X6 examples · '+ex.length+'</h3>'+ex.map(([n,e])=>'<details><summary>'+safe(n)+'</summary>'+block(e.text||'Empty request')+'<small>UCD2 request · hex</small>'+block(e.ucd2_hex)+'</details>').join('')}}]});
  if(tab===1)return Object.entries(data.schema).map(([name,s])=>({key:name,title:name,text:JSON.stringify(s),numbers:Object.keys(s),body:()=>'<h2>'+safe(name)+'</h2>'+fields(name)}));
