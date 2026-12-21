@@ -7,6 +7,7 @@
 //! can block on or poll. Notifications, live-preview packets and the loss of the link arrive on the [`Event`]
 //! receiver returned with the handle. The session closes when the last handle is dropped or on [`Camera::close`].
 
+mod framing;
 mod http;
 mod io;
 #[cfg(feature = "sim")]
@@ -379,22 +380,26 @@ pub(crate) enum Msg {
 /// A byte transport carrying the packet stream plus HTTP connections to the camera's server. Readers feed `Msg::Rx`
 /// / `Msg::Http` / `Msg::Gone` into the session's channel.
 pub(crate) trait Link: Send + 'static {
-    /// Whether the stream is framed in UCD2 envelopes (the X6 over USB) instead of the X5's packets.
-    fn ucd2(&self) -> bool {
-        false
+    /// How the stream is framed: the X5's packets, unless the link says otherwise (an X6 over USB: UCD2 envelopes).
+    fn framing(&self) -> framing::Framing {
+        framing::Framing::X5
     }
     /// One whole packet.
     fn send(&mut self, p: &[u8]) -> std::io::Result<()>;
     fn http_open(
         &mut self,
-        framing: &mut crate::io::Framing,
+        framing: &mut crate::framing::Framing,
         c: u32,
         req: &[u8],
     ) -> std::io::Result<()>;
     /// Something arrived on connection `c`; `n` bytes consumed so far.
-    fn http_ack(&mut self, framing: &mut crate::io::Framing, c: u32, n: u64)
-    -> std::io::Result<()>;
-    fn http_close(&mut self, framing: &mut crate::io::Framing, c: u32) -> std::io::Result<()>;
+    fn http_ack(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        n: u64,
+    ) -> std::io::Result<()>;
+    fn http_close(&mut self, framing: &mut crate::framing::Framing, c: u32) -> std::io::Result<()>;
     /// No new HTTP connection may open now.
     fn busy(&self) -> bool;
     /// `Host` header value for HTTP requests.

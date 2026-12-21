@@ -1164,7 +1164,7 @@ fn lapse_spacing_limits() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Link, Msg, code, start, ucd2, wire};
+    use crate::{Link, Msg, code, framing::Framing, start, ucd2, wire};
     use prost::Message;
     use std::sync::mpsc::Sender;
 
@@ -1186,8 +1186,8 @@ mod tests {
     }
 
     impl Link for Device {
-        fn ucd2(&self) -> bool {
-            true
+        fn framing(&self) -> Framing {
+            Framing::Ucd2(0)
         }
         fn send(&mut self, b: &[u8]) -> std::io::Result<()> {
             // Count independently of the sender, including interleaved heartbeats.
@@ -1283,16 +1283,21 @@ mod tests {
         }
         fn http_open(
             &mut self,
-            _: &mut crate::io::Framing,
+            _: &mut crate::framing::Framing,
             _: u32,
             _: &[u8],
         ) -> std::io::Result<()> {
             unreachable!()
         }
-        fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
+        fn http_ack(
+            &mut self,
+            _: &mut crate::framing::Framing,
+            _: u32,
+            _: u64,
+        ) -> std::io::Result<()> {
             unreachable!()
         }
-        fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> std::io::Result<()> {
+        fn http_close(&mut self, _: &mut crate::framing::Framing, _: u32) -> std::io::Result<()> {
             unreachable!()
         }
         fn busy(&self) -> bool {

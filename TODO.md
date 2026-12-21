@@ -1379,10 +1379,18 @@ format the SD card.
   supersedes #6) squash-merged 2026-12-20 as b546ea9, then on its review: 7cf4932 (a read returns why the session
   ended, between reads or during one; watch mode retries a desync; a wrong model and a missing capture status are
   `Error::Unexpected`, not `Desync`), de12cfe (tests in test modules, the USB plug notes restored), 6be846c (README,
-  main.rs doc). Simulated device only here; a run on an X6 asked of the contributor. Open: an X6 in app mode shows as
-  "Camera in another USB mode" in the window and "another USB mode (not Android App)" in MCP `status`, wrong for an
-  X6 (a `Plug` state of its own); before X6 preview or downloads, the UCD2 framing behind one seam in `link::io`
-  instead of `ucd2()` checks in five places. #9 (draft, guard projection) builds on #8's field 68 (lens guards, above).
+  main.rs doc). Simulated device only here; the contributor ran `--x6-status --watch` on an X6 (v1.4.165, macOS,
+  b08addd, 2026-12-20): unplugged while it polled, it printed `unknown (error 0xe00002ed)` (macOS's error for a read
+  pending at the unplug, which nusb doesn't name `Disconnected`; kept as an I/O error, the window still saying the
+  camera disconnected), then `no camera in USB app mode`, and resumed by itself 15.4 s after the first error; five
+  readings after it, a single read closing cleanly and `x6::tests::real_x6` passed. The camera was idle; corrupt
+  packets only offline. Done 2026-12-20: an X6 in app
+  mode is `Plug::X6` (36b5bcd), named as such in the window's bar, header and not-connected screen and in MCP
+  `status`, where it was "another USB mode", wrong for a camera in the mode the X5 needs; the I/O thread frames packets
+  through one seam, `link::framing::Framing` (2cc1631), instead of `ucd2()` checks in five places. Checked: link 31,
+  cam 81, mcp 326, the app's 308 unit tests (no samples) and 31 MCP tests on the Radeon, the Windows type check; not
+  the window test (no display), nothing on an X6. Open: the USB tunnel's packets (`Link::http_*`) are still the X5's,
+  so X6 downloads need them in the seam too. #9 (draft, guard projection) builds on #8's field 68 (lens guards, above).
 
 - [x] **360 mode switches on X5.** 2026-12-11, v1.13.21, /CONF 71. All four photo and eight video
   modes read back, returning to PureVideo after each. The desktop and MCP use `conf::SWITCHED`.
