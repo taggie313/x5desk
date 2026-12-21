@@ -606,12 +606,14 @@ mod tests {
     }
 
     #[test]
-    fn wireless_approval_precedes_session() {
+    fn wireless_approval_preview_and_http() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         for denied in [true, false] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
+            let web = TcpListener::bind("127.0.0.1:0").unwrap();
+            let http = web.local_addr().unwrap();
             let server = std::thread::spawn(move || {
                 let (mut sock, _) = listener.accept().unwrap();
                 sock.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
@@ -620,7 +622,7 @@ mod tests {
                     let mut b = vec![0; 12];
                     if let Err(e) = sock.read_exact(&mut b) {
                         assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof);
-                        assert_eq!(stage, if denied { 2 } else { 4 });
+                        assert_eq!(stage, if denied { 2 } else { 9 });
                         break;
                     }
                     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
@@ -656,7 +658,38 @@ mod tests {
                                     .encode(&mut p)
                                     .unwrap();
                                 }
-                                (3, code::CAPTURE_STATUS) if !denied => {}
+                                (3, code::READ_SETTINGS) => {
+                                    pb::ReadSettingsReply {
+                                        settings: Some(Default::default()),
+                                        ..Default::default()
+                                    }
+                                    .encode(&mut p)
+                                    .unwrap();
+                                }
+                                (4, code::CAPTURE_STATUS) => {
+                                    pb::CaptureStatusReply {
+                                        status: Some(Default::default()),
+                                    }
+                                    .encode(&mut p)
+                                    .unwrap();
+                                }
+                                (5, code::START_PREVIEW) => {
+                                    let mut packet = vec![0x20];
+                                    packet.extend(42u64.to_le_bytes());
+                                    packet.extend([0, 0, 1, 7]);
+                                    sock.write_all(&ucd2::encode(1, 3, &packet)).unwrap();
+                                }
+                                (6, code::STOP_PREVIEW) => {}
+                                (7, code::LIST_FILES) => {
+                                    pb::ListFilesReply {
+                                        total: 1,
+                                        uris: vec!["/DCIM/Camera01/test.insv".into()],
+                                        ..Default::default()
+                                    }
+                                    .encode(&mut p)
+                                    .unwrap();
+                                }
+                                (8, code::CAPTURE_STATUS) => {}
                                 _ => panic!("unexpected command {code}"),
                             }
                             stage += 1;
@@ -667,11 +700,44 @@ mod tests {
                     sock.write_all(&reply).unwrap();
                 }
             });
-            let session = Session::network(addr, addr, "fixture");
+            let session = Session::network(addr, http, "fixture");
             if denied {
                 assert!(matches!(session, Err(Error::Unauthorized(2))));
             } else {
-                session.unwrap().close().unwrap();
+                let mut session = session.unwrap();
+                session
+                    .preview(Duration::from_secs(2), |frame| {
+                        assert_eq!(frame.data, [0, 0, 1, 7]);
+                        false
+                    })
+                    .unwrap();
+                let file_server = std::thread::spawn(move || {
+                    let (mut stream, _) = web.accept().unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    let mut line = String::new();
+                    let mut reader = std::io::BufReader::new(&stream);
+                    use std::io::BufRead;
+                    reader.read_line(&mut line).unwrap();
+                    assert!(line.starts_with("GET /DCIM/Camera01/test.insv HTTP/1.1"));
+                    while !line.ends_with("\r\n\r\n") {
+                        assert!(reader.read_line(&mut line).unwrap() > 0);
+                    }
+                    stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest").unwrap();
+                });
+                let dir = std::env::temp_dir().join(format!("x6-wifi-{}", std::process::id()));
+                std::fs::create_dir(&dir).unwrap();
+                let dst = dir.join("copy.insv");
+                assert_eq!(
+                    session.download("/DCIM/Camera01/test.insv", &dst).unwrap(),
+                    4
+                );
+                assert_eq!(std::fs::read(&dst).unwrap(), b"test");
+                file_server.join().unwrap();
+                std::fs::remove_file(dst).unwrap();
+                std::fs::remove_dir(dir).unwrap();
+                session.close().unwrap();
             }
             server.join().unwrap();
         }
