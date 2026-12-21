@@ -491,3 +491,69 @@ On standard 360° Video (rate 167), method 10 profile 7 read keys
 used its key and an empty parameter message. The profile payload after
 each restore and separate ISO ceiling (24) at the end matched baseline
 byte for byte. Returned to idle Single Photo, Windows Wi-Fi off.
+
+## Wireless field matrix — X4 v1.9.21, configuration 46
+
+Windows 11, one X4, December 20, 2026. Method 83 kind 3 returned /CONF
+version 46. Each capture below used a fresh status check. All controls
+were exercised locally on the camera network. Phone testing is separate.
+
+| Operation | Evidence | Limit |
+|---|---|---|
+| Recover recording | Closed TCP in state 1. Reauthorized a new socket on the same AP. Elapsed 2 → 3 seconds, one Stop, receipt listed. Video paths 124 → 126, prior set preserved. | No radio power loss. Do not replay Start. |
+| BLE adjustments | Profile 7 EV +0.3, WB 5000 K, Vivid 2, 8K25 code 166 independently read back. Each restored the original keys 7/39/21/31/18/24, including 8K30 and ISO ceiling 3200. | These are reversible settings checks. |
+| Single PureShot | Profile 6, format 3, resolution 12, HDR off. Method 3 body hex 20 03 returned INSP in 3932 ms with timer 5. Size field zero. | Do not rely on a camera countdown or that size field. |
+| Transfer | Active Wi-Fi session, HTTP port 80. Range 0–262143 and remainder matched a full 11722201-byte INSP. Another GET closed after 524288 bytes. A 206 from that offset reconstructed the entire 11435219-byte file exactly. | Verified in memory, no on-camera checksum. |
+| High frame rate | Standard 360° Video key 31 set to 250, recording state 1, INSV. Restored 167 and compared profile. | Use 4K100 for slow playback. No dedicated slow-motion write. |
+| Front lens | Commands 65 and 66 and global 82 agreed on Front 1. Standard 24 and FreeFrame 24 produced MP4, states 1 and 17. | Each had a new receipt and proxy. |
+| Timelapse | Lens 3, video mode 2. Method 17 mode 1 reported 2000 ms, duration 0. Methods 22/23, state 2, elapsed 19 seconds. New receipt present. | Interval unchanged. |
+| BLE to Wi-Fi | Requested AP over BLE before starting on BLE. New Wi-Fi session found recording at 7 seconds. Ran preview for 5.2 seconds, 156 packets, max gap 80 ms. Stopped preview then recording at elapsed 12. Receipt listed, idle restored. | Test did not turn on the AP mid-take. |
+| Controller interval and brackets | Three Single PureShots at 8.5-second scheduled spacing with timer 0 and EV −0.3, 0 and +0.3. All three receipts matched the entire inventory delta. Restored timer 5 and original EV. | Schedule checks preceded shutter preflight. No sensor-level timing claim. |
+
+Advanced video inventory progressed 126 → 128 → 130 → 132 → 134.
+Each step retained all previous paths. Handoff brought the count to 136.
+
+### Telemetry and capability interpretation
+
+Battery 11 reported 100 with power type 0 throughout. Storage 20 fell from
+208282845184 to 207719235584 free bytes. Temperature 77 reported raw 0.
+Do not present this as degrees. Global 9/10 were absent. Profile 7 key 41
+reported 9989 in standard Video. In Single Photo every queried profile
+reported 39517, so interpret capacity in the active mode only. These are
+estimates, not measured continuous recording limits.
+
+Profiles 6, 7, 2, 16, 21, 3, 4, 8, 9, 12, 17, 18 and 63 echoed the
+same keys 7/18/21/24/25/26/31/32/33/35/39/40/41/77. Even profile 21
+echoed keys while returning a zero/default resolution. Use the camera
+configuration and verified mode, readback and recording results above.
+An echo alone cannot qualify a profile, bitrate control or slow-motion mode.
+
+### Sustained preview and recorded tracks
+
+Six 30-second windows on one idle Wi-Fi connection returned 899, 901,
+900, 900, 900 and 898 stream-32 packets. Maximum arrival gap within
+the windows was 128 ms. No timestamp regressions within a window.
+Status and power were read between windows. Inventory remained unchanged
+after preview stop. This does not test overnight reliability.
+
+On the same Windows host, ranged reads of the latest test files located
+the ISO BMFF moov box. Dimensions come from the video sample entry.
+Sample counts and rates use stts deltas and the mdhd time scale. These
+are track-level checks, not frame decodes. The FreeFrame MP4 was located
+separately because a VID-only filename filter missed it.
+
+| Take | Video tracks | Coded size per track | Samples per track | fps |
+|---|---:|---|---:|---:|
+| TCP recovery | 2 | 3840×3840 | 102 | 29.970 |
+| High rate | 2 | 1920×1920 | 362 | 100.000 |
+| Single lens | 1 | 3840×2160 | 80 | 29.970 |
+| FreeFrame | 1 | 4608×4608 | 102 | 29.970 |
+| Timelapse | 2 | 5632×5632 | 9 | 29.970 |
+| BLE handoff | 2 | 3840×3840 | 392 | 29.970 |
+
+The shared mobile controller repeated the four BLE adjustments via a
+Windows GATT relay. In profile 7, exposure key 21 had program 5 (Full
+Auto), ISO 200 and shutter 1/100. The controller initially treated these
+retained numbers as manual exposure and blocked the rate edit. Using the
+program field on the qualified X4 allowed 167 → 166 → 167 without writing
+key 21. A final independent BLE read confirmed idle 360 Single Photo.
