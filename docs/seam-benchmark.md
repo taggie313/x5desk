@@ -320,3 +320,23 @@ recorded by construction, and belt detail improved relative to full on
 all five, yet three still scored worse than recorded. The 12 samples per
 clip are separate from the 60-frame courtyard benchmark. Keep this
 experimental pending matched stabilized renders and visual checks.
+
+### One-command local review
+
+From the checkout run the following with a new output directory. Substitute
+any number of individual originals, in the order you want to review.
+
+```sh
+python3 tools/seam_lab.py --out target/site-one "$guarded" "$bare"
+```
+
+Open target/site-one/index.html locally. The tool builds seam_maps unless
+given --binary, decodes 12 samples per clip (--samples changes this), and
+writes frames.csv and local image pairs. Each image covers ±20° along
+the seam and ±7.5° across it at the nadir. The ramp is normalized by the
+two lens weights. Compare straight lines across the horizontal centre.
+A positive detail change means more disagreement. Check the parallax flags
+and inconclusive frames before drawing conclusions. These camera-relative
+crops do not exercise stabilization or the final GPU pipeline.
+The output directory contains private imagery. An interrupted run leaves
+partial results without an index. Use a fresh directory for the next run.

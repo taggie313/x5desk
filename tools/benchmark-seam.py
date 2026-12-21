@@ -66,7 +66,7 @@ def decode(path, time, w):
     return np.frombuffer(subprocess.check_output(cmd), np.uint8).reshape(w, 2*w)
 
 
-def benchmark(binary, path, count, diagnostics=False):
+def benchmark(binary, path, count, diagnostics=False, observe=None):
     (fw, guard, w, fps, selected), grid = maps(binary, path)
     probe = json.loads(subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
@@ -86,6 +86,8 @@ def benchmark(binary, path, count, diagnostics=False):
         for name, maps_xy in zip(("raw", "fit"), coords):
             eyes = [cv2.remap(eye, xy, None, cv2.INTER_LINEAR).astype(np.float32)
                     for eye, xy in zip(np.hsplit(frame, 2), maps_xy)]
+            if observe:
+                observe(name, time, eyes, grid[int(name == "fit")])
             if diagnostics and name == ("fit" if guard == 5 else "raw"):
                 from seam_diagnostics import offsets, hotspots
                 valid = (grid[int(guard == 5), ..., 2] >= .999).all(axis=0)
