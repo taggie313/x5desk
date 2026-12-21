@@ -607,6 +607,16 @@ mod tests {
 
     #[test]
     fn wireless_approval_preview_and_http() {
+        simulate_wifi(false)
+    }
+
+    #[test]
+    #[ignore = "one-minute localhost video transport soak"]
+    fn wireless_soak() {
+        simulate_wifi(true)
+    }
+
+    fn simulate_wifi(soak: bool) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         #[derive(Debug, Clone, Copy, PartialEq)]
@@ -623,6 +633,9 @@ mod tests {
         for trial in [
             Denied, Disconnect, BadCrc, TooLarge, Delayed, Resume, Normal,
         ] {
+            if soak && trial != Normal {
+                continue;
+            }
             let denied = trial == Denied;
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
@@ -691,6 +704,7 @@ mod tests {
                                     .encode(&mut p)
                                     .unwrap();
                                 }
+                                (5, code::START_PREVIEW) if soak => {}
                                 (5, code::START_PREVIEW) => {
                                     let mut packet = vec![0x20];
                                     packet.extend(42u64.to_le_bytes());
@@ -734,6 +748,21 @@ mod tests {
                         }
                     }
                     sock.write_all(&reply).unwrap();
+                    if soak && stage == 6 && reply[6] == 4 {
+                        // Encoded-packet stand-ins. Validate transport, not HEVC decoding.
+                        let mut packet = vec![0u8; 16 * 1024 + 9];
+                        packet[0] = 0x20;
+                        let start = Instant::now();
+                        for n in 0..1800u64 {
+                            let ts = n * 1000 / 30;
+                            packet[1..9].copy_from_slice(&ts.to_le_bytes());
+                            std::thread::sleep(
+                                Duration::from_millis(ts).saturating_sub(start.elapsed()),
+                            );
+                            sock.write_all(&ucd2::encode(1, (n % 255 + 1) as u8, &packet))
+                                .unwrap();
+                        }
+                    }
                     if trial == Delayed && stage == 2 && reply[6] == 4 {
                         for outcome in [4, 0] {
                             std::thread::sleep(Duration::from_millis(25));
@@ -765,12 +794,22 @@ mod tests {
                 assert!(matches!(session, Err(Error::Unauthorized(2))));
             } else {
                 let mut session = session.unwrap();
+                let mut count = 0;
                 session
-                    .preview(Duration::from_secs(2), |frame| {
+                    .preview(Duration::from_secs(if soak { 75 } else { 2 }), |frame| {
+                        if soak {
+                            assert_eq!(frame.ts, count * 1000 / 30);
+                            assert_eq!(frame.data.len(), 16 * 1024);
+                            count += 1;
+                            return count < 1800;
+                        }
                         assert_eq!(frame.data, [0, 0, 1, 7]);
                         false
                     })
                     .unwrap();
+                if soak {
+                    assert_eq!(count, 1800);
+                }
                 let file_server = std::thread::spawn(move || {
                     for attempt in 0..if trial == Resume { 2 } else { 1 } {
                         let (mut stream, _) = web.accept().unwrap();
