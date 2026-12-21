@@ -14,6 +14,7 @@ const CONNECT: Duration = Duration::from_secs(5);
 const GAP: Duration = Duration::from_millis(4);
 
 pub(crate) struct Tcp {
+    pub(super) ucd2: bool,
     ctl: TcpStream,
     web: SocketAddr,
     host: String,
@@ -74,6 +75,7 @@ impl Tcp {
         ctl.set_write_timeout(Some(Duration::from_secs(5)))?;
         let rd = vec![reader(ctl.try_clone()?, None, tx.clone(), pool.clone())?];
         Ok(Tcp {
+            ucd2: false,
             ctl,
             web,
             host,
@@ -87,6 +89,15 @@ impl Tcp {
 }
 
 impl Link for Tcp {
+    fn framing(&self) -> crate::framing::Framing {
+        use crate::framing::Framing;
+        if self.ucd2 {
+            Framing::Ucd2(0)
+        } else {
+            Framing::X5
+        }
+    }
+
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
         if let Some(w) = (self.last + GAP).checked_duration_since(Instant::now()) {
             thread::sleep(w)

@@ -20,6 +20,30 @@ impl Session {
         Self::identify(start(usb::Usb::open_x6, None))
     }
 
+    /// Experimental. Join the camera AP first and supply a persistent client ID.
+    /// The camera may request approval. Only control uses UCD2, media uses HTTP.
+    pub fn wifi(ip: std::net::Ipv4Addr, client: &str) -> Result<Self> {
+        Self::network((ip, 6666).into(), (ip, 80).into(), client)
+    }
+
+    fn network(
+        control: std::net::SocketAddr,
+        web: std::net::SocketAddr,
+        client: &str,
+    ) -> Result<Self> {
+        if client.trim().is_empty() || client.len() > 128 {
+            return Err(Error::Unexpected("expected a client ID".into()));
+        }
+        Self::identify(start(
+            move |tx, pool| {
+                let mut tcp = crate::tcp::Tcp::open(control, web, tx, pool)?;
+                tcp.ucd2 = true;
+                Ok(tcp)
+            },
+            Some(client.into()),
+        ))
+    }
+
     fn identify(opening: crate::Opening) -> Result<Self> {
         let (camera, events) = opening.wait()?;
         let s = camera
@@ -579,5 +603,77 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1200));
         }
         session.close().unwrap();
+    }
+
+    #[test]
+    fn wireless_approval_precedes_session() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        for denied in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut sock, _) = listener.accept().unwrap();
+                sock.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+                let mut stage = 0;
+                loop {
+                    let mut b = vec![0; 12];
+                    if let Err(e) = sock.read_exact(&mut b) {
+                        assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof);
+                        assert_eq!(stage, if denied { 2 } else { 4 });
+                        break;
+                    }
+                    let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
+                    assert!(len < 4096);
+                    b.resize(len + 16, 0);
+                    sock.read_exact(&mut b[12..]).unwrap();
+                    let reply = match ucd2::decode(&b).unwrap() {
+                        ucd2::Packet::Heartbeat(_) => ucd2::encode(5, 0, &[]),
+                        ucd2::Packet::Message { code, id, body, .. } => {
+                            let mut p = wire::message_header(200, id, true).to_vec();
+                            match (stage, code) {
+                                (0, code::READ_SETTINGS) | (2, code::READ_SETTINGS) => {
+                                    pb::ReadSettingsReply {
+                                        settings: Some(pb::Settings {
+                                            model: "Insta360 X6".into(),
+                                            firmware: "test".into(),
+                                            ..Default::default()
+                                        }),
+                                        ..Default::default()
+                                    }
+                                    .encode(&mut p)
+                                    .unwrap();
+                                }
+                                (1, code::AUTHORIZE) => {
+                                    assert_eq!(
+                                        pb::Authorize::decode(body).unwrap().client,
+                                        "fixture"
+                                    );
+                                    pb::AuthorizeReply {
+                                        status: if denied { 2 } else { 0 },
+                                        ..Default::default()
+                                    }
+                                    .encode(&mut p)
+                                    .unwrap();
+                                }
+                                (3, code::CAPTURE_STATUS) if !denied => {}
+                                _ => panic!("unexpected command {code}"),
+                            }
+                            stage += 1;
+                            ucd2::encode(4, 0, &p)
+                        }
+                        _ => panic!("unexpected packet"),
+                    };
+                    sock.write_all(&reply).unwrap();
+                }
+            });
+            let session = Session::network(addr, addr, "fixture");
+            if denied {
+                assert!(matches!(session, Err(Error::Unauthorized(2))));
+            } else {
+                session.unwrap().close().unwrap();
+            }
+            server.join().unwrap();
+        }
     }
 }
