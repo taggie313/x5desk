@@ -151,10 +151,22 @@ impl Session {
 
     /// Transfer one listed original at a time, with one HTTP connection. Choose a fresh local destination.
     pub fn download(&mut self, uri: &str, dst: &std::path::Path) -> Result<u64> {
+        self.download_while(uri, dst, |_, _| true)
+    }
+
+    /// Return false to request cancellation. A completed transfer wins a race with
+    /// cancellation. Partial bytes stay under .part, never at the final name.
+    pub fn download_while(
+        &mut self,
+        uri: &str,
+        dst: &std::path::Path,
+        mut keep: impl FnMut(u64, u64) -> bool,
+    ) -> Result<u64> {
+        use std::sync::atomic::Ordering::Relaxed;
         if !media_path(uri) || !self.media()?.iter().any(|s| s == uri) {
             return Err(Error::Unexpected("expected a listed X6 media path".into()));
         }
-        for suffix in ["", ".part", ".part.todo"] {
+        for suffix in ["", ".part", ".part.todo", ".part.todo.new"] {
             let mut path = dst.as_os_str().to_owned();
             path.push(suffix);
             match std::fs::symlink_metadata(path) {
@@ -163,7 +175,25 @@ impl Session {
                 Err(e) => return Err(e.into()),
             }
         }
-        self.camera.download(uri, dst, 1).done.wait()
+        if !keep(0, 0) {
+            return Err(Error::Cancelled);
+        }
+        let transfer = self.camera.download(uri, dst, 1);
+        loop {
+            match transfer.done.0.recv_timeout(Duration::from_millis(40)) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Closed),
+                Err(_) => {
+                    if !keep(
+                        transfer.prog.done.load(Relaxed),
+                        transfer.prog.total.load(Relaxed),
+                    ) {
+                        transfer.prog.cancel.store(true, Relaxed);
+                        return transfer.done.wait();
+                    }
+                }
+            }
+        }
     }
 
     pub fn close(self) -> Result<()> {
@@ -195,6 +225,7 @@ mod tests {
         Burst,
         Preview,
         Media,
+        Partial,
         WrongModel,
         Unplug,
         BadCrc,
@@ -312,7 +343,9 @@ mod tests {
                         {
                             assert!(body.is_empty())
                         }
-                        code::LIST_FILES if matches!(self.scenario, Scenario::Media) => {
+                        code::LIST_FILES
+                            if matches!(self.scenario, Scenario::Media | Scenario::Partial) =>
+                        {
                             let request = pb::ListFiles::decode(body).unwrap();
                             assert_eq!(request.volume, pb::Volume::Camera as i32);
                             assert_eq!(request.media, pb::Media::VideoPhoto as i32);
@@ -344,7 +377,7 @@ mod tests {
             c: u32,
             q: &[u8],
         ) -> std::io::Result<()> {
-            assert!(matches!(self.scenario, Scenario::Media));
+            assert!(matches!(self.scenario, Scenario::Media | Scenario::Partial));
             assert!(q.starts_with(b"GET /DCIM/Camera01/test.insv HTTP/1.1"));
             let mut request = vec![];
             framing.tunnel(&mut request, c, 0x2d, 1024, q);
@@ -352,6 +385,9 @@ mod tests {
             assert_eq!(request[7] as usize, self.sent);
             let mut response = wire::tunnel_header(c, 4, 0).to_vec();
             response.extend(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest");
+            if matches!(self.scenario, Scenario::Partial) {
+                response.truncate(response.len() - 2);
+            }
             for chunk in ucd2::encode(7, 1, &response).chunks(11) {
                 self.tx.send(Msg::Rx(chunk.to_vec())).unwrap();
             }
@@ -433,6 +469,31 @@ mod tests {
         s.close().unwrap();
         std::fs::remove_file(dst).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn cancelled_transfer_preserves_partial_and_status() {
+        let dir = std::env::temp_dir().join(format!("x6-partial-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let dst = dir.join("copy.insv");
+        let uri = "/DCIM/Camera01/test.insv";
+        let mut s = open(Scenario::Partial).unwrap();
+        let mut progress = (0, 0);
+        let result = s.download_while(uri, &dst, |n, total| {
+            progress = (n, total);
+            n == 0
+        });
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert_eq!(progress, (2, 4));
+        assert!(!dst.exists());
+        assert_eq!(
+            &std::fs::read(dir.join("copy.insv.part")).unwrap()[..2],
+            b"te"
+        );
+        assert!(s.download(uri, &dst).is_err());
+        assert_eq!(s.status().unwrap().1.state, 0);
+        s.close().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn open(scenario: Scenario) -> Result<Session> {
