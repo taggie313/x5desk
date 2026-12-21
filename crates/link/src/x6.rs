@@ -609,7 +609,21 @@ mod tests {
     fn wireless_approval_preview_and_http() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        for denied in [true, false] {
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        enum Trial {
+            Denied,
+            Disconnect,
+            BadCrc,
+            TooLarge,
+            Delayed,
+            Resume,
+            Normal,
+        }
+        use Trial::*;
+        for trial in [
+            Denied, Disconnect, BadCrc, TooLarge, Delayed, Resume, Normal,
+        ] {
+            let denied = trial == Denied;
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
             let web = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -622,7 +636,7 @@ mod tests {
                     let mut b = vec![0; 12];
                     if let Err(e) = sock.read_exact(&mut b) {
                         assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof);
-                        assert_eq!(stage, if denied { 2 } else { 9 });
+                        assert_eq!(stage, if denied { 2 } else { 9 }, "{trial:?}");
                         break;
                     }
                     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
@@ -652,7 +666,11 @@ mod tests {
                                         "fixture"
                                     );
                                     pb::AuthorizeReply {
-                                        status: if denied { 2 } else { 0 },
+                                        status: match trial {
+                                            Denied => 2,
+                                            Delayed => 1,
+                                            _ => 0,
+                                        },
                                         ..Default::default()
                                     }
                                     .encode(&mut p)
@@ -697,11 +715,53 @@ mod tests {
                         }
                         _ => panic!("unexpected packet"),
                     };
+                    if stage == 1 && reply[6] == 4 {
+                        match trial {
+                            Disconnect => return,
+                            BadCrc => {
+                                let mut damaged = reply;
+                                damaged[7] ^= 1;
+                                sock.write_all(&damaged).unwrap();
+                                return;
+                            }
+                            TooLarge => {
+                                let mut header = reply[..12].to_vec();
+                                header[8..].copy_from_slice(&u32::MAX.to_le_bytes());
+                                sock.write_all(&header).unwrap();
+                                return;
+                            }
+                            _ => (),
+                        }
+                    }
                     sock.write_all(&reply).unwrap();
+                    if trial == Delayed && stage == 2 && reply[6] == 4 {
+                        for outcome in [4, 0] {
+                            std::thread::sleep(Duration::from_millis(25));
+                            let mut notice = wire::message_header(8209, 0, true).to_vec();
+                            notice[6] |= 0x40;
+                            pb::AuthNote {
+                                outcome,
+                                ..Default::default()
+                            }
+                            .encode(&mut notice)
+                            .unwrap();
+                            for part in ucd2::encode(4, 0, &notice).chunks(3) {
+                                sock.write_all(part).unwrap();
+                            }
+                        }
+                    }
                 }
             });
             let session = Session::network(addr, http, "fixture");
-            if denied {
+            if matches!(trial, BadCrc | TooLarge) {
+                assert!(
+                    matches!(session, Err(Error::Desync)),
+                    "{trial:?}: {:?}",
+                    session.err()
+                );
+            } else if trial == Disconnect {
+                assert!(matches!(session, Err(Error::Io(_) | Error::Closed)));
+            } else if denied {
                 assert!(matches!(session, Err(Error::Unauthorized(2))));
             } else {
                 let mut session = session.unwrap();
@@ -712,19 +772,33 @@ mod tests {
                     })
                     .unwrap();
                 let file_server = std::thread::spawn(move || {
-                    let (mut stream, _) = web.accept().unwrap();
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(3)))
-                        .unwrap();
-                    let mut line = String::new();
-                    let mut reader = std::io::BufReader::new(&stream);
-                    use std::io::BufRead;
-                    reader.read_line(&mut line).unwrap();
-                    assert!(line.starts_with("GET /DCIM/Camera01/test.insv HTTP/1.1"));
-                    while !line.ends_with("\r\n\r\n") {
-                        assert!(reader.read_line(&mut line).unwrap() > 0);
+                    for attempt in 0..if trial == Resume { 2 } else { 1 } {
+                        let (mut stream, _) = web.accept().unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
+                        let mut line = String::new();
+                        let mut reader = std::io::BufReader::new(&stream);
+                        use std::io::BufRead;
+                        reader.read_line(&mut line).unwrap();
+                        assert!(line.starts_with("GET /DCIM/Camera01/test.insv HTTP/1.1"));
+                        while !line.ends_with("\r\n\r\n") {
+                            assert!(reader.read_line(&mut line).unwrap() > 0);
+                        }
+                        if trial == Resume && attempt == 0 {
+                            stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\nte").unwrap();
+                            continue;
+                        }
+                        if attempt == 1 {
+                            assert!(
+                                line.to_ascii_lowercase().contains("range: bytes=2-"),
+                                "{line}"
+                            );
+                            stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 2-3/4\r\nContent-Length: 2\r\nConnection: close\r\n\r\nst").unwrap();
+                            continue;
+                        }
+                        stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest").unwrap();
                     }
-                    stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest").unwrap();
                 });
                 let dir = std::env::temp_dir().join(format!("x6-wifi-{}", std::process::id()));
                 std::fs::create_dir(&dir).unwrap();
