@@ -684,7 +684,6 @@ mod tests {
                                             Delayed => 1,
                                             _ => 0,
                                         },
-                                        ..Default::default()
                                     }
                                     .encode(&mut p)
                                     .unwrap();
@@ -716,7 +715,6 @@ mod tests {
                                     pb::ListFilesReply {
                                         total: 1,
                                         uris: vec!["/DCIM/Camera01/test.insv".into()],
-                                        ..Default::default()
                                     }
                                     .encode(&mut p)
                                     .unwrap();
