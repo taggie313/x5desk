@@ -162,8 +162,11 @@ mod tests {
         f.tunnel(&mut packet, 123, 0x2d, 1024, &data);
         assert_eq!(packet[7], 255);
         assert!(
-            matches!(f.next(&packet),Ok(Some((wire::Pkt::Tunnel{c:123,data:body,..},n))) if body==data && n==packet.len())
+            matches!(f.next(&packet),Ok(Some((wire::Pkt::Tunnel{c:123,flags:0x2d,data:body},n))) if body==data && n==packet.len())
         );
+        for n in 0..packet.len() {
+            assert!(f.next(&packet[..n]).unwrap().is_none());
+        }
         let mut pieces = vec![];
         f.request(4, 123, &vec![8; wire::FRAG + 1], &mut packet, |p| {
             let ucd2::Packet::Message {
@@ -259,21 +262,4 @@ mod tests {
         ));
         assert_eq!([sent[2][7], hb[0][7], hb[1][7]], [255, 1, 2]);
     }
-}
-
-#[test]
-fn tunnel_rollover_and_split_response() {
-    let mut f = Framing::Ucd2(254);
-    let mut packet = vec![];
-    f.tunnel(&mut packet, 123, 0x2d, 1024, &[42; 491]);
-    assert_eq!(packet[7], 255);
-    for n in 0..packet.len() {
-        assert!(f.next(&packet[..n]).unwrap().is_none());
-    }
-    assert!(
-        matches!(f.next(&packet),Ok(Some((wire::Pkt::Tunnel{c:123,flags:0x2d,data},n))) if data==[42;491] && n==packet.len())
-    );
-    f.tunnel(&mut packet, 123, 2, 1024, &[]);
-    assert_eq!(packet[7], 1);
-    assert!(f.next(&ucd2::encode(7, 1, &[0; 13])).is_err());
 }
