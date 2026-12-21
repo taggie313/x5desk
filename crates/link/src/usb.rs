@@ -1,6 +1,6 @@
 //! USB app mode: vendor interface 0, bulk OUT 0x01 / IN 0x81; HTTP through the socket tunnel.
 
-use crate::{Error, Link, Msg, Pool, Result};
+use crate::{Error, Link, Msg, Pool, Result, framing::Framing};
 use futures_core::Stream;
 use nusb::{
     DeviceInfo, Endpoint, Interface, MaybeFuture,
@@ -45,7 +45,8 @@ pub(crate) struct Usb {
 }
 
 /// An Insta360 device on the bus: none, a camera as a USB disk (the X5's U-disk mode, also the first seconds after
-/// plug-in in app mode, without media then), one in another mode (Webcam Mode), or one in app mode.
+/// plug-in in app mode, without media then), one in another mode (Webcam Mode), an X6 in app mode, or one in app mode.
+/// The X6 uses a separate UCD2 session. Ordered so that [`scan`] reports the most useful one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Plug {
     None,
@@ -300,7 +301,7 @@ impl Usb {
 
     fn tunnel(
         &mut self,
-        framing: &mut crate::io::Framing,
+        framing: &mut crate::framing::Framing,
         c: u32,
         flags: u16,
         win: u64,
@@ -315,8 +316,11 @@ impl Usb {
 }
 
 impl Link for Usb {
-    fn ucd2(&self) -> bool {
-        self.x6
+    fn framing(&self) -> Framing {
+        match self.x6 {
+            true => Framing::Ucd2(0),
+            false => Framing::X5,
+        }
     }
     /// One packet per bulk OUT submission, never coalesced, no ZLP.
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
@@ -340,7 +344,12 @@ impl Link for Usb {
         Ok(())
     }
 
-    fn http_open(&mut self, framing: &mut crate::io::Framing, c: u32, q: &[u8]) -> io::Result<()> {
+    fn http_open(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        q: &[u8],
+    ) -> io::Result<()> {
         // open | data | window; the session's first connection also resets the camera's stale ones (0x20).
         let f = if self.first { 0x2d } else { 0x0d };
         if self.first {
@@ -351,7 +360,12 @@ impl Link for Usb {
         self.tunnel(framing, c, f, WIN, q)
     }
 
-    fn http_ack(&mut self, framing: &mut crate::io::Framing, c: u32, n: u64) -> io::Result<()> {
+    fn http_ack(
+        &mut self,
+        framing: &mut crate::framing::Framing,
+        c: u32,
+        n: u64,
+    ) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }
@@ -365,7 +379,7 @@ impl Link for Usb {
         self.tunnel(framing, c, 0x08, n + WIN, &[])
     }
 
-    fn http_close(&mut self, framing: &mut crate::io::Framing, c: u32) -> io::Result<()> {
+    fn http_close(&mut self, framing: &mut crate::framing::Framing, c: u32) -> io::Result<()> {
         if self.gate == Some(c) {
             self.gate = None;
         }

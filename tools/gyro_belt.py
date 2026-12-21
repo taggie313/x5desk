@@ -22,7 +22,7 @@ def belt(rotation):
     return cv2.convertMaps(u.astype('f'),v.astype('f'),cv2.CV_16SC2)
 
 
-def measure(folder):
+def samples(folder, *, nadir=False):
     info,poses = inspect(folder,'base')
     if (info,poses)!=inspect(folder,'adaptive'):
         raise ValueError('Different poses')
@@ -33,7 +33,7 @@ def measure(folder):
             '-f','rawvideo','-'],stdout=sp.PIPE)) for name in ('base','adaptive')]
         for k,p in poses:
             xy = belt(np.array(p[:12]).reshape(3,4)[:,:3].T)
-            fields = np.fromfile(folder/'fields'/str(k),dtype='<f4')[1:]
+            fields = None if nadir else np.fromfile(folder/'fields'/str(k),dtype='<f4')[1:]
             frames = []
             for reader in readers:
                 plane = np.frombuffer(reader.stdout.read(W*H*2),'<u2').reshape(H,W)
@@ -43,10 +43,20 @@ def measure(folder):
             if reader.stdout.read(1) or reader.wait():
                 raise RuntimeError('Unexpected decode length')
     shifts,pixels = zip(*values)
-    a,b = np.stack(pixels,axis=1)
+    return info, poses, shifts, np.stack(pixels,axis=1)
+
+
+def measure(folder, *, nadir=False):
+    _, _, shifts, (a,b) = samples(folder, nadir=nadir)
     result = {}
-    for label,mask in [('all',np.ones(a.shape[:2],bool)),('active',abs(np.array(shifts))>=1),
-                       ('nadir',np.broadcast_to(abs(np.arange(3600)-1800)<=100,a.shape[:2]))]:
+    distance = abs(np.arange(3600)-1800)
+    zones = {'all':np.ones(a.shape[:2],bool), 'nadir':distance<=100}
+    if nadir:
+        zones.update(transition=(distance>100)&(distance<250),side=distance>=250)
+    else:
+        zones['active'] = abs(np.array(shifts))>=1
+    for label,mask in zones.items():
+        mask = np.broadcast_to(mask, a.shape[:2])
         if not mask.any():
             continue
         first,second = a[mask],b[mask]

@@ -43,7 +43,7 @@ impl Device {
         }
         let mut reply = Vec::new();
         let (msg, len) = if x6 {
-            wire::next_ucd2(packet)
+            crate::ucd2::next(packet)
         } else {
             wire::next(packet)
         }
@@ -235,8 +235,13 @@ struct Peer {
     device: Device,
 }
 impl Link for Peer {
-    fn ucd2(&self) -> bool {
-        self.device.model == Model::X6
+    fn framing(&self) -> crate::framing::Framing {
+        use crate::framing::Framing;
+        if self.device.model == Model::X6 {
+            Framing::Ucd2(0)
+        } else {
+            Framing::X5
+        }
     }
     fn send(&mut self, p: &[u8]) -> io::Result<()> {
         let r = self
@@ -247,13 +252,13 @@ impl Link for Peer {
             .send(Msg::Rx(r))
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
-    fn http_open(&mut self, _: &mut crate::io::Framing, _: u32, _: &[u8]) -> io::Result<()> {
+    fn http_open(&mut self, _: &mut crate::framing::Framing, _: u32, _: &[u8]) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::framing::Framing, _: u32, _: u64) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::framing::Framing, _: u32) -> io::Result<()> {
         Ok(())
     }
     fn busy(&self) -> bool {

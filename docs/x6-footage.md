@@ -161,7 +161,9 @@ continues to use the camera calibration directly.
 
 The video path requires X6, category 2, stream 4, crop 7680, guard code
 5, v6 lens type 193, side 7744 and two 13-coefficient Omni models.
-The supported firmware and nominal rates are the guarded rows below.
+The table records the tested modes. Other firmware, resolutions and frame
+rates use the same correction when the optical criteria above match.
+Still photos keep the separate layout checks described above.
 4K and 8K store 1920 and 3840 square pixels per eye respectively.
 
 Median angular error of matched features against the embedded panorama

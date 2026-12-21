@@ -130,55 +130,6 @@ pub fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
     Ok(Some((k, n)))
 }
 
-/// One checked X6 envelope, possibly split across reads.
-pub fn next_ucd2(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
-    if b.len() < 12 {
-        return Ok(None);
-    }
-    if !b.starts_with(b"UCD2\x01\x0c") {
-        return Err(());
-    }
-    let len = u32_(&b[8..]) as usize;
-    // An X6 HTTP response can span multiple 1 MiB USB reads.
-    if len > 16 * 1024 * 1024 {
-        return Err(());
-    }
-    let n = len + 16;
-    if b.len() < n {
-        return Ok(None);
-    }
-    let pkt = match crate::ucd2::decode(&b[..n]).map_err(|_| ())? {
-        crate::ucd2::Packet::Other(7) if len >= 14 => Pkt::Tunnel {
-            c: u32_(&b[12..]),
-            flags: u16_(&b[16..]),
-            data: &b[26..12 + len],
-        },
-        crate::ucd2::Packet::Other(7) => return Err(()),
-        crate::ucd2::Packet::Other(1) if len >= 9 => Pkt::Stream {
-            kind: b[12],
-            ts: u64::from_le_bytes(b[13..21].try_into().unwrap()),
-            data: &b[21..12 + len],
-        },
-        crate::ucd2::Packet::Other(1) => return Err(()),
-        crate::ucd2::Packet::Message {
-            code,
-            notification: note,
-            id,
-            end,
-            body,
-            ..
-        } => Pkt::Msg {
-            code,
-            note,
-            id,
-            end,
-            body,
-        },
-        _ => Pkt::Other,
-    };
-    Ok(Some((pkt, n)))
-}
-
 /// Offset just past the sync marker.
 pub fn mark(b: &[u8]) -> Option<usize> {
     b.windows(MARK.len())
@@ -271,56 +222,6 @@ mod tests {
 }
 
 #[test]
-fn x6_stream_boundaries() {
-    use crate::ucd2::encode;
-    let hb = encode(5, 255, &[]);
-    let mut payload = message_header(200, 42, true).to_vec();
-    payload.extend([8, 3]);
-    let msg = encode(4, 0, &payload);
-    for n in 0..msg.len() {
-        assert_eq!(next_ucd2(&msg[..n]), Ok(None));
-    }
-    let mut stream = [hb.as_slice(), &msg].concat();
-    let (pkt, n) = next_ucd2(&stream).unwrap().unwrap();
-    assert_eq!((pkt, n), (Pkt::Other, hb.len()));
-    assert_eq!(
-        next_ucd2(&stream[n..]),
-        Ok(Some((
-            Pkt::Msg {
-                code: 200,
-                note: false,
-                id: 42,
-                end: true,
-                body: &[8, 3],
-            },
-            msg.len()
-        )))
-    );
-    stream[n + 15] ^= 1;
-    assert!(next_ucd2(&stream[n..]).is_err());
-    stream[n + 8..n + 12].fill(255);
-    assert!(next_ucd2(&stream[n..n + 12]).is_err());
-}
-
-#[test]
-fn x6_video_packet() {
-    let prefix = [0x20, 0x89, 0x1a, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 1];
-    let b = crate::ucd2::encode(1, 13, &prefix);
-    assert_eq!(
-        next_ucd2(&b),
-        Ok(Some((
-            Pkt::Stream {
-                kind: crate::stream::VIDEO,
-                ts: 0xc1a89,
-                data: &prefix[9..],
-            },
-            b.len()
-        )))
-    );
-    assert!(next_ucd2(&crate::ucd2::encode(1, 14, &prefix[..8])).is_err());
-}
-
-#[test]
 fn x6_tunnel_and_raw_records() {
     // 7 + 14 + 491 = 512, so the v1 packet has one pad byte.
     let mut v = vec![];
@@ -328,7 +229,7 @@ fn x6_tunnel_and_raw_records() {
     tunnel(&mut v, 123, 0x2d, 0xA0_0000, &data);
     let b = reframe(&v, 255);
     assert_eq!(
-        next_ucd2(&b),
+        crate::ucd2::next(&b),
         Ok(Some((
             Pkt::Tunnel {
                 c: 123,
@@ -338,12 +239,15 @@ fn x6_tunnel_and_raw_records() {
             b.len()
         )))
     );
-    assert_eq!(next_ucd2(&crate::ucd2::encode(7, 0, &[0; 13])), Err(()));
+    assert_eq!(
+        crate::ucd2::next(&crate::ucd2::encode(7, 0, &[0; 13])),
+        Err(())
+    );
     let mut h = message_header(200, 42, true);
     h[2] = 1;
     let b = crate::ucd2::encode(4, 0, &h);
     assert!(matches!(
-        next_ucd2(&b),
+        crate::ucd2::next(&b),
         Ok(Some((
             Pkt::Msg {
                 code: 200,
@@ -355,5 +259,5 @@ fn x6_tunnel_and_raw_records() {
     ));
     let mut header = b[..12].to_vec();
     header[8..].copy_from_slice(&0x297791u32.to_le_bytes());
-    assert_eq!(next_ucd2(&header), Ok(None));
+    assert_eq!(crate::ucd2::next(&header), Ok(None));
 }

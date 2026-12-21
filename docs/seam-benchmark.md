@@ -221,3 +221,58 @@ On the same 200 frames this reduced the side centre step increase from
 remained −9.60% but the side edge reduction weakened from 9.12% to 3.67%.
 The bottom centre step was −0.80%. Keep this optional until another scene
 can separate real scene edges from visible seams.
+
+### Native nadir taper trial
+
+Use only a guarded X6 original with a recorded 200° lens mask and the measured
+192° premium fit. These commands need a new output folder, a GPU with 8K
+Main 10 encoding, FFmpeg, NumPy and OpenCV.
+
+```sh
+python3 tools/build_nadir_trial.py
+python3 tools/nadir_trial.py "$guarded" test-nadir --start 9
+```
+
+The isolated renderer reconstructs the recorded lens parameters by undoing
+the focal scale and radial delta. The candidate uses those coordinates and
+masks within 10° of the camera bottom, the premium fit beyond 25°, and a
+smooth transition in between. Both passes use the same gyro poses and rolling
+shutter correction. Neither uses an adaptive displacement field.
+
+The original 8K exports are base.mp4 (premium) and adaptive.mp4 (taper).
+In compare.mp4 the top row shows the premium fit, the bottom row shows the
+taper and the middle column follows the approximate bottom region. The
+belt.json measurements use the exact moving seam. Compare step_base with
+step_trial in the nadir, transition and side regions. A lower brightness
+step alone does not establish better alignment or sharpness.
+
+In seven paired windows (331 frames per variant, four guarded X6 originals),
+the nadir brightness step rose in four windows and fell in three. The two
+largest decreases occurred with under 0.05° of camera rotation. Two moving
+courtyard windows worsened by over 23%. This does not establish a reliable
+motion threshold. The taper remains an offline experiment.
+
+### Motion sensitivity, 2026-12-20
+
+Run `python3 tools/nadir_motion.py WINDOW... > motion.csv` on matched native
+trial directories. For each adjacent pair of pose matrices the script measures
+the relative rotation angle in degrees and multiplies by the source frame rate.
+This measures movement of the applied stabilization transform. Translation,
+scene motion and parallax can all change the seam without changing that angle.
+Each row uses the later frame's mean absolute luma jump across ±0.05° within
+10° of the nadir. The first frame of each window has no incoming interval.
+
+| Applied rotation per second | Frame intervals | Smaller jump with taper | Change in mean jump |
+|---|---:|---:|---:|
+| Below 1° | 85 | 82 | −23.04% |
+| 1° to below 10° | 58 | 19 | +6.13% |
+| 10° to below 50° | 123 | 36 | +16.41% |
+| 50° and above | 58 | 27 | +0.78% |
+
+Across 324 intervals the mean jump rose 5.81%. Two near-static recordings
+accounted for 79 of the 85 intervals below 1°/s. Excluding both left six
+intervals from two other windows, with three improvements and a 4.05%
+increase in mean jump. These correlated samples do not support switching
+by speed. Keep the taper offline. A stronger comparison would repeat a
+single scene at several rotation speeds and subject distances, with matched
+lighting and camera height, then check a second scene held out from tuning.

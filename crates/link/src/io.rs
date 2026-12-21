@@ -1,14 +1,13 @@
 //! The camera's I/O thread: sync, heartbeats, requests and responses, fragments, notifications, stream packets
-//! and HTTP transfers, over any [`Link`].
+//! and HTTP transfers, over any [`Link`], in its [`Framing`].
 
-mod framing;
 use crate::{
     Done, Error, Event, Frame, Link, Msg, Note, Pool, Result,
+    framing::Framing,
     http::{Prog, Xfer},
     pb,
     wire::Pkt,
 };
-pub(crate) use framing::Framing;
 use prost::Message;
 use std::{
     borrow::Cow,
@@ -32,13 +31,13 @@ fn unsupported_x6() -> Error {
 
 pub(crate) struct Io<L> {
     l: L,
-    framing: Framing,
     ch: Receiver<Msg>,
     ev: Sender<Event>,
     pool: Pool,
     rx: Vec<u8>,
     out: Vec<u8>,
     id: u32,
+    fr: Framing,
     reqs: Vec<(u32, Instant, Done)>,
     frags: Vec<(u32, Vec<u8>)>,
     xs: Vec<Xfer>,
@@ -66,7 +65,7 @@ pub(crate) fn run<L: Link>(
         Err(e) => return drop(ready.send(Err(e))),
     };
     let now = Instant::now();
-    let framing = Framing::new(&l);
+    let fr = l.framing();
     let mut s = Io {
         l,
         ch,
@@ -74,8 +73,8 @@ pub(crate) fn run<L: Link>(
         pool,
         rx: vec![],
         out: vec![],
-        id: framing.initial_id(),
-        framing,
+        id: fr.first_id(),
+        fr,
         reqs: vec![],
         frags: vec![],
         xs: vec![],
@@ -118,8 +117,11 @@ impl<L: Link> Io<L> {
         }
     }
 
+    /// Sync handshake: drop everything before the stream's start ([`Framing::start`]), frame from there.
     fn sync(&mut self) -> Result<()> {
-        self.framing.begin(&mut self.l)?;
+        if let Some(p) = self.fr.hello() {
+            self.l.send(p)?;
+        }
         self.heartbeat()?;
         let end = Instant::now() + Duration::from_secs(30);
         let mut got = 0;
@@ -139,7 +141,7 @@ impl<L: Link> Io<L> {
                     got += v.len();
                     self.rx.extend_from_slice(&v);
                     self.recycle(v);
-                    if self.framing.align(&mut self.rx)? {
+                    if self.fr.start(&mut self.rx)? {
                         self.seen = Instant::now();
                         return self.parse();
                     }
@@ -159,7 +161,8 @@ impl<L: Link> Io<L> {
 
     fn heartbeat(&mut self) -> Result<()> {
         self.hb = Instant::now();
-        self.framing.heartbeat(&mut self.l)
+        let p = self.fr.heartbeat();
+        Ok(self.l.send(&p)?)
     }
 
     /// Wi-Fi only: an identity read (READ_SETTINGS), then AUTHORIZE; on status 1 (not authorized) wait for the user to
@@ -233,7 +236,7 @@ impl<L: Link> Io<L> {
                 self.request(code, &body, t, done)?
             }
             Ok(Msg::Req(.., done)) => done(Err(Error::Closed)),
-            Ok(Msg::Get(ref uri, .., done)) if !self.framing.allows_get(uri) => {
+            Ok(Msg::Get(ref uri, .., done)) if !self.fr.allows_get(uri) => {
                 done(Err(unsupported_x6()))
             }
             Ok(Msg::Get(uri, path, n, prog, done)) if self.closing.is_empty() => {
@@ -277,7 +280,7 @@ impl<L: Link> Io<L> {
         let rx = std::mem::take(&mut self.rx);
         let mut o = 0;
         let r = loop {
-            match self.framing.next(&rx[o..]) {
+            match self.fr.next(&rx[o..]) {
                 Ok(Some((p, n))) => {
                     o += n;
                     if let Err(e) = self.on(p) {
@@ -285,7 +288,7 @@ impl<L: Link> Io<L> {
                     }
                 }
                 Ok(None) => break Ok(()),
-                Err(e) => break Err(e),
+                Err(()) => break Err(Error::Desync),
             }
         };
         self.rx = rx;
@@ -360,7 +363,7 @@ impl<L: Link> Io<L> {
     }
 
     fn request(&mut self, code: u16, body: &[u8], t: Duration, done: Done) -> Result<()> {
-        if !self.framing.allows_request(code, body) {
+        if !self.fr.allows_request(code, body) {
             done(Err(unsupported_x6()));
             return Ok(());
         }
@@ -375,8 +378,8 @@ impl<L: Link> Io<L> {
             _ => {}
         }
         self.reqs.push((self.id, Instant::now() + t, done));
-        self.framing
-            .request(|p| self.l.send(p), &mut self.out, code, self.id, body)
+        let Io { l, fr, out, id, .. } = self;
+        Ok(fr.request(code, *id, body, out, |p| l.send(p))?)
     }
 
     fn get(
@@ -410,7 +413,7 @@ impl<L: Link> Io<L> {
         let x = &mut xs[xi];
         let mut gone = false;
         x.cs[i].got += d.len() as u64;
-        l.http_ack(&mut self.framing, c, x.cs[i].got)?;
+        l.http_ack(&mut self.fr, c, x.cs[i].got)?;
         if !d.is_empty() {
             match x.data(i, d) {
                 Ok(true) => {
@@ -426,7 +429,7 @@ impl<L: Link> Io<L> {
             gone = true;
         }
         if gone {
-            l.http_close(&mut self.framing, c)?;
+            l.http_close(&mut self.fr, c)?;
         }
         if x.lost > 3 {
             return Ok(self.fail(xi, Error::Http("connection closed early".into())));
@@ -441,7 +444,7 @@ impl<L: Link> Io<L> {
         if !l.busy() {
             let host = l.host().to_owned();
             if let Err(e) = x.fill(nc, &host, &mut |c, q| {
-                l.http_open(&mut self.framing, c, q).map(|_| l.busy())
+                l.http_open(&mut self.fr, c, q).map(|_| l.busy())
             }) {
                 return Ok(self.fail(xi, e.into()));
             }
@@ -458,7 +461,7 @@ impl<L: Link> Io<L> {
         let mut x = self.xs.swap_remove(xi);
         for k in &x.cs {
             // one close that failed is the transport gone or stalled: the others would wait as long
-            self.dead = self.dead || self.l.http_close(&mut self.framing, k.c).is_err();
+            self.dead = self.dead || self.l.http_close(&mut self.fr, k.c).is_err();
         }
         if matches!(e, Error::Changed) {
             x.discard()

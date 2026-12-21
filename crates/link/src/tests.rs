@@ -385,7 +385,12 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_open(&mut self, _: &mut crate::io::Framing, c: u32, req: &[u8]) -> std::io::Result<()> {
+    fn http_open(
+        &mut self,
+        _: &mut crate::framing::Framing,
+        c: u32,
+        req: &[u8],
+    ) -> std::io::Result<()> {
         self.log.lock().unwrap().push(format!("open {c}"));
         // What a crashed predecessor's connections 0..4 still deliver after this session synced (the X5 sent an
         // earlier request's head like this one).
@@ -411,11 +416,11 @@ impl Link for Cam {
         Ok(())
     }
 
-    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::framing::Framing, _: u32, _: u64) -> std::io::Result<()> {
         Ok(())
     }
 
-    fn http_close(&mut self, _: &mut crate::io::Framing, c: u32) -> std::io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::framing::Framing, c: u32) -> std::io::Result<()> {
         self.log.lock().unwrap().push(format!("close {c}"));
         Ok(())
     }
@@ -725,7 +730,7 @@ fn thumbnail_nv12() {
 }
 
 /// The hotplug watch opens (netlink uevents need no privileges) and reports the bus state at once; with
-/// `X5_PLUG=none|disk|other|app` (what is plugged in now: `disk` for the X5 in U-disk mode) it is that.
+/// `X5_PLUG=none|disk|other|x6|app` (what is plugged in now: `disk` for the X5 in U-disk mode) it is that.
 #[test]
 fn watch_reports_now() {
     let (tx, rx) = mpsc::channel();
@@ -749,13 +754,18 @@ impl Link for Mute {
     fn send(&mut self, _: &[u8]) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_open(&mut self, _: &mut crate::io::Framing, _: u32, _: &[u8]) -> std::io::Result<()> {
+    fn http_open(
+        &mut self,
+        _: &mut crate::framing::Framing,
+        _: u32,
+        _: &[u8],
+    ) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_ack(&mut self, _: &mut crate::io::Framing, _: u32, _: u64) -> std::io::Result<()> {
+    fn http_ack(&mut self, _: &mut crate::framing::Framing, _: u32, _: u64) -> std::io::Result<()> {
         Ok(())
     }
-    fn http_close(&mut self, _: &mut crate::io::Framing, _: u32) -> std::io::Result<()> {
+    fn http_close(&mut self, _: &mut crate::framing::Framing, _: u32) -> std::io::Result<()> {
         Ok(())
     }
     fn busy(&self) -> bool {
