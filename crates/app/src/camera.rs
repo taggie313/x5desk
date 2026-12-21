@@ -347,6 +347,14 @@ fn x6(i: &Info) -> bool {
         }
 }
 
+fn header_model(i: &Info) -> &str {
+    match (i.conn, &i.id) {
+        (Conn::On, Some(id)) => &id.model,
+        _ if x6(i) || i.plug == Some(Plug::X6App) => "Insta360 X6",
+        _ => "Insta360 X5",
+    }
+}
+
 /// The bar's camera state, and the rail's camera chip's tooltip. A mounted disk of the camera's own is the X5 in U-disk
 /// mode (Webcam Mode has no disk), whatever the bus scan says; the scan's [`Plug::Disk`] (`070a:4027`) is the X5 as a
 /// disk not mounted (yet), or the first seconds of app mode.
@@ -1010,14 +1018,7 @@ impl Cam {
         if i.conn == Conn::Connecting || since.is_some() {
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
-        let model = (i.id.as_ref().filter(|_| on)).map_or(
-            if x6(i) || i.plug == Some(Plug::X6App) {
-                "Insta360 X6"
-            } else {
-                "Insta360 X5"
-            },
-            |x| &x.model,
-        );
+        let model = header_model(i);
         let mut disc = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
@@ -1295,12 +1296,7 @@ impl Cam {
         viewer::section(ui, false, |ui| {
             caps(ui, "USB");
             if x6(&self.info) {
-                viewer::text(
-                    ui,
-                    "Choose Control with Android for capture and USB imports, or U-disk to browse both volumes.",
-                    12.0,
-                    SECOND,
-                );
+                viewer::text(ui, &status(&self.info), 12.0, SECOND);
                 return;
             }
             let s = "Plug the X5 in and choose Android App on its USB menu.";

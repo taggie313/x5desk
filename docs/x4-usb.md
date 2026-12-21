@@ -403,3 +403,157 @@ X4 suffix, both the 24-byte project format and a 23-byte variant. Neither
 the 24-byte trial found no X4. No independent RF capture or physical
 confirmation of camera state was available. This does not establish
 that the camera was off or that Windows wake is impossible.
+
+## X4 wireless power and preview restarts (2026-12-20)
+
+The operator reported selecting Auto Power Off → Never. On BLE and Wi-Fi,
+method 8 with a single key returned the following results.
+
+| Request body (hex) | Key echoed | Settings length | Value |
+|---|---|---:|---|
+| 08 61 | yes | 3 | Bluetooth wake 1 |
+| 08 36 | no | 0 | standby duration absent |
+
+BLE repeated these results after disconnecting Wi-Fi. Power type was 0
+and level 100 with scale 0 on both transports. Preserve the absent key.
+This does not establish how to write Never. No power setting was changed.
+
+With the X4 idle in 360 Single Photo, method 7 with body `08 29 12 00`
+selected standard Video (40/41/82 read back 100/0/3). Body `08 28 12 00`
+restored Single Photo (0/100/3). Verified independently over BLE and
+Wi-Fi, then checked the restored mode and idle status on a fresh BLE link.
+
+One 30 s photo-mode preview returned 887 video packets. A second Wi-Fi
+session started, stopped and restarted preview in Video mode (297 and 295
+packets in two 10 s windows). Maximum arrival gaps including startup were
+486, 165 and 175 ms. No video timestamp went backwards within a run.
+Each stop left capture idle and the same 112 video paths in memory.
+These were packet checks without recording, saving or decoding the stream.
+
+## X4 Wi-Fi recording with live preview (2026-12-20)
+
+Windows 11, X4 v1.9.21, same paired BLE client and TCP handoff as above.
+Three short standard 360° recordings on one camera. Read back both mode
+banks and lens before recording. Restore Single Photo only after idle.
+
+- Preview first, then record and stop with preview running. The first
+  recording returned 100 stream-32 packets in 4.3 s. A repeat using the
+  phone's identity query before both writes returned 78 in 3.5 s. The
+  largest gaps were 959 and 961 ms near start. After stop the stream
+  continued without a restart. No backwards timestamps within windows.
+- Record first, then start and stop preview. Received 94 packets in 3.1 s.
+  Method 15 still reported state 1 at elapsed 3 s after preview stopped.
+  Method 5 then stopped the recording. Keep the two stop actions separate.
+- Video inventory grew 112 → 114 → 116 → 118. Each prior set was retained.
+  The first check expected one path and failed. The next two compared the
+  difference directly. Each added a VID slot 00 INSV matching the stop URI
+  and an LRV slot 01 proxy. Count logical shots separately from paths.
+  The originals were left on the card and were not decoded.
+- Separately, closed TCP without method 2 during an idle photo preview.
+  A fresh BLE and Wi-Fi handoff found idle, 114 paths and zero unsolicited
+  video packets before requesting preview. A new preview returned 67
+  packets in 2.3 s and stopped cleanly. Disconnect during recording remains
+  untested.
+
+### Wireless album
+
+Method 13 with media 2, offsets 0 through 160 and limit 20 listed 162
+distinct video and photo paths. Method 11 with URI field 1, kind 2 and
+field 3 containing hex 12 00 returned status 200, payload type **1**
+(binary) at V1 byte 9. A parser requiring type 2 for every reply rejects
+these. Accept binary for the outstanding thumbnail sequence only. Validate
+the 40-byte header and exact NV12 length before rendering.
+
+| Extension | Width × height | Payload bytes |
+|---|---:|---:|
+| INSV | 1280 × 640 | 1228840 |
+| INSP | 1024 × 576 | 884776 |
+| JPG | 576 × 1024 | 884776 |
+| LRV | 768 × 576 | 663592 |
+
+One sample per extension, checked in RAM on the Windows host. Dimensions
+can vary. The 118 video paths were unchanged across the read.
+
+### Standalone BLE recording
+
+A fourth short recording used the authorized BLE connection alone for
+mode selection, start, six status reads, stop and mode restoration.
+Elapsed seconds were 0, 0, 1, 2, 3, 3 in state 1. Stop returned an INSV.
+Only then did Windows join camera Wi-Fi. The 120-path video inventory
+contained the returned filename and the X4 was idle in Single Photo.
+This is bench evidence for future Bluetooth-only controls.
+
+### Wi-Fi settings readback
+
+On standard 360° Video (rate 167), method 10 profile 7 read keys
+7, 39, 21, 31 and 18. Method 9 set EV +0.3 (key 7, zigzag 6) and
+5000 K (39) independently. Both read back immediately. Each restore
+used its key and an empty parameter message. The profile payload after
+each restore and separate ISO ceiling (24) at the end matched baseline
+byte for byte. Returned to idle Single Photo, Windows Wi-Fi off.
+
+## Wireless field matrix — X4 v1.9.21, configuration 46
+
+Windows 11, one X4, December 20, 2026. Method 83 kind 3 returned /CONF
+version 46. Each capture below used a fresh status check. All controls
+were exercised locally on the camera network. Phone testing is separate.
+
+| Operation | Evidence | Limit |
+|---|---|---|
+| Recover recording | Closed TCP in state 1. Reauthorized a new socket on the same AP. Elapsed 2 → 3 seconds, one Stop, receipt listed. Video paths 124 → 126, prior set preserved. | No radio power loss. Do not replay Start. |
+| BLE adjustments | Profile 7 EV +0.3, WB 5000 K, Vivid 2, 8K25 code 166 independently read back. Each restored the original keys 7/39/21/31/18/24, including 8K30 and ISO ceiling 3200. | These are reversible settings checks. |
+| Single PureShot | Profile 6, format 3, resolution 12, HDR off. Method 3 body hex 20 03 returned INSP in 3932 ms with timer 5. Size field zero. | Do not rely on a camera countdown or that size field. |
+| Transfer | Active Wi-Fi session, HTTP port 80. Range 0–262143 and remainder matched a full 11722201-byte INSP. Another GET closed after 524288 bytes. A 206 from that offset reconstructed the entire 11435219-byte file exactly. | Verified in memory, no on-camera checksum. |
+| High frame rate | Standard 360° Video key 31 set to 250, recording state 1, INSV. Restored 167 and compared profile. | Use 4K100 for slow playback. No dedicated slow-motion write. |
+| Front lens | Commands 65 and 66 and global 82 agreed on Front 1. Standard 24 and FreeFrame 24 produced MP4, states 1 and 17. | Each had a new receipt and proxy. |
+| Timelapse | Lens 3, video mode 2. Method 17 mode 1 reported 2000 ms, duration 0. Methods 22/23, state 2, elapsed 19 seconds. New receipt present. | Interval unchanged. |
+| BLE to Wi-Fi | Requested AP over BLE before starting on BLE. New Wi-Fi session found recording at 7 seconds. Ran preview for 5.2 seconds, 156 packets, max gap 80 ms. Stopped preview then recording at elapsed 12. Receipt listed, idle restored. | Test did not turn on the AP mid-take. |
+| Controller interval and brackets | Three Single PureShots at 8.5-second scheduled spacing with timer 0 and EV −0.3, 0 and +0.3. All three receipts matched the entire inventory delta. Restored timer 5 and original EV. | Schedule checks preceded shutter preflight. No sensor-level timing claim. |
+
+Advanced video inventory progressed 126 → 128 → 130 → 132 → 134.
+Each step retained all previous paths. Handoff brought the count to 136.
+
+### Telemetry and capability interpretation
+
+Battery 11 reported 100 with power type 0 throughout. Storage 20 fell from
+208282845184 to 207719235584 free bytes. Temperature 77 reported raw 0.
+Do not present this as degrees. Global 9/10 were absent. Profile 7 key 41
+reported 9989 in standard Video. In Single Photo every queried profile
+reported 39517, so interpret capacity in the active mode only. These are
+estimates, not measured continuous recording limits.
+
+Profiles 6, 7, 2, 16, 21, 3, 4, 8, 9, 12, 17, 18 and 63 echoed the
+same keys 7/18/21/24/25/26/31/32/33/35/39/40/41/77. Even profile 21
+echoed keys while returning a zero/default resolution. Use the camera
+configuration and verified mode, readback and recording results above.
+An echo alone cannot qualify a profile, bitrate control or slow-motion mode.
+
+### Sustained preview and recorded tracks
+
+Six 30-second windows on one idle Wi-Fi connection returned 899, 901,
+900, 900, 900 and 898 stream-32 packets. Maximum arrival gap within
+the windows was 128 ms. No timestamp regressions within a window.
+Status and power were read between windows. Inventory remained unchanged
+after preview stop. This does not test overnight reliability.
+
+On the same Windows host, ranged reads of the latest test files located
+the ISO BMFF moov box. Dimensions come from the video sample entry.
+Sample counts and rates use stts deltas and the mdhd time scale. These
+are track-level checks, not frame decodes. The FreeFrame MP4 was located
+separately because a VID-only filename filter missed it.
+
+| Take | Video tracks | Coded size per track | Samples per track | fps |
+|---|---:|---|---:|---:|
+| TCP recovery | 2 | 3840×3840 | 102 | 29.970 |
+| High rate | 2 | 1920×1920 | 362 | 100.000 |
+| Single lens | 1 | 3840×2160 | 80 | 29.970 |
+| FreeFrame | 1 | 4608×4608 | 102 | 29.970 |
+| Timelapse | 2 | 5632×5632 | 9 | 29.970 |
+| BLE handoff | 2 | 3840×3840 | 392 | 29.970 |
+
+The shared mobile controller repeated the four BLE adjustments via a
+Windows GATT relay. In profile 7, exposure key 21 had program 5 (Full
+Auto), ISO 200 and shutter 1/100. The controller initially treated these
+retained numbers as manual exposure and blocked the rate edit. Using the
+program field on the qualified X4 allowed 167 → 166 → 167 without writing
+key 21. A final independent BLE read confirmed idle 360 Single Photo.
