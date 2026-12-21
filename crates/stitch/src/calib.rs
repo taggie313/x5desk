@@ -36,7 +36,7 @@ pub struct Calib {
     pub lens_type: u32,
     /// Per-lens square side of the calibration frame (X5: 5376).
     pub side: f64,
-    /// Lens mask field of view in degrees. The X6 currently uses the X5 value.
+    /// Lens mask field of view in degrees. X6 starts with the X5 mask before any guard correction.
     pub fov: f64,
     pub lens: [Lens; 2],
 }
