@@ -102,22 +102,32 @@ impl Session {
         if self.status()?.1.state != 0 {
             return Err(Error::Busy);
         }
+        // Never let a stalled decoder block the I/O thread or accumulate an unbounded
+        // queue. The UCD2 parser caps each stream envelope at 2 MiB.
+        let (tx, frames) = std::sync::mpsc::sync_channel(8);
+        let full = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.camera
+            .0
+            .0
+            .send(crate::Msg::Video(tx, full.clone()))
+            .map_err(|_| Error::Closed)?;
         let run = (|| {
             self.camera.live_start().wait()?;
             let end = Instant::now() + duration;
             let mut received = false;
             while let Some(left) = end.checked_duration_since(Instant::now()) {
-                match self.events.recv_timeout(left) {
-                    Ok(Event::Frame(f)) if f.kind == crate::stream::VIDEO => {
+                match frames.recv_timeout(left) {
+                    Ok(f) => {
+                        if full.load(std::sync::atomic::Ordering::Relaxed) {
+                            return Err(Error::Unexpected("preview sink fell behind".into()));
+                        }
                         received = true;
                         if !sink(f) {
                             break;
                         }
                     }
-                    Ok(Event::Closed(e)) => return Err(e),
-                    Ok(_) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err(Error::Closed);
+                        return Err(self.cause());
                     }
                     Err(_) => break,
                 }
@@ -147,6 +157,7 @@ mod tests {
     #[derive(Clone, Copy)]
     enum Scenario {
         Normal,
+        Burst,
         Preview,
         WrongModel,
         Unplug,
@@ -244,16 +255,25 @@ mod tests {
                                 then = Some(frame);
                             }
                         }
-                        code::START_PREVIEW if matches!(self.scenario, Scenario::Preview) => {
+                        code::START_PREVIEW
+                            if matches!(self.scenario, Scenario::Preview | Scenario::Burst) =>
+                        {
                             assert!(pb::StartPreview::decode(body).unwrap().video);
-                            for kind in [0x30, 0x20] {
+                            let count = if matches!(self.scenario, Scenario::Burst) {
+                                64
+                            } else {
+                                1
+                            };
+                            for kind in [0x30, 0x20].into_iter().cycle().take(count * 2) {
                                 let mut packet = vec![kind];
                                 packet.extend(42u64.to_le_bytes());
                                 packet.extend([0, 0, 1, 7]);
                                 self.tx.send(Msg::Rx(ucd2::encode(1, 3, &packet))).unwrap();
                             }
                         }
-                        code::STOP_PREVIEW if matches!(self.scenario, Scenario::Preview) => {
+                        code::STOP_PREVIEW
+                            if matches!(self.scenario, Scenario::Preview | Scenario::Burst) =>
+                        {
                             assert!(body.is_empty())
                         }
                         _ => panic!("unexpected command {method}"),
@@ -300,6 +320,31 @@ mod tests {
             .unwrap();
         assert_eq!(packets, vec![(42, vec![0, 0, 1, 7])]);
         assert_eq!(session.status().unwrap().1.state, 0);
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn bounded_preview_stops_on_overload_and_keeps_control() {
+        let mut session = open(Scenario::Burst).unwrap();
+        let result = session.preview(Duration::from_secs(1), |_| true);
+        assert!(matches!(result,Err(Error::Unexpected(e)) if e.contains("fell behind")));
+        assert_eq!(session.status().unwrap().1.state, 0);
+        session.close().unwrap();
+    }
+
+    #[test]
+    fn repeated_starts_cross_sequence_rollover() {
+        let mut session = open(Scenario::Preview).unwrap();
+        for _ in 0..300 {
+            let mut n = 0;
+            session
+                .preview(Duration::from_secs(1), |_| {
+                    n += 1;
+                    false
+                })
+                .unwrap();
+            assert_eq!(n, 1);
+        }
         session.close().unwrap();
     }
 

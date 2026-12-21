@@ -41,6 +41,7 @@ pub(crate) struct Io<L> {
     hb: Instant,
     seen: Instant,
     live: bool,
+    video: Option<(SyncSender<Frame>, Arc<std::sync::atomic::AtomicBool>)>,
     auth: Option<i32>,
     closing: Vec<SyncSender<Result<()>>>,
     /// the transport failed, or a close did: nothing more goes out
@@ -80,6 +81,7 @@ pub(crate) fn run<L: Link>(
         hb: now,
         seen: now,
         live: false,
+        video: None,
         auth: None,
         closing: vec![],
         dead: false,
@@ -224,6 +226,7 @@ impl<L: Link> Io<L> {
                 self.seen = Instant::now();
                 self.parse()?
             }
+            Ok(Msg::Video(tx, full)) => self.video = Some((tx, full)),
             Ok(Msg::Http(c, v)) => {
                 self.http(c, &v, v.is_empty())?;
                 self.recycle(v)
@@ -341,6 +344,21 @@ impl<L: Link> Io<L> {
                 }
             }
             Pkt::Stream { kind, ts, data } => {
+                if let Some((tx, full)) = &self.video {
+                    if self.live && kind == crate::stream::VIDEO && !full.load(Relaxed) {
+                        let frame = Frame {
+                            kind,
+                            ts,
+                            data: data.to_vec(),
+                            at: Instant::now(),
+                        };
+                        if tx.try_send(frame).is_err() {
+                            // Missing video packets break decoder state. Stop forwarding this run.
+                            full.store(true, Relaxed);
+                        }
+                    }
+                    return Ok(());
+                }
                 let _ = self.ev.send(Event::Frame(Frame {
                     kind,
                     ts,

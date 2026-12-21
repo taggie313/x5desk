@@ -330,6 +330,8 @@ pub(crate) type Done = Box<dyn FnOnce(Result<Vec<u8>>) + Send>;
 pub(crate) type Pool = Arc<Mutex<Vec<Vec<u8>>>>;
 
 pub(crate) enum Msg {
+    /// Opt-in bounded video delivery for the dedicated X6 session.
+    Video(SyncSender<Frame>, Arc<std::sync::atomic::AtomicBool>),
     Req(u16, Vec<u8>, Duration, Done),
     Get(String, Option<PathBuf>, usize, Arc<Prog>, Done),
     Close(Option<SyncSender<Result<()>>>),
