@@ -403,3 +403,29 @@ X4 suffix, both the 24-byte project format and a 23-byte variant. Neither
 the 24-byte trial found no X4. No independent RF capture or physical
 confirmation of camera state was available. This does not establish
 that the camera was off or that Windows wake is impossible.
+
+## X4 wireless power and preview restarts (2026-12-20)
+
+The operator reported selecting Auto Power Off → Never. On BLE and Wi-Fi,
+method 8 with a single key returned the following results.
+
+| Request body (hex) | Key echoed | Settings length | Value |
+|---|---|---:|---|
+| 08 61 | yes | 3 | Bluetooth wake 1 |
+| 08 36 | no | 0 | standby duration absent |
+
+BLE repeated these results after disconnecting Wi-Fi. Power type was 0
+and level 100 with scale 0 on both transports. Preserve the absent key.
+This does not establish how to write Never. No power setting was changed.
+
+With the X4 idle in 360 Single Photo, method 7 with body `08 29 12 00`
+selected standard Video (40/41/82 read back 100/0/3). Body `08 28 12 00`
+restored Single Photo (0/100/3). Verified independently over BLE and
+Wi-Fi, then checked the restored mode and idle status on a fresh BLE link.
+
+One 30 s photo-mode preview returned 887 video packets. A second Wi-Fi
+session started, stopped and restarted preview in Video mode (297 and 295
+packets in two 10 s windows). Maximum arrival gaps including startup were
+486, 165 and 175 ms. No video timestamp went backwards within a run.
+Each stop left capture idle and the same 112 video paths in memory.
+These were packet checks without recording, saving or decoding the stream.
