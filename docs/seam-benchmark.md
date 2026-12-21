@@ -276,3 +276,47 @@ increase in mean jump. These correlated samples do not support switching
 by speed. Keep the taper offline. A stronger comparison would repeat a
 single scene at several rotation speeds and subject distances, with matched
 lighting and camera height, then check a second scene held out from tuning.
+
+### Matched nadir captures and strength sweep, 2026-12-21
+
+Use a slim vertical support with the X6 upright 1.5–2 m above patterned
+pavement. Aim a side seam across a long grout line. Include distant verticals
+and keep moving people, nearby obstructions and hard shadows out of the
+first set. Use steady daylight, standard 360° 8K30 and consistent exposure
+and white balance. Mark the support position and starting heading.
+
+Record separate takes with Premium guards, then without them. At each
+configuration hold still for 10 s, rotate 90° about the vertical camera axis
+over 10 s, then do the same turn over 3 s. Leave a couple of seconds still
+at either end of moving takes. Keep the lens centre in place and return to
+the mark before each take. Label originals by site, guard state, height,
+motion and frame rate. Retain both tracks, telemetry and trailers in the
+original INSV. Repeat at a second site for validation without retuning. A
+matched 8K50 set would connect the new test to the older courtyard sample.
+
+Run the ordinary benchmark above on both guard states. For guarded originals
+only, use the same seam_maps binary and dependencies for the offline sweep.
+
+```sh
+python3 tools/nadir_sweep.py --output site1.csv "$guarded_static" "$guarded_slow" "$guarded_fast"
+python3 tools/nadir_sweep.py site1.csv site2.csv
+```
+
+Clips and batches here start at zero. Each clip has 12 samples from 5% to
+95% of its duration. For each sample compare recorded coordinates (−1)
+with 0, 25, 50, 75 and 100% correction at the bottom, rising smoothly to
+full strength between 10° and 25° off the nadir. Report per-clip median
+paired percentage changes from recorded coordinates. Lower is better.
+The first three scores measure high-pass lens disagreement. The last
+measures the blended luma step between −0.1° and +0.1° across the seam.
+This uses the CPU projection before stabilization and a common valid mask.
+The native motion experiment above uses a different sampling distance.
+
+On five existing originals, every nonzero strength increased median bottom
+detail disagreement on every clip. Full correction increased it by 7.71%
+to 31.92%. At 50%, the bottom luma step fell on four clips, but bottom
+detail disagreement rose 0.92% to 9.56%. With 0%, bottom scores match
+recorded by construction, and belt detail improved relative to full on
+all five, yet three still scored worse than recorded. The 12 samples per
+clip are separate from the 60-frame courtyard benchmark. Keep this
+experimental pending matched stabilized renders and visual checks.
