@@ -312,7 +312,8 @@ and Normal/Pro selection unchanged.
   camera. Closing the window while an agent's render or recording runs asks first, listing them: Quit when done (agents
   get no new jobs meanwhile, and the window closes once they end; an agent's export waiting for your RTMP stream, which
   ends only with the window, isn't waited for), Quit now (renders canceled, the recording stopped) or Cancel; agents'
-  downloads go on when an agent next uses x5desk. On macOS Cmd-Q and the Dock's Quit ask the same way; logging out,
+  downloads go on when an agent next uses x5desk. On macOS Cmd-Q and the Dock's Quit ask the same way, bringing a
+  minimized, hidden or background x5desk to the front to ask (with nothing running it just quits); logging out,
   restarting or shutting down doesn't ask (x5desk hands the agents over and quits).
 
 On X5 firmware v1.13.21, the desktop capture controls and MCP share verified shutter support for

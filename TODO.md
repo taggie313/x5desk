@@ -805,25 +805,101 @@ ride; held out of the flag training: 2026-04-16 and the sample clips v606 / v627
 - [ ] **Four-channel AAC** (found by S9's real-X5 run, 2026-12-13, outside M4). The X5's recordings in that run have
   4-channel AAC (LC, 48 kHz, layout 4.0: the camera's "360° audio" setting, which the user records with since then); the
   user's own older sample `VID_20251128_134229_00_001.insv` has 2-channel AAC. symphonia-codec-aac 0.5.5 refuses more
-  than 2 channels ("aac: aac too complex", its `src/aac/mod.rs:456`), already at `media::audio::Aac::new`, so:
-  - the player (the Viewer, also for agents) plays such a file silently: "unsupported feature: aac: aac too complex:
-    silent clock" (`app/src/player.rs`, `audio::Player::open_on` failing; `audio::Conv` would refuse 4 channels too,
-    taking one or two only);
+  than 2 channels ("aac: aac too complex", its `src/aac/mod.rs:456`) as its decoder is made; since S1 media's own check
+  in the consumers' decoder (`Aac::of` / `Aac::from_asc` since S3, `Aac::new` before) refuses them first, from the ASC
+  alone ("AAC of 4 channels: not supported yet", the text quoted below), so:
+  - the player (the Viewer, also for agents) plays such a file silently: "AAC of 4 channels: not supported yet: silent
+    clock" (`app/src/player.rs`, `audio::Player::open_on` failing; since S3 it hands `audio::Conv` two channels,
+    `Aac::stereo`'s, so `Conv` takes any track the decoder takes);
   - the editor's preview sound mixes no such clip (its mixer reports the error and plays silence on, the clip's
     `Voice::new` in `editor/sound.rs`), and the timeline draws no waveform for it (`sound::peaks` fails);
   - exports that copy the source's AAC (the Viewer's and agents' exports, a plain cut of the editor's at 1×) copy the
     4-channel track as it is, so other players hear it; exports that mix (an editor timeline with speed, volume, music,
     or the wind filter or denoise on, which a Viewer or agent export with `wind` or `denoise` asks for too) fail when
-    they reach such a clip ("clip k: AAC: unsupported feature: aac: aac too complex", `export::Voice::new`), so the
+    they reach such a clip ("clip k: AAC: AAC of 4 channels: not supported yet", `export::Voice::new`), so the
     wind filter and RNNoise never run on it;
   - the live outputs (RTMP, OBS) get no sound from such a file played in the Viewer: `live::Outs::audio` decodes
-    nothing (RTMP's track stays silent, OBS gets none); the camera's preview carries no audio either way;
-  - the Auto edit fails outright on such a clip, not silently: its run scores loudness (`ai.rs`,
-    `track::high::Scores::audio`), whose decoder refuses the track, so the whole run ends with "<file>: unsupported
-    feature: aac: aac too complex".
+    nothing (RTMP's track stays silent, OBS gets none); the camera's preview carries no audio either way; the Live
+    screen's audio line says "Audio: no sound (format not supported)." (since S3; before, "the video's sound, 48000
+    Hz");
+  - the Auto edit scores no loudness for such a clip (since S3: `track::Scorer::audio` skips a track the decoder
+    refuses, with "<file>: loudness left out: AAC of 4 channels: not supported yet" on stderr, and the clip's other
+    signals pick its highlights; before, the whole run failed with that reason after its scan).
   Under way on its own branch (`audio-360`, 2026-12-13): the four channels are first-order ambisonics with the omni
   channel (W) first (elements SCE CPE SCE, all decodable by the stock decoder one element at a time); every consumer
   gets W on both sides first, the view-following decode and spatial 360° exports later.
+  - Settled (S1, the decoder): `media::audio::Aac::any` decodes AAC-LC of channel configurations 1–7 at every standard
+    rate. Configurations 3–7 are split into their channel elements, each decoded on a stock symphonia decoder
+    (`media::aacsplit`: no fork); the planes come out in ffmpeg's order, so the X5's W is plane 0 (for configuration 7,
+    ffmpeg 8.1's 7.1 order). Elements are matched to the configuration by position and channel count, as symphonia
+    matches them, so an LFE coded where an SCE belongs, or the reverse (4.0 and 5.1 as some encoders write them),
+    decodes as in ffmpeg. Tested bit-exact against per-element decodes (every scalefactor band of every rate included, a
+    single wrong table value caught without ffmpeg) and at > 120 dB per channel against ffmpeg, the user's 360° clips
+    included. A packet it refuses reaches no element's decoder (it checks what the stock decoder checks, scalefactor
+    ranges included, each check with a test of its own, the limits it takes tested too), so no element runs a frame
+    ahead of the others.
+  - Settled (S2, the channel model): `media::foa` says what a track's channels are (`Layout`: mono, stereo,
+    loudspeakers, first-order ambisonics) from the AAC channel configuration and the track's `SA3D` box, which
+    `mp4::Track::sa3d` keeps (strictly parsed, 66 channels at most; a malformed one is ignored, never an error opening
+    the file). Configuration 4 without a box is the X5's 360° audio (`foa::X5`: W is channel 0); first-order AmbiX
+    (ACN, SN3D, the identity map) in configuration 4 is `foa::AMBIX`; any other box on more than two channels gives W
+    alone, from the channel its map gives the first component (channel 0 if the track has no such channel), with a log
+    line; one on one or two channels is ignored (since S3: no ambisonic layout has two). Layouts tell
+    `X5` from `AMBIX` by which static it is, not by value, so a calibration cannot make them equal. The trailer's
+    audio mode (#61, `insv::Meta::audio_mode`) reads 10 in the user's 360° clips and their proxy, 9 in the two-channel
+    one. `Aac::stereo` hears any layout on two channels: one channel on both sides, stereo as decoded (both bit-exact
+    with `decode`), loudspeakers by ITU-R BS.775 (moved out of `music.rs`, bit-exact with music's downmix), 360° audio
+    as W on both sides by its static's `w` (bit-exact, the user's clips included); a layout set by hand that does not
+    fit the channels gives the first two, so it is always two samples a frame. `Aac::of` (a track) and
+    `Aac::from_asc` (an ASC alone) set the layout. No consumer uses them yet.
+  - Settled (S3, every consumer on two channels): the player (and the movie player), the editor's preview sound and
+    waveforms, the export's mixdown, the Auto edit's loudness, M4A / MP4 music and the live outputs build their
+    decoder from the track (`Aac::of`; the live outputs, which have the ASC alone, `Aac::from_asc`) and take their PCM
+    from `Aac::stereo`, no longer the first two planes; the decoded PCM of one and two channels is unchanged, bit for
+    bit (a mono track on both sides; the loudness is the mean square of the two sides, a mono track's as its one
+    channel's), tested per consumer through its own path with the workspace encoder's mono and stereo tracks (RTMP:
+    its encoder's input by `live::lay`'s test, bit for bit, the stream after its re-encode), and a four-channel one is
+    refused by each as before. Two device-level changes: the player opens a two-channel stream for a mono track on
+    Linux (one before, its ring then 1.36 s of it, now 0.68 s as for stereo; macOS already chose the device's own
+    channels, and plays the same samples), and OBS gets a mono source as dual mono with two channels announced
+    (`live::format` says two for every source the decoder takes; one it refuses, as its ASC says, as before). The Live
+    screen's "no sound (format not supported)" also covers a one- or two-channel track the decoder refuses (AAC Main,
+    LTP, SSR, 960-sample frames: before, "the video's sound" while silence went out) and an ASC that does not parse
+    (before, "silent, the video has no sound"); with no rate for such a track, the screen no longer says that the
+    stream's rate differs. A one- or two-channel track with an `SA3D` box plays as decoded, as before. Found on the
+    way and fixed: the live outputs' decoder went on across a jump of the source (a Viewer seek, a loop, a stall over
+    0.5 s), so RTMP and OBS got the first packet after it decoded on an unrelated packet's overlap, a click at every
+    seek while live; `live::Tap` now hands the packet before the first heard, unheard, on which the decoder restarts
+    (`live::hear`), as the player's does, so every packet is bit-exact after a jump too (`live::tests::tap_restarts`,
+    and `obs_on_two` with a jump). The same held after a packet that fails to read (`Tap` restarts after it:
+    `tap_unread`), at a switch to a source that does not restart there (the webcam, or a player paused meanwhile, whose
+    ASC is the last source's: an export's and the webcam microphone's are the same two bytes), and within the webcam
+    microphone's stream, at a new encoder after lost input or after a second dropped while no output listened (Linux).
+    The outputs' decoder now restarts at every switch of source (`obs_switch`), and the webcam hands an empty packet, a
+    restart, before those packets (`webcam::put`, `webcam::tests::mic_restarts`).
+  - Still open: `Aac::of` and `Aac::from_asc`, which the consumers now call, refuse more than two channels until they
+    take W (S4), as `Aac::new` (tests only) does. Music import refuses them too: M4A / MP4 music through `Aac::of`
+    (`music.rs`'s `mp4`; the symphonia registry it falls back to refuses as well), ADTS music through symphonia's
+    registry. A PCE or a CCE stays unsupported. The X5's dipoles (`foa::X5`: order, polarity, front and gains, an ACN
+    lean, `known` false) wait for the user's clap recording, and W's level against the two-channel modes (`w`, 1.0) for
+    a paired one. Nothing reads #61 yet: the Library's and MCP `file_info`'s "360° audio", and a log line where it and
+    the channel configuration disagree, are S4's. `foa::Layout::of` logs once per call, so once per `Aac` built on a
+    track whose box it does not take; no consumer gets there before S4 (`Aac::of` refuses such a track first), but
+    from then the editor's preview would log once per clip at every play or seek: log once per file. S3's tests
+    have run on macOS only: before S4, run `cargo test -p media`, `-p export` and `-p app --bin x5desk` (debug
+    builds, so `feed`'s channel check is live) on the Linux machine with its samples (v606, v635, v627) in
+    `X5_SAMPLES`. That covers the export's copy MD5s and mixdown, the editor's `mix`, live's `stream` and
+    `rtmp_reconnect`, media's `aac_matches_ffmpeg` with them, and the new tests whose decisive part is Linux's or has
+    not run there: media's `audio::tests::opens_mono_on_two` (its 48000 × 2 stream is asserted off macOS only) and
+    `feed_on_two`, the app's `live::tests::obs_on_two` and `obs_switch` (OBS over DMA-BUF), `rtmp_on_two`,
+    `format_on_two`, `tap_restarts`, `tap_unread` and `webcam::tests::mic_restarts`; the microphone's own restarts
+    (`webcam::mic`) want a run of Webcam Mode live with its sound. Before `X5.known` is set (S5): a configuration-4
+    track whose `SA3D` box is malformed (short, longer than its map, over 66 channels) is taken as the X5's, the box
+    ignored as S2 has it, though the X5 writes none and such a file comes from another tool: decide whether it should be
+    W alone instead, which needs `Track::sa3d` to say that a box was there.
+  - Found by S1, pre-existing: symphonia's decoder panics on a malformed packet whose max_sfb is past the scalefactor
+    bands, or that has more than 64 sections. The element path refuses such packets before they reach it, but the
+    1–2 channel path, unchanged, still hands them over.
 - [x] **Wayland frame pacing with the display on.** Measured 2026-12-07 on COSMIC 1.12 (release build of a5620f0,
   Radeon 8060S, RADV / Mesa 26.3.1), the window 910 × 431 on a 1920 × 515 output at 59.998 Hz (a 2560 × 1080 one at
   59.978 Hz beside it; no VRR), RAFT seam on (no hook switches it off), `stats=30` (`loop` on the short clips).
@@ -1472,7 +1548,13 @@ format the SD card.
 - [ ] **M4 stage 3 left open** (the takeover, `endpoint::take`, `x5desk/yield`, `mcp::window::Hosting`). `on_exit` ends
   hosting with `window::END` (7 s, stage 5a), which lets the attached end finish; whether macOS tolerates that (plus the
   exit's 5 s) at logout is unverified (since stage 7a a logout's quit goes on to `terminate:` and `on_exit` with no
-  question; checked by hand in stage 9; a shorter bound, the merged design's 4 s, leaves the rest to the next host);
+  question; a shorter bound, the merged design's 4 s, leaves the rest to the next host). Stage 9 by hand on macOS
+  (2026-12-13), an agent's export running: x5desk got kAEQuitApplication with reason `rlgo`, quit without asking
+  ("x5desk: quit: the session ends (rlgo): x5desk quits without asking"), handed the endpoint back in 0.2 s, the
+  export was cancelled ("x5desk's window closed"), the agent's own `x5desk mcp` became the host, and the window's
+  process ended within about a second. The user then cancelled the logout (it would have ended the session the checks
+  ran in), so the logout itself finishing and the time applicationWillTerminate is given were not seen: still open,
+  and Linux's session end is not tried;
   `end_blocking` and `Hosting`'s drop block for up to the bound, on a runtime's thread too (the end then runs on a
   thread of its own), so neither belongs in async code. Since stage 7b `Hosting::state` shows in the Camera pane's text
   during the wait, Activity's host line and Settings' line, with "Take over now" (`take_now`) beside the last two. A
@@ -1613,46 +1695,56 @@ format the SD card.
   question shows only while the window draws (a covered window is raised by `Focus`, which an X11 window manager may
   refuse; Wayland cannot un-minimise a window, so there it shows once the user brings the window back; on macOS a hidden
   app is unhidden and the app activated, and a restored window focused again once it shows), and Linux runs none of it
-  here (type-checked only). Not seen here (the screen locked through every stage 7a run): that the Dock's Quit on a
-  minimised x5desk, another app in front, brings the restored window to the front with the question
-  (`activateIgnoringOtherApps` and the second `Focus`; the `hidden` case checks only that the second `Focus` is sent):
-  stage 9 by hand. Not tried: a real logout, restart or shutdown (System Events' `log out` would quit the user's apps):
-  stage 9 checks by hand, x5desk hosting with an agent's export running, that logging out shows no question, is not held
-  up, and hands the endpoint back (and how long applicationWillTerminate is given), and that the Dock's Quit asks, also
-  with x5desk hidden (Cmd-H). A quit event from another process is tested only where sending one needs no consent prompt
-  (here it would: `AEDeterminePermissionToAutomateTarget` -1744), so the `reroute` case sends the window its own by pid
-  from its main thread's run loop (`aequit=`, through the Apple event manager); Cmd-Q's key is stood in for by the menu
-  item's own action (`askquit=`, pressed from the run loop as the key's is). A plain quit event is answered at once (the
-  question comes later), so a script's `quit` returns as if x5desk quit; kAEQuitAll counts as the session's end (the
-  header lists it with the session's reasons), an unknown reason asks. Without a test: the handler's fallback for an
-  event sent from another thread of the process (the close asked, AppKit untouched; nothing sends one now); the screen
-  under the question taking no keys (no hook types into the window); `x5desk: quit: answered` said after the answer took
-  effect (the race it closes is too short to show). `uses`' Camera-place flag is still set in UI frames only (the pass
-  could keep it current; unchanged). The occlusion probe's move into `logic` is checked by the passes' reads while the
-  window was hidden (`hidden`), not by what AppKit reports, which a locked screen leaves at "all covered": stage 9
-  checks a change while eframe draws nothing (a playing file behind another app's window, Cmd-H, the live outputs' pace)
-  by hand. A close within about 12 s of a file showing waits in the teardown for the player's first RAFT stitch (burn
-  tuning its kernels; `gpu::live` names `raft`) and can pass the exit's bound (`_exit(1)`, "teardown still runs
-  (raft)"): seen in stage 7a's `quitrtmp`, which now asks only once the Library is idle (`reroute`'s logout too waits
-  for that); the teardown and the RAFT worker are as before (not tried at the base). An untimed agent recording at Quit
-  when done or Quit now is stopped by the window's end (`host::WINDOW_STOPPING`, 3 s), as at any close; a timed one
-  whose stop keeps failing past its timer is waited for `quit::GRACE` (10 s), then left to that end too. `hiddenwd`
-  shows Quit when done's close made by a hidden window's logic pass, not the 250 ms look alone: the simulated camera's
-  worker wakes the hidden window about once a second anyway, so a wait without the look closed as fast there. Help has
-  the question since stage 7b (Activity's Quitting).
+  here (type-checked only). Stage 9 by hand on macOS (2026-12-13), an agent's export running: the Dock's Quit on a
+  hidden x5desk (Cmd-H) asked by itself; on a minimised one, another app in front, it did nothing until the user
+  restored the window (the question then showed at once). egui never hears of a minimise the user makes on macOS
+  (egui-winit reads AppKit's state at the start alone, emilk/egui#3494), so the pass held the close up but never
+  restored the window, and winit's `Focus` does nothing for a miniaturised one (Cmd-Q on a minimised window with x5desk
+  in front did the same, as `quitmin` showed without the fix). Fixed in stage S9d: while work is unfinished the Quit
+  handlers restore the window and activate the app before they ask (`finder::close`), and the pass takes AppKit's
+  answer on whether the window is minimised (`App::logic`); window cases `quitmin` and `minidle`. Not yet checked by
+  hand with the fix: the stage 9d item below. A logout: the stage 3 item above; restart and shutdown not tried (the
+  same reasons' path, `finder::ends`). A quit event from another process is tested only where sending one needs no
+  consent prompt (here it would: `AEDeterminePermissionToAutomateTarget` -1744), so the `reroute` case sends the
+  window its own by pid from its main thread's run loop (`aequit=`, through the Apple event manager); Cmd-Q's key is
+  stood in for by the menu item's own action (`askquit=`, pressed from the run loop as the key's is). A plain quit event
+  is answered at once (the question comes later), so a script's `quit` returns as if x5desk quit; kAEQuitAll counts as
+  the session's end (the header lists it with the session's reasons), an unknown reason asks. Without a test: the
+  handler's fallback for an event sent from another thread of the process (the close asked, AppKit untouched; nothing
+  sends one now); the screen under the question taking no keys (no hook types into the window); `x5desk: quit: answered`
+  said after the answer took effect (the race it closes is too short to show). `uses`' Camera-place flag is still set in
+  UI frames only (the pass could keep it current; unchanged). The occlusion probe's move into `logic` is checked by the
+  passes' reads while the window was hidden (`hidden`), not by what AppKit reports, which a locked screen leaves at "all
+  covered". Stage 9's checks by hand settled part of a change while eframe draws nothing: a window covered by another
+  app's or on another Space was seen as not shown (the stage 8b item), and the Dock's Quit on a hidden x5desk (Cmd-H)
+  asked; still by hand: a playing file's pace behind another app's window, and the live outputs' pace. A close within
+  about 12 s of a file showing waits in the teardown for the player's first RAFT stitch (burn tuning its kernels;
+  `gpu::live` names `raft`) and can pass the exit's bound (`_exit(1)`, "teardown still runs (raft)"): seen in stage 7a's
+  `quitrtmp`, which now asks only once the Library is idle (`reroute`'s logout too waits for that); the teardown and the
+  RAFT worker are as before (not tried at the base). An untimed agent recording at Quit when done or Quit now is stopped
+  by the window's end (`host::WINDOW_STOPPING`, 3 s), as at any close; a timed one whose stop keeps failing past its
+  timer is waited for `quit::GRACE` (10 s), then left to that end too. `hiddenwd` shows Quit when done's close made by a
+  hidden window's logic pass, not the 250 ms look alone: the simulated camera's worker wakes the hidden window about
+  once a second anyway, so a wait without the look closed as fast there. Help has the question since stage 7b
+  (Activity's Quitting).
 - [ ] **M4 stage 7b left open** (what the window shows and asks while it hosts agents: Activity's Agents header,
   Stop agents' jobs, the Disconnect question, the Camera, Capture and Library labels, Settings' card on
   `config::Watch::host` with Take over now and Retry; `press=`, `mslow=`, `shotgate=`). Stage 8 (M4b) done: the player
   tier and its tools (mcp's side and R7's warning on the card: stage 8a), `open_file` through the inbox and the
   Viewer's "Opened by an agent" (stage 8b; their leftovers below). Stage 9 by hand: Show log on a desktop (under the
-  hook it only says the path; Finder or `xdg-open` never ran in a test), the Disconnect question and Stop agents' jobs
+  hook it only says the path; Finder or `xdg-open` never ran in a test; macOS done on 2026-12-13: Activity's Agents
+  filter, Show log opened Finder with `mcp.log` selected; Linux's `xdg-open` still open), the Disconnect question and
+  Stop agents' jobs
   with a real X5 recording (stage 9's opt-in run; run by S9's real-X5 run, its case `x5disc`, `X5_CAMERA_WINDOW=<scratch
   dir> X5_WINDOW_CASES=x5disc cargo test -p app --test window`; passed on 2026-12-13 with real recordings, and so did
   `x5quit`, Cmd-Q's question with an agent's recording, Quit now), the header and the questions on Linux (type-checked
   only here; the window cases run under `DISPLAY`), the Disconnect question withdrawn by an unplug (`… withdrawn: the
   camera is not connected`: no window case unplugs the simulated camera of a window; `discend` covers the recording's
-  own end). Pause, Stop agents' jobs and the recent calls are the window's own host's: while another process hosts the
-  header shows that host's line, Take over now while it waits, and Show log (the agents' log is that host's too).
+  own end; done by hand on macOS on 2026-12-13: with an agent's recording on the window's camera Disconnect asked,
+  unplugging the X5 withdrew the question, the camera went on recording on its own until the user stopped it at its
+  shutter, the window reconnected by itself after the replug (auto-connect), and the agent's clips were deleted
+  afterwards). Pause, Stop agents' jobs and the recent calls are the window's own host's: while another process hosts
+  the header shows that host's line, Take over now while it waits, and Show log (the agents' log is that host's too).
   `stop_own` runs one at a time within each caller's own bound: the window's end gives up on a stop of Stop agents' jobs
   or the Disconnect question still waiting for the camera past `host::WINDOW_STOPPING` and logs that the recording may
   still run (that stop goes on on its thread until the process exits; `attached::stop_end`). Retry is offered only while
@@ -1697,12 +1789,16 @@ format the SD card.
   started from an AppImage with an agent's render, checking that the render worker keeps the runtime's keepalive pipe
   and gets nothing else (`/proc/<pid>/fd`); the Player row and the six tools there.
 - [ ] **M4 stage 8b left open** (the app's player for agents, `library::agent::Viewer`, `Library::open_agent`, the
-  Viewer's "Opened by an agent"; window cases `player`, `playermin`, `playerlib`, `playerout`). Stage 9 by hand: a
-  window covered by others on macOS (AppKit all covered: no UI pass ticks the player, agents' `settle` does; `play` is
-  refused only when eframe knows the window hidden, so a covered window may play with nobody seeing it, as the user's
-  own playback does today), on another Space, and on Linux minimised, obscured on X11 and hidden on Wayland (the open's
-  pass there comes about 250 ms after its ask); the first stitch on a cold kernel cache on a slower GPU (`open_file`
-  settles 20 s and then answers with its note, `view_frame` waits 30 s: here 12 to 15 s for synth on this Mac); real X5
+  Viewer's "Opened by an agent"; window cases `player`, `playermin`, `playerlib`, `playerout`). Stage 9 by hand on
+  macOS (2026-12-13): fully covered by another app's window, and on another Space (neither minimised nor hidden),
+  `status` said `window.shown: false` (AppKit's occlusion, which winit hands eframe), `play` was refused, and `seek`,
+  `set_view` and `view_frame` worked (their frames checked); so `play` is refused for a covered window too, not played
+  unseen, and its refusal now says so ("x5desk's window is not on screen (minimised, hidden, covered or on another
+  Space)", stage S9d). Still by hand: on Linux minimised, obscured on X11 and hidden on Wayland (the open's pass there
+  comes about 250 ms after its ask; winit reports no occlusion on Wayland, nor egui-winit a minimise, so `play` would
+  be let on there, as its description's "while the system reports" allows); the first
+  stitch on a cold kernel cache on a slower GPU (`open_file` settles 20 s and then answers with its note, `view_frame`
+  waits 30 s: here 12 to 15 s for synth on this Mac); real X5
   recordings (H.265, the trailer's size, the proxy the player switches to when the full resolution falls behind while an
   agent plays it, a pair opened by its `.lrv` alone; run by S9's real-X5 run, its case `x5player`, `X5_CAMERA_WINDOW=
   <scratch dir> X5_WINDOW_CASES=x5player cargo test -p app --test window`, but for the proxy switch while playing; run
@@ -1750,7 +1846,8 @@ format the SD card.
   lending while a host renders, a capture through the window's preview, the clock, a download resumed on the lane,
   Cmd-Q with an agent recording). Not in it: the Linux run (the code builds there; its refusal text is taken to hold
   "busy", nusb's EBUSY, unverified; no Cmd-Q, the close button instead), App Nap, a logout, covered windows and other
-  Spaces, the player's proxy switch while an agent plays, the count of delete notifications (8279) during a long delete.
+  Spaces (the last three by hand on macOS since: the stage 3, 7a and 8b items), the player's proxy switch while an agent
+  plays, the count of delete notifications (8279) during a long delete.
   The headless hosts' `mcp-dir=` hook is checked by its unit test only (`cli::tests::hook_dirs`): an `x5desk mcp`
   without `--sim` was kept out of this stage's runs, so the real run is its first use in a process. What the dry run
   cannot show and the real run's checks take instead: the clock (whole-second `clock_offset_s` before and after agents'
@@ -1823,6 +1920,34 @@ format the SD card.
   Library's tile and Files sizes of a camera item not downloaded, each the trailer short; and the thumbnail caches
   (cam's `album::Cache`, the Library's search entries, `library::find::thumbed`), keyed by the listed size too, would
   fetch an item's thumbnail again (about 3.7 MB from an X5 clip's trailer) once a listing gives its full size.
+- [ ] **M4 stage 9d left open** (from S9's checks by hand on macOS: a plain Quit on a minimised window, `finder::close`
+  and `App::logic`'s read of AppKit's minimise, window cases `quitmin`, `minidle` and `quithand`; `play`'s refusal text;
+  the results recorded in the stage 3, 7a, 7b and 8b items above). The fix itself is not yet checked by hand: the Dock's
+  own Quit on a minimised x5desk with another app in front, and a real Cmd-M before Cmd-Q, are open (only the build
+  before the fix was tried by hand). A plain Quit (the Dock's, Cmd-Q, a script's `quit`) with nothing unfinished closes
+  the window unseen, as before S9d (fix round 2: the handler shows the window only while agents' renders or recording,
+  read at the quit, or the user's exports, as the window's pass saw them last, are unfinished; `minidle` checks it); a
+  user's export that ended since the last pass would still show the window for a moment (not tested). `quitmin`'s three
+  rounds, its two checks that the app is active included, passed on an unlocked screen on 2026-12-14 (S9d's verification
+  run, on fix round 1's code). Since fix round 2 every other check of `quitmin`, `minidle` and `reroute` is a plain one,
+  which a locked screen does not skip, and the pass's half and egui's stale flag were shown failing on a locked screen
+  (`quitmin` at its first round's `status`, `minidle` at its restore). Fix round 3's `quithand` checks the handler's
+  effects with the pass's own restore left out (the hook's `norestore`): it fails without the handler's `deminiaturize:`
+  (`status` not shown again) and with `finder::EXPORTS` never stored (`nothing unfinished`); its unhide fails the case
+  only with its activation out too, as activating a hidden app unhides it. Still to see on an unlocked screen (it stayed
+  locked through fix rounds 2 and 3): the final code passing `quitmin`, `minidle`, `reroute` and `quithand` whole
+  (`X5_WINDOW_CASES=quitmin,minidle,reroute,quithand`, the last line `window: passed …`), the pass's half taken out
+  failing at `quitmin`'s `askclose=` round, and the handler's activation taken out failing at `quithand`'s check that
+  the app is active. `reroute`'s minimised logout catches a session's end that shows the window through `finder::close`
+  (its line), not restore code put elsewhere: AppKit's restore and activation take effect after the process has ended (a
+  temporary restore before `terminate:` left AppKit saying minimised and inactive), and winit closes the windows before
+  `on_exit`. `quitmin`'s other app in front is the hook's hide and unhide without activation (`deactivate` left the app
+  active here), not a click on another app's window, and its quit event the window's own. Linux is unchanged (egui-winit
+  reads the minimised state there at each pass; the window cases are type-checked only here). Still open from S9's list:
+  the logout's end and the time applicationWillTerminate is given (the stage 3 item), restart and shutdown, App Nap,
+  Linux's checks by hand (Show log's `xdg-open`, the header and the questions, a minimised, obscured or hidden window
+  and its player, a session's end), the first stitch on a slower GPU, the player's proxy switch while an agent plays,
+  and a Mac with two GPUs (Host, below).
 - [x] **`server::render::tests::polls` was flaky under load** (found in M4 stage 3's review, the same at its base
   7137e6c; fixed 2026-12-15): the poller trimmed once early and the count read 2. Not before the first export (the
   poller starts with the first job) but between the test's own jobs: after the first export the test makes a 3200 ×
