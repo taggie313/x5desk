@@ -192,7 +192,11 @@ pub(super) fn next(b: &[u8]) -> Result<Option<(Pkt<'_>, usize)>, ()> {
     }
     let len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
     // Both HTTP responses and raw trailer replies can span multiple USB reads.
-    let limit = if matches!(b[6], TUNNEL | MESSAGE) { 16 } else { 2 };
+    let limit = if matches!(b[6], TUNNEL | MESSAGE) {
+        16
+    } else {
+        2
+    };
     if len > limit * 1024 * 1024 {
         return Err(());
     }
